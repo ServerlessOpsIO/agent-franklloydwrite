@@ -1,0 +1,14 @@
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: agent-test-claude
+  description: agent for understanding refactoring from AWS Strands to Claude SDK
+  annotations:
+    github.com/project-slug: ServerlessOpsIO/agent-test-claude
+    backstage.io/techdocs-ref: dir:.
+spec:
+  type: ai-agent
+  lifecycle: production
+  owner: group:00gjdgxs1ur6lsu
+  system: system:slack-ai-agent

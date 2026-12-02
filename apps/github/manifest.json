@@ -1,0 +1,16 @@
+{
+    "name": "TESTr-Claude",
+    "description": "Testing claude refactor work",
+    "url": "https://github.com/ServerlessOpsIO/agent-test-claude",
+    "public": false,
+    "hook_attributes": {
+        "url": "https://github.com/ServerlessOpsIO/agent-test-claude",
+        "active": false
+    },
+    "default_events": [],
+    "default_permissions": {
+        "contents": "write",
+        "pull_requests": "write",
+        "metadata": "read"
+    }
+}

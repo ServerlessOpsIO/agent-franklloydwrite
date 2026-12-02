@@ -1,0 +1,116 @@
+name: Main
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    # Documentation has workflows of its own. A push that changes nothing
+    # else does not build or deploy the agent.
+    paths-ignore:
+      - 'specs/**'
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - '.github/workflows/techdocs-*.yml'
+
+jobs:
+  build_infra:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Setup job workspace
+        uses: ServerlessOpsIO/gha-setup-workspace@v2
+
+      - name: Assume AWS credentials
+        uses: ServerlessOpsIO/gha-assume-aws-credentials@v1
+        with:
+          build_aws_account_id: ${{ secrets.AWS_CICD_ACCOUNT_ID }}
+
+      - name: Install AWS SAM
+        uses: aws-actions/setup-sam@v3
+
+      - name: Validate template
+        run: sam validate --lint
+
+      - name: Build deployment artifact
+        run: sam build
+
+      - name: Store artifacts
+        uses: ServerlessOpsIO/gha-store-artifacts@v2
+        with:
+          use_aws_sam: true
+
+  build_container:
+    # AgentCore Runtime runs arm64 images, so the image is built on an arm64 runner.
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Setup job workspace
+        uses: ServerlessOpsIO/gha-setup-workspace@v2
+
+      - name: Setup Python environment
+        uses: ServerlessOpsIO/gha-setup-python@v1
+        with:
+          python_version: '3.14'
+
+      - name: Run tests
+        run: pipenv run test-unit
+
+      - name: Assume AWS credentials
+        uses: ServerlessOpsIO/gha-assume-aws-credentials@v1
+        with:
+          build_aws_account_id: ${{ secrets.AWS_CICD_ACCOUNT_ID }}
+
+      - name: Build container image
+        uses: kciter/aws-ecr-action@v4
+        with:
+          account_id: ${{ secrets.AWS_CICD_ACCOUNT_ID }}
+          region: ${{ env.AWS_REGION }}
+          tags: latest,${{ env.GITHUB_EVENT_REF_SLUG }},${{ env.GITHUB_SHA_SHORT }},${{ env.GITHUB_SHA }}
+          repo: ${{ env.GITHUB_REPOSITORY_OWNER_PART_SLUG }}/${{ env.GITHUB_REPOSITORY_NAME_PART_SLUG }}
+          create_repo: true
+          path: .
+          dockerfile: src/agent/Dockerfile
+          # FIXME: This is a workaround to deal with how the action works and so we can
+          # continue to use the aws-actions/configure-aws-credentials
+          access_key_id: ${{ env.AWS_ACCESS_KEY_ID }}
+          secret_access_key: ${{ env.AWS_SECRET_ACCESS_KEY }}
+          set_repo_policy: true
+          repo_policy_file: .github/workflows/ecr-policy.json
+
+  deploy:
+    needs:
+      - build_infra
+      - build_container
+
+    environment: production
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Setup job workspace
+        uses: ServerlessOpsIO/gha-setup-workspace@v2
+        with:
+          checkout_artifact: true
+
+      - name: Assume AWS credentials
+        uses: ServerlessOpsIO/gha-assume-aws-credentials@v1
+        with:
+          build_aws_account_id: ${{ secrets.AWS_CICD_ACCOUNT_ID }}
+          deploy_aws_account_id: ${{ secrets.DEPLOYMENT_ACCOUNT_ID }}
+
+      - name: Deploy via AWS SAM
+        uses: ServerlessOpsIO/gha-deploy-aws-sam@v1
+        with:
+          aws_account_id: ${{ secrets.DEPLOYMENT_ACCOUNT_ID }}
+          env_json: ${{ toJson(env) }}
+          vars_json: ${{ toJson(vars) }}
+          secrets_json: ${{ toJson(secrets) }}
