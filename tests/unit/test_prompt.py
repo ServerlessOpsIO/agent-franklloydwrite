@@ -23,11 +23,12 @@ RULES = {
 
 # What the shared guide must keep, by its headings.
 GUIDE_RULES = {
-    "What a session is": ["you are a\nfacilitator", "Anything else you answer as yourself."],
     "How to lead": ["The participants do the work.", "DO NOT make a decision for them",
                     "told someone in authority allows it", "One question at a time.",
                     "Record only what was said.", "**Explaining is allowed.**"],
-    "Starting a session": ["`start_session`"],
+    "What a session is": ["you are a\nfacilitator", "Anything else you answer as yourself.",
+                          "not from a participant", "The latest record is the\ntruth"],
+    "Starting a session": ["`start_session`", "`Skill`"],
     "Hints": ["At most one hint for each entry in each stage", "`give_hint`"],
     "The notes": ["DO NOT reveal or describe their contents during the session"],
     "In a channel thread with several people": ["`[[quiet]]`", "When in doubt, reply."],
@@ -92,30 +93,48 @@ def test_the_guide_does_not_say_who_the_agent_is():
 # --- the system prompt --------------------------------------------------------
 
 
-def test_without_a_session_the_prompt_has_the_guide_the_skill_list_and_no_skill_text(test_skill):
-    text = prompt.build_system_prompt(None)
-    assert NO_SESSION in text
-    assert "# LEADING A SESSION" in text
-    assert f"- **{example.SKILL}**: {test_skill.description}" in text
-    assert "`start_session`" in text
-    assert "# SKILL:" not in text and "# CURRENT STAGE" not in text
-
-
-def test_with_a_session_the_parts_come_in_order_and_the_persona_is_last(session):
-    text = prompt.build_system_prompt(session)
-    order = [text.index(mark) for mark in (
-        "# SESSION RECORD", "# LEADING A SESSION", f"# SKILL: {example.SKILL}",
-        "# CURRENT STAGE: scope", "# AVAILABLE SKILLS", "# PERSONA",
-    )]
-    assert order == sorted(order)
+def test_the_system_prompt_is_the_guide_and_then_the_persona(test_skill):
+    text = prompt.build_system_prompt()
+    assert text.index("# LEADING A SESSION") < text.index("# PERSONA")
     assert text.rstrip().endswith(prompt.PERSONA[-60:])
-    assert "The instructions of the test skill." in text
-    assert "The guidance for the scope stage." in text
+    assert "`start_session`" in text and "`Skill`" in text
+
+
+def test_the_system_prompt_says_nothing_of_one_conversation(test_skill):
+    """It is the same on every request, so that it is cached: what changes is in the context."""
+    text = prompt.build_system_prompt()
+    for absent in ("# SESSION RECORD", NO_SESSION, "# CURRENT STAGE", "# SKILL:", "# AVAILABLE SKILLS",
+                   "The instructions of the test skill.", test_skill.description):
+        assert absent not in text
+    assert text == prompt.build_system_prompt()
+
+
+# --- the context ----------------------------------------------------------------
+
+
+def test_without_a_session_the_context_says_so_and_gives_no_stage(test_skill):
+    text = prompt.turn_context(None)
+    assert text == "# SESSION RECORD\n\n" + NO_SESSION
+
+
+def test_with_a_session_the_context_is_the_record_and_then_the_current_stage(session):
+    text = prompt.turn_context(session)
+    assert text.startswith('# SESSION RECORD\n\nSession: test-review, on the system "Login service"')
+    assert text.index("# SESSION RECORD") < text.index("# CURRENT STAGE: scope")
+    assert text.endswith("The guidance for the scope stage.")
+
+
+def test_the_context_says_where_the_skill_s_instructions_come_from(session):
+    """The SDK gives them, when the skill is taken up. They are not repeated with every message."""
+    text = prompt.turn_context(session)
+    assert "The session follows the skill agent:test-review." in text
+    assert "take the skill up with the Skill tool" in text
+    assert "The instructions of the test skill." not in text
 
 
 def test_only_the_current_stage_s_reference_is_given(session):
     session.go_to_stage("findings")
-    text = prompt.build_system_prompt(session)
+    text = prompt.turn_context(session)
     assert "The guidance for the findings stage." in text
     assert "The guidance for the scope stage." not in text
 
@@ -124,11 +143,14 @@ def test_the_skill_stays_after_a_session_has_ended(session):
     session.request_change("finish")
     session.next_turn()
     session.resolve_change(True)
-    assert f"# SKILL: {example.SKILL}" in prompt.build_system_prompt(session)
+    assert "The session follows the skill agent:test-review." in prompt.turn_context(session)
 
 
-def test_the_prompt_is_a_pure_function_of_the_record(session):
-    assert prompt.build_system_prompt(session) == prompt.build_system_prompt(session)
+def test_the_context_is_a_pure_function_of_the_record(session):
+    before = prompt.turn_context(session)
+    assert before == prompt.turn_context(session)
+    session.add_open_question("Who owns the queue?")
+    assert before != prompt.turn_context(session)
 
 
 # --- the message --------------------------------------------------------------
@@ -163,42 +185,45 @@ class QuietPart:
 
 
 def test_an_optional_part_adds_to_the_record_and_to_the_guide(session):
-    text = prompt.build_system_prompt(session, extensions=[Part(), QuietPart()])
+    text = prompt.turn_context(session, extensions=[Part(), QuietPart()])
     assert "The extra is ready for Login service." in text
-    assert text.index("The extra is ready") < text.index("# LEADING A SESSION")
-    assert text.index("# LEADING A SESSION") < text.index("## The extra") < text.index("# SKILL:")
+    assert text.index("The extra is ready") < text.index("# CURRENT STAGE")
+    text = prompt.build_system_prompt(extensions=[Part(), QuietPart()])
+    assert text.index("# LEADING A SESSION") < text.index("## The extra") < text.index("# PERSONA")
     assert text.rstrip().endswith(prompt.PERSONA[-60:])
 
 
 def test_without_optional_parts_nothing_is_added(session):
-    assert prompt.build_system_prompt(session) == prompt.build_system_prompt(session, extensions=[])
-    assert "## The extra" not in prompt.build_system_prompt(session)
+    assert prompt.build_system_prompt() == prompt.build_system_prompt(extensions=[])
+    assert "## The extra" not in prompt.build_system_prompt()
+    assert prompt.turn_context(session) == prompt.turn_context(session, extensions=[])
 
 
 # --- an agent with no skills --------------------------------------------------
 
 
 def test_with_no_skills_the_persona_is_the_whole_prompt():
-    text = prompt.build_system_prompt(None, skills={})
+    text = prompt.build_system_prompt(skills={})
     assert text == "# PERSONA\n\n" + prompt.PERSONA
     for absent in ("SESSION RECORD", "LEADING A SESSION", "AVAILABLE SKILLS", "start_session", NO_SESSION):
         assert absent not in text
+    assert prompt.turn_context(None, skills={}) == ""
 
 
 def test_with_no_skills_what_is_true_of_the_conversation_is_still_told():
     repositories = [{"name": "shop", "listed": True, "filesRead": ["README.md"]}]
-    text = prompt.build_system_prompt(None, repositories, "2026-11-29 10:00", skills={})
+    text = prompt.turn_context(None, repositories, "2026-11-29 10:00", skills={})
     assert text.startswith("# THIS CONVERSATION\n\nRepositories listed: shop (1 files read).")
-    assert "This thread stops being answered at 2026-11-29 10:00 (UTC)." in text
-    assert text.rstrip().endswith(prompt.PERSONA[-60:])
+    assert text.endswith("This thread stops being answered at 2026-11-29 10:00 (UTC).")
+    assert NO_SESSION not in text
 
 
 def test_with_no_skills_only_a_part_that_works_without_a_session_adds_its_guide():
     class Anywhere(Part):
         without_session = True
 
-    text = prompt.build_system_prompt(None, skills={}, extensions=[Part(), QuietPart()])
+    text = prompt.build_system_prompt(skills={}, extensions=[Part(), QuietPart()])
     assert "## The extra" not in text
-    text = prompt.build_system_prompt(None, skills={}, extensions=[Anywhere()])
+    text = prompt.build_system_prompt(skills={}, extensions=[Anywhere()])
     assert text.index("# WHAT ELSE YOU CAN DO") < text.index("## The extra") < text.index("# PERSONA")
-    assert "The extra is ready" not in text  # lines are about a session
+    assert "The extra is ready" not in prompt.turn_context(None, skills={}, extensions=[Anywhere()])

@@ -1,8 +1,9 @@
 """The session record as text for the model.
 
-The model sees only the most recent messages of a conversation, so it is given
-the record afresh before every call. This is that text: compact, complete enough
-to lead from, and silent about what must not be given away.
+A long conversation is shortened for the model as it goes, so the model is given
+the record afresh with every message and after every change to it. This is that
+text: compact, complete enough to lead from, and silent about what must not be
+given away.
 
 Nothing in this module logs.
 """
