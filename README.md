@@ -3,8 +3,8 @@
 agent for understanding refactoring from AWS Strands to Claude SDK
 
 A conversational AI agent, TESTr-Claude. It is built with the
-[Strands Agents SDK](https://strandsagents.com/), uses a model on Amazon Bedrock, and is
-hosted on
+[Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python), uses a Claude
+model on the Anthropic API, and is hosted on
 [Amazon Bedrock AgentCore Runtime](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agents-tools-runtime.html).
 Infrastructure is defined with [AWS SAM](https://aws.amazon.com/serverless/sam/) and deployed by
 GitHub Actions.
@@ -23,7 +23,8 @@ CI/CD, observability and common tasks. It is also in the component's **Docs** ta
 This repository was generated from a template. Before the first deployment succeeds, complete
 the [deployment prerequisites](docs/handbook/03-configuration.md#deployment-prerequisites):
 
-1. The deployment account has access to the configured model in Amazon Bedrock.
+1. The `ANTHROPIC_API_KEY` secret is available to this repository: the key the agent calls
+   its model with.
 2. CloudWatch Transaction Search is enabled in the deployment account and region (for traces).
 3. The `AWS_ECR_REPO` secret is available to this repository.
 

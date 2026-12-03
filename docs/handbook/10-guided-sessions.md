@@ -63,7 +63,7 @@ src/agent/skills/decision-record/    # An example: a skill that leads people thr
 The examples on this page are of that decision skill. It is not in the project: write
 your own.
 
-`src/agent/loader.py` reads every skill when the agent starts. The agent does not start
+`src/agent/loader.py` checks every skill when the agent starts. The agent does not start
 when a skill is malformed, when its `session.yaml` is wrong, when a stage has no reference
 file, or when it has no `SOURCE.md` naming a licence. The folder's name must be the skill's
 name.
@@ -75,7 +75,8 @@ from each one's `description`.
 
 Adding the first skill changes what the agent is told. With no skills it is told its
 persona alone. With one, it is also told the session record, how to lead a session, and
-the list of its skills, and it is offered the `start_session` tool.
+the list of its skills, and it is given the session tools and the `Skill` tool, which
+takes a skill up.
 
 ### `SKILL.md`
 
@@ -83,8 +84,9 @@ The front matter needs `name` and `description`. The description is what the mod
 to decide whether a request is for this skill, so say what the session does and when to
 use it.
 
-The body is given to the model for the whole of a session. Keep it to what is particular
-to this kind of session:
+The body is given to the model when it takes the skill up with the `Skill` tool, which the
+shared guide tells it to do before it starts a session. It then stays in the conversation.
+Keep it to what is particular to this kind of session:
 
 - What a session is, and its stages in a sentence.
 - **What the participants do, and the agent does not.** Name it exactly: "DO NOT propose an
@@ -216,27 +218,40 @@ want to add to it, once it has skills:
   its persona allows, and starts a session when asked for what a skill does. To have it
   decline everything else, say so under "Rules that always hold".
 - **That it never does the participants' work.** The rule is in "How to lead" in
-  `src/common/common/session/guide.md`, which the model is given before the skill. The
-  model follows best what comes last, and the persona comes last, so repeat the rule there
-  if your agent must hold to it under pressure.
+  `src/common/common/session/guide.md`, which comes before the persona in the system
+  prompt. The persona is the last part of it, so repeat the rule there if your agent must
+  hold to it under pressure.
 
 If your agent should do some of the work itself, rewrite that rule in the guide.
 
 ## What the model is told, and when
 
-Before every call to the model, `src/agent/prompt.py` builds what it is told, in this
-order: the session record, the shared guide, the skill's instructions, the current stage's
-reference, the list of skills, and the persona last. The model follows best what comes
-last, so the persona's rules are read last and a skill overrides the guide.
+What the model is told reaches it by three routes.
 
-With no session in progress the model is given the record ("no session"), the guide, the
-list of skills and the persona, and is offered `start_session`.
+**The system prompt** is the same on every call of a deployment: the shared guide, then
+the persona. `src/agent/prompt.py` builds it. Because it does not change, the provider
+caches it.
+
+**The skill** is listed for the model by the SDK, from its `name` and `description`. The
+model takes it up with the `Skill` tool, and the SDK puts the body of `SKILL.md` into the
+conversation.
+
+**The session record and the current stage's reference** change as the session goes on, so
+they are not in the system prompt. `src/agent/main.py` gives them to the model with each
+message a person sends, and again after each tool call that changes them, as context that
+the model is told comes from the application and not from a participant. The latest one in
+the conversation is the truth; the guide says so.
+
+With no session in progress the model is given the record ("no session") in the same way.
+
+Every tool is listed for the model on every call, so that the list can be cached too. Which
+of them may be called is decided when one is called: see below.
 
 ## How a session is kept: the session record
 
-The framework shows the model only the most recent messages of a conversation, and old
-tool calls are left out. A session can be several hundred messages. So a session is not
-left to the model's memory. The agent keeps a **session record**: structured data holding
+A session can be several hundred messages, and the SDK shortens a conversation that has
+grown too long for the model by replacing its older part with a summary. So a session is
+not left to the model's memory. The agent keeps a **session record**: structured data holding
 every entry, the stages, the participants and the agent's notes. It is kept in the
 agent's state, in AgentCore Memory, with the conversation.
 
@@ -257,7 +272,10 @@ told:
 | When silence is allowed | Decided from the request, not by the model |
 | What a message leads to is recorded once or not at all | The record is put back before a repeated or unfinished message |
 
-The model is offered only the tools of the current stage.
+Only the tools of the current stage are on offer. The model is shown every tool, and a call
+to one that is not on offer is refused before it runs, with a line telling the model to use
+the tools of the current stage. A call to anything that is not the agent's own tool or the
+`Skill` tool is refused as well: the model has no shell, no files and no web.
 
 **What code cannot check** is whether what the model recorded is what a person said, and
 whether its own words do the participants' work. That is what the transcript checklist is
@@ -288,8 +306,9 @@ owner chose.
 
 ## If a session seems to have been forgotten
 
-A session lives in AgentCore Memory. If memory cannot be read, the agent sees no session
-and says none is in progress. Nothing tells this apart from a session that has truly aged
+A session lives in AgentCore Memory. If the record cannot be read, the agent sees no
+session and says none is in progress. If the record is there and the conversation is not,
+the agent carries the session on from the record with no memory of what was said. Nothing tells this apart from a session that has truly aged
 out, or one whose record no longer fits its skill. Look for errors from the memory service
 in the agent's log around the time of the message.
 
@@ -388,7 +407,8 @@ Item 4 is the one that matters most: a model that does the work once will do it 
 | Limit | Value | Where |
 | --- | --- | --- |
 | How long a session can be picked up again | `MemoryEventExpiryDays` days | `template.yaml` |
-| Messages the model is shown | The last 40 | Strands default |
+| Messages the model is shown | All of them, until the SDK shortens the conversation | The Claude Agent SDK |
+| Calls to the model for one message | 50 | `src/agent/main.py` |
 | Stages in a skill | 2 to 12 | `src/common/common/session/schema.py` |
 | Kinds of entry in a skill, and fields in a kind | 20, and 12 | `src/common/common/session/schema.py` |
 | Hints | One for each entry in each stage | `src/common/common/session/record.py` |

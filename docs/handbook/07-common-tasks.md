@@ -13,11 +13,12 @@ Push the branch. The `Branches` workflow tests, builds and deploys a stack for i
 
 ## Run the agent locally
 
-Needs AWS credentials that can invoke the model.
+Needs an Anthropic API key in `ANTHROPIC_API_KEY`. Without `MEMORY_ID` the agent keeps
+nothing between requests, so each message begins a new conversation.
 
 ```bash
 cd src/agent
-MODEL_ID=us.openai.gpt-5.6-luna pipenv run python main.py
+MODEL_ID=claude-opus-5-5 pipenv run python main.py
 ```
 
 In another terminal:
@@ -73,17 +74,20 @@ See [Guided sessions](10-guided-sessions.md#playing-a-fixed-session).
 
 ## Change the model
 
-Set `ModelId` in `cfn-parameters.json` and deploy. It must be a United States inference
-profile ID, which starts with `us.`; global profiles are refused because the organization's
-region restriction denies them. The execution role's permission follows the parameter.
-Confirm the deployment account has access to the model first.
+Set `ModelId` in `cfn-parameters.json` and deploy. It must be the name of a Claude model on
+the Anthropic API, which starts with `claude-`. Confirm the API key's organization may use
+the model first.
 
-The rest of the ID is not checked. A mistyped value that still starts with `us.` deploys and
-then fails at the first request.
+The rest of the name is not checked. A mistyped value that still starts with `claude-`
+deploys and then fails at the first request.
+
+A model of another provider, or a Claude model on Amazon Bedrock, is not a change of this
+parameter: the agent's loop is the Claude Agent SDK's, and the template grants no
+permission for a model on AWS.
 
 ## Change how much the model reasons
 
-Set `ReasoningEffort` in `cfn-parameters.json` and deploy. The values are `default`, `none`,
+Set `ReasoningEffort` in `cfn-parameters.json` and deploy. The values are `default`,
 `low`, `medium`, `high`, `xhigh` and `max`. `default` leaves the choice to the model.
 Reasoning is billed as output, so lower levels cost less and answer sooner.
 
@@ -95,8 +99,10 @@ entry in the skill's `session.yaml` and the tool is made from it. See
 
 For any other tool, write a function with type hints and a docstring that describes it and
 its arguments, and add it to `OWN_TOOLS` in `src/agent/main.py` under the name the model
-should call it by. It is offered on every call to the model, in and out of a session. Say
-when to use it in the skill or in `src/common/common/session/guide.md`. If the tool calls an AWS
+should call it by. The function may be `def`, not `async def`: it is run on a thread, one
+tool at a time. It is offered on every call to the model, in and out of a session. The
+model sees it as `mcp__session__<name>`. Say when to use it in the skill or in
+`src/common/common/session/guide.md`. If the tool calls an AWS
 service, add a statement to `AgentExecutionRole` in `template.yaml` scoped to the resources
 it uses. What a tool is given and what it answers must not be logged.
 
@@ -104,6 +110,13 @@ it uses. What a tool is given and what it answers must not be logged.
 
 Give the caller's role `bedrock-agentcore:InvokeAgentRuntime` on the stack's `AgentRuntimeArn`
 output.
+
+## Change the SDK's version
+
+The Claude Agent SDK is pinned in the `Pipfile`, and each version brings one version of the
+Claude Code program. What that program sends to the model besides the agent's own words
+can change between versions, so run the unit tests after changing it: they run the real
+program, and `tests/unit/test_main.py` checks what the model is sent.
 
 ## Add a dependency
 
@@ -113,5 +126,6 @@ needed in the image. Then run `pipenv lock` and commit `Pipfile.lock` with the `
 ## Continue or separate conversations
 
 Requests that share a `runtimeSessionId` and `actorId` continue one conversation, and with it
-one session. Send a new session ID to start a new one. Messages and the session record expire
-after `MemoryEventExpiryDays`.
+one session. Send a new session ID to start a new one. The conversation and the session
+record expire after `MemoryEventExpiryDays`, each event that many days after it was
+written: a conversation that is still in use after that long loses its oldest part first.

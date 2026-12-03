@@ -2,22 +2,28 @@
 
 ## The agent
 
-- A Python 3.14 program in `src/agent/` using the Strands Agents SDK.
+- A Python 3.14 program in `src/agent/` using the Claude Agent SDK. The SDK runs the Claude
+  Code program that comes with it, which holds the conversation with the model and calls
+  the agent's tools. The model is given none of that program's own tools for working on a
+  machine: no shell, no files, no web.
 - A persona in `src/agent/persona.md`: who TESTr-Claude is, how it speaks, and three rules that
   hold in every conversation. Its name and role were set from the Backstage form.
-- Skills in `src/agent/skills/`, in the published Agent Skills format. A skill says what one
-  kind of session is about. The project starts with none: until one is added, the persona
-  is the agent's whole prompt.
-- A model on Amazon Bedrock, chosen by the `ModelId` deployment parameter. It is set to
-  `us.openai.gpt-5.6-luna` in `cfn-parameters.json`.
+- Skills in `src/agent/skills/`, in the published Agent Skills format, which the SDK lists
+  for the model and hands over when the model takes one up. A skill says what one kind of
+  session is about. The project starts with none: until one is added, the persona is the
+  agent's whole prompt.
+- A Claude model on the Anthropic API, chosen by the `ModelId` deployment parameter. It is
+  set to `claude-opus-5-5` in `cfn-parameters.json`. The agent calls the API with a key
+  kept in AWS Secrets Manager. Requests leave AWS for Anthropic.
 - A reasoning effort setting, `ReasoningEffort`, for how much the model reasons before it
   answers. It is set to `default`; `default` leaves the choice to the model.
 - Input checks before the model is called: empty prompts and prompts over `MaxPromptChars`
   (4,000 characters by default) are rejected without spending tokens.
 - A generic error reply. Failure details go to the log and never to the caller.
 - Conversation memory in AgentCore Memory. Requests that share a session ID continue one
-  conversation; its messages and its session record are kept for `MemoryEventExpiryDays`
-  (14 days by default).
+  conversation; the conversation as the SDK holds it and the session record are kept for
+  `MemoryEventExpiryDays` (14 days by default). The SDK shortens a conversation that grows
+  too long for the model.
 
 ## Guided sessions
 
@@ -33,7 +39,9 @@ records. See [Guided sessions](10-guided-sessions.md).
 - The session is kept as a record in the agent's state, not left to the model's memory of
   the conversation. The model changes it only through tools, and code keeps the rules that
   can be counted.
-- What the model is told, and which tools it is offered, are rebuilt before every call to it.
+- The model is given the record with every message and again after each tool call that
+  changes it, and a call to a tool that is not on offer for the record as it stands is
+  refused before it runs.
 - Hints, at most one for each entry in each stage, and facilitator's notes that are posted
   only when the session ends.
 - The written document and the notes are laid out by code from the record, as Markdown
@@ -58,11 +66,13 @@ records. See [Guided sessions](10-guided-sessions.md).
 - An Amazon Bedrock AgentCore Runtime, which runs the agent as a Linux arm64 container image
   and costs nothing while idle.
 - Callers authenticate with IAM. There is no public, unauthenticated endpoint.
-- An IAM execution role scoped to the agent's log groups, model and image repository.
+- An IAM execution role scoped to the agent's log groups, image repository, memory and
+  secrets.
 
 ## Delivery
 
-- Unit tests that replace the model with a fake, so they never call AWS.
+- Unit tests that play the model with a scripted stand-in for the Anthropic API, so they
+  call nothing outside the machine but run the SDK's own loop.
 - GitHub Actions workflows that test the agent, build and push its image, and deploy the stack.
   Every deploying branch gets its own stack and its own runtime.
 
@@ -95,8 +105,8 @@ records. See [Guided sessions](10-guided-sessions.md).
 
 - One structured JSON log record per request, with a correlation ID, outcome, duration and
   token usage. Prompt and reply text are not logged, nor are people's names or documents.
-- OpenTelemetry traces through the AWS distribution, delivered to AWS X-Ray. Two settings
-  keep what people write out of them.
+- OpenTelemetry traces through the AWS distribution, delivered to AWS X-Ray. They cover the
+  request and the agent's calls to AWS, not the calls to the model.
 
 ## Not included
 
