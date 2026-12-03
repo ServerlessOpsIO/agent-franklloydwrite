@@ -42,12 +42,20 @@ Parameters:
   ModelId:
     Type: String
     Description: >-
-      Amazon Bedrock inference profile ID the agent uses. It must be a United
-      States profile, which starts with "us."; ex. us.openai.gpt-6-luna
-    AllowedPattern: '^us\.[a-zA-Z0-9.:_-]+$'
-    ConstraintDescription: >-
-      must be a United States inference profile ID starting with "us.". Global
-      profiles are refused because the organization restricts regions.
+      The Claude model the agent uses, by its name on the Anthropic API;
+      ex. claude-opus-5-5
+    AllowedPattern: '^claude-[a-z0-9.-]+$'
+    ConstraintDescription: 'must be the name of a Claude model on the Anthropic API, which starts with "claude-".'
+
+  # The key the agent calls the Anthropic API with, from the GitHub secret
+  # ANTHROPIC_API_KEY. NoEcho keeps it out of CloudFormation's console and API
+  # output. It is used once, to fill the Secrets Manager secret below.
+  AnthropicApiKey:
+    Type: String
+    NoEcho: true
+    Description: "The Anthropic API key the agent calls its model with."
+    MinLength: 1
+    ConstraintDescription: 'must not be empty. Set the GitHub secret ANTHROPIC_API_KEY.'
 
   ReasoningEffort:
     Type: String
@@ -56,7 +64,6 @@ Parameters:
       to the model.
     AllowedValues:
       - default
-      - none
       - low
       - medium
       - high
@@ -165,8 +172,9 @@ Globals:
 
 Resources:
   # Role the runtime assumes to run the agent. It follows the AWS-documented
-  # AgentCore Runtime execution role, narrowed to this agent's log groups,
-  # model and image repository.
+  # AgentCore Runtime execution role, narrowed to this agent's log groups and
+  # image repository. The model is not on AWS: the agent calls the Anthropic
+  # API with a key, so no statement here is about a model.
   AgentExecutionRole:
     Type: AWS::IAM::Role
     Properties:
@@ -236,33 +244,6 @@ Resources:
                   - 'arn:${AWS::Partition}:ecr:${RepoRegion}:${RepoAccountId}:repository/${ContainerOrg}/${ContainerImage}'
                   - RepoAccountId: !Select [0, !Split ['.', !Ref ContainerRepo]]
                     RepoRegion: !Select [3, !Split ['.', !Ref ContainerRepo]]
-              # The agent may call its configured inference profile. OpenAI
-              # models on the bedrock-runtime endpoint also need the account's
-              # default Bedrock project, which is not a model.
-              - Sid: Model
-                Effect: Allow
-                Action:
-                  - bedrock:InvokeModel
-                  - bedrock:InvokeModelWithResponseStream
-                Resource:
-                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}'
-                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:project/default'
-              # The profile routes each request to the model in one of several
-              # regions, so the foundation model is allowed in any region, but
-              # only when the request comes through the configured profile.
-              # The condition is used instead of naming the model because the
-              # model's name cannot be derived reliably from the profile ID.
-              - Sid: ModelThroughProfile
-                Effect: Allow
-                Action:
-                  - bedrock:InvokeModel
-                  - bedrock:InvokeModelWithResponseStream
-                Resource:
-                  - !Sub 'arn:${AWS::Partition}:bedrock:*::foundation-model/*'
-                  - !Sub 'arn:${AWS::Partition}:bedrock:::foundation-model/*'
-                Condition:
-                  StringEquals:
-                    bedrock:InferenceProfileArn: !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}'
               - Sid: Memory
                 Effect: Allow
                 Action:
@@ -272,8 +253,13 @@ Resources:
                   - bedrock-agentcore:DeleteEvent
                   - bedrock-agentcore:ListSessions
                 Resource: !GetAtt AgentMemory.MemoryArn
-              # The agent may read one secret, the key of its GitHub App, and
-              # only where publishing is set up. It may read no other.
+              # The agent reads its Anthropic API key when it first needs it.
+              - Sid: AnthropicApiKey
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref AnthropicApiKeyStore
+              # The agent may read one more secret, the key of its GitHub App,
+              # and only where publishing is set up. It may read no other.
               - !If
                 - PublishToGitHub
                 - Sid: GitHubAppKey
@@ -303,6 +289,7 @@ Resources:
         MaxLifetime: 1800
       EnvironmentVariables:
         MODEL_ID: !Ref ModelId
+        ANTHROPIC_API_KEY_SECRET_ARN: !Ref AnthropicApiKeyStore
         REASONING_EFFORT: !Ref ReasoningEffort
         MAX_PROMPT_CHARS: !Ref MaxPromptChars
         LOG_LEVEL: !Ref LogLevel
@@ -311,24 +298,27 @@ Resources:
         # Both are absent where publishing is off, and the agent then offers none.
         GITHUB_APP_CLIENT_ID: !If [PublishToGitHub, !Ref GitHubAppClientId, !Ref AWS::NoValue]
         GITHUB_APP_KEY_SECRET_ARN: !If [PublishToGitHub, !Ref GitHubAppKeyStore, !Ref AWS::NoValue]
-        # Keep what people write out of traces. Strands puts the content of every
-        # model call and tool call on its spans unless told not to: an empty list
-        # here makes it write [REDACTED] for messages, replies, the system prompt,
-        # tool arguments and tool results. The second setting is the same switch
-        # for the instrumentor that traces the call to Bedrock itself. Both must
-        # be in place before CloudWatch Transaction Search is turned on.
-        # See docs/handbook/06-observability.md.
-        OTEL_SEMCONV_STABILITY_OPT_IN: 'gen_ai_unredacted_attributes='
-        OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: 'false'
 
   # Short-term conversation memory: the events of each session are kept for
-  # MemoryEventExpiryDays. No long-term strategies are configured.
+  # MemoryEventExpiryDays. The agent keeps two kinds of event in it: its state,
+  # which holds the session record, and the conversation as the Claude Agent
+  # SDK holds it (see src/agent/memory.py). No long-term strategies are
+  # configured.
   AgentMemory:
     Type: AWS::BedrockAgentCore::Memory
     Properties:
       Name: !Join ['_', !Split ['-', !Sub '${Component}_${CodeBranch}']]
       Description: 'Conversation memory for agent-test-claude'
       EventExpiryDuration: !Ref MemoryEventExpiryDays
+
+  # The agent's Anthropic API key, readable only by the agent. Its value is
+  # whatever the last deployment was given: to replace it, change the GitHub
+  # secret and deploy again.
+  AnthropicApiKeyStore:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: "The agent's Anthropic API key. Set by deployment from the GitHub secret ANTHROPIC_API_KEY."
+      SecretString: !Ref AnthropicApiKey
 
   # The key of the agent's GitHub App, readable only by the agent. Its value is
   # whatever the last deployment was given: to replace it, change the GitHub
