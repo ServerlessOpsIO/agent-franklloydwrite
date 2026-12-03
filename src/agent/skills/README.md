@@ -19,3 +19,8 @@ to copy from is in `tests/unit/support/skills/test-review/`, which the unit test
 
 The agent reads every folder here when it starts, and does not start with one that is
 malformed. This file is not a skill and is ignored.
+
+`../.claude-plugin/plugin.json` makes this folder a plugin named `agent`, which is how the
+Claude Agent SDK finds the skills. The SDK lists each skill for the model as
+`agent:<name>`, with its `description`, and gives the model the body of `SKILL.md` when the
+model takes the skill up. Leave the plugin's name as it is.
