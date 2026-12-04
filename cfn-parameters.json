@@ -10,5 +10,10 @@
     "ModelId": "us.openai.gpt-5.6-luna",
     "ReasoningEffort": "default",
     "GitHubAppClientId": $vars.X_GITHUB_APP_CLIENT_ID,
-    "GitHubAppPrivateKey": $secrets.X_GITHUB_APP_PRIVATE_KEY_B64
+    "GitHubAppPrivateKey": $secrets.X_GITHUB_APP_PRIVATE_KEY_B64,
+    "MaxPromptChars": 16000,
+    "Hostname": "agent-test-claude.sandbox.serverlessops.io",
+    "DnsZoneId": "/org/dns/ZoneId",
+    "SlackSigningSecret": $secrets.SLACK_SIGNING_SECRET,
+    "SlackBotToken": $secrets.SLACK_BOT_TOKEN
 }
