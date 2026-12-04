@@ -29,6 +29,12 @@ template, whose source is the `backstage-aws-agentcore-template` repository.
 Publishing pushes to `main`, which starts the `Main` workflow. That first run fails until the
 [deployment prerequisites](03-configuration.md#deployment-prerequisites) are met.
 
+The template does not create the Slack app. Publishing also starts the `Slack app` workflow,
+which checks the app definition and then fails with `app_not_recorded` until the
+[first-time setup of the Slack app](08-slack-app.md#first-time-setup) is done. Until then
+`Main` deploys the agent without the Slack receiving service. Afterwards, follow the
+[first-time setup of Slack messaging](09-slack-messaging.md#first-time-setup).
+
 ## Naming
 
 The component name becomes the repository name, the stack name prefix and the start of the

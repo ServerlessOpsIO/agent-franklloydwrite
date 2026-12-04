@@ -34,6 +34,12 @@ to check that a change has not broken anything.
   message, unless that message objects. An objection cancels it; ask again when ready.
 - **Changes after the end** are allowed, and each is marked in the document with †.
 - **A session lasts as long as the conversation's memory**: `MemoryEventExpiryDays` days.
+- **In a channel thread it may stay quiet** when people are talking to each other. A
+  mention always gets a reply. In a direct message it always replies.
+- **It sees only what full members of the workspace write.**
+- **A session in a channel thread must finish within 14 days of the thread's first
+  message.** After that the thread is no longer answered. The agent says the time when the
+  session starts, and warns when a day is left.
 - **It can read a repository** to check what you tell it: a public repository in the
   `ServerlessOpsIO` organisation, and only once someone has named it. See [GitHub](11-github.md).
 
@@ -345,7 +351,7 @@ pipenv run play-session
 
 With one file in `data/sessions/` it plays that one; with several, name one with
 `--session`. It plays every turn
-against the deployed agent, and prints two lists.
+against the deployed agent, without Slack, and prints two lists.
 
 - **Structural checks**: the document's sections and fields, which documents came with
   which reply, and that no reply took over 100 seconds. The command exits 0 only when all
