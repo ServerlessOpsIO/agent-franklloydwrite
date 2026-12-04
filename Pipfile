@@ -5,9 +5,11 @@ name = "pypi"
 
 # Runtime dependencies. These are installed in the image.
 [packages]
-strands-agents = "==1.65.0"
+claude-agent-sdk = "==0.2.189"
 bedrock-agentcore = "==1.26.0"
 aws-opentelemetry-distro = "==0.22.0"
+# The skills' session.yaml and the front matter of each SKILL.md.
+pyyaml = "==6.0.3"
 # Signing as the agent's GitHub App, in a project with publishing to GitHub.
 # Both are in the image anyway, brought in by the packages above; they are
 # declared so that an upgrade cannot remove them.

@@ -3,13 +3,18 @@
 Serves POST /invocations and GET /ping on port 8080 through BedrockAgentCoreApp.
 The wire format is described in docs/handbook/04-architecture.md.
 
-What the model is told and which tools it is offered are rebuilt before every
-call to the model, from the session record, so they always match it.
+The agent itself is the Claude Agent SDK: for each request it starts the Claude
+Code program that comes with the SDK, which holds the conversation with the
+model on the Anthropic API and calls back here for the agent's tools and hooks.
+What the model is told of the session record is given with each message and
+again after a tool call that changes it, and a call to a tool that is not on
+offer for the record as it stands is refused before it runs.
 
 Prompt text, reply text, people's names, tool arguments and documents are never
 logged.
 """
 
+import asyncio
 import datetime
 import importlib
 import json
@@ -18,23 +23,28 @@ import os
 import re
 import sys
 import time
+import uuid
+from pathlib import Path
 
 from bedrock_agentcore import BedrockAgentCoreApp
 from bedrock_agentcore.runtime.context import BedrockAgentCoreContext
-from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig
-from bedrock_agentcore.memory.integrations.strands.session_manager import (
-    AgentCoreMemorySessionManager,
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    HookMatcher,
+    MirrorErrorMessage,
+    ResultMessage,
+    project_key_for_directory,
 )
 from starlette.responses import JSONResponse
-from strands import Agent
-from strands.hooks import BeforeModelCallEvent
-from strands.models import BedrockModel
-from strands.tools.executors import SequentialToolExecutor
 
 import loader
+import memory
 import prompt as prompts
 from common.session import record as rec
-from common.session.tools import CHANNEL_THREAD, DIRECT_MESSAGE, Turn, current_tools, make_tools
+from common.session import tools as session_tools
+from common.session.tools import CHANNEL_THREAD, DIRECT_MESSAGE, Turn
 
 
 def _require_env(name):
@@ -45,25 +55,39 @@ def _require_env(name):
     return value
 
 
+# The Claude model the agent uses, by its name on the Anthropic API.
 MODEL_ID = _require_env("MODEL_ID")
 # How much the model reasons before answering. Unset, empty or "default" leaves
 # the choice to the model.
 REASONING_EFFORT = os.environ.get("REASONING_EFFORT")
 MAX_PROMPT_CHARS = int(os.environ.get("MAX_PROMPT_CHARS", "4000"))
 MEMORY_ID = os.environ.get("MEMORY_ID")
+# The Secrets Manager secret that holds the Anthropic API key. Unset where the
+# key is given as ANTHROPIC_API_KEY instead, as when the agent runs on your own
+# machine.
+API_KEY_SECRET = os.environ.get("ANTHROPIC_API_KEY_SECRET_ARN")
 # The GitHub organisation the agent may work in, where the project has GitHub
 # access. Empty where it has none.
 GITHUB_ORG = os.environ.get("GITHUB_ORG") or ""
 DEFAULT_ACTOR_ID = "default"
+# The most calls to the model one message may lead to, tool calls included. No
+# reply needs this many: it stops a run that has gone wrong.
+MAX_MODEL_CALLS = 50
+
+AGENT_DIR = Path(__file__).parent
+# Where the agent's state keeps the SDK's own name for the conversation, and the
+# last line of it that belongs to a message answered to its end.
+KEY_CONVERSATION = "conversation"
+KEY_CONVERSATION_END = "conversationEnd"
 
 EMPTY_PROMPT_TEXT = "Please send a prompt."
 LONG_PROMPT_TEXT = "The prompt is too long. The limit is {limit} characters."
 ERROR_TEXT = "The agent could not produce a reply. Try again later."
 
 # Tools of your own, as {name: function}. They are offered on every call to the
-# model, whether or not a session is in progress. A function's name, type hints
-# and docstring become the tool's description, as with the Strands @tool
-# decorator. See docs/handbook/07-common-tasks.md.
+# model, whether or not a session is in progress. A function's type hints and
+# docstring become the tool's description (see function_tool in
+# common/session/tools.py). See docs/handbook/07-common-tasks.md.
 OWN_TOOLS = {}
 
 # Optional parts of the agent. Each is a module beside this one that is in the
@@ -111,51 +135,118 @@ if not logger.handlers:
 
 app = BedrockAgentCoreApp()
 
-_model = None
+_api_key = None
+_secrets = None
 
 
 class QuietWhenAReplyWasRequired(Exception):
     """The model stayed quiet twice when it had to reply. The caller treats it as a failure."""
 
 
-def get_model():
-    """Create the model client on first use so importing this module calls nothing."""
-    global _model
-    if _model is None:
-        options = {"model_id": MODEL_ID}
-        if REASONING_EFFORT and REASONING_EFFORT != "default":
-            options["additional_request_fields"] = {"reasoning": {"effort": REASONING_EFFORT}}
-        _model = BedrockModel(**options)
-    return _model
+class ModelFailed(Exception):
+    """The SDK got no reply from the model. It carries why, for the log, and no text."""
+
+    def __init__(self, reason, model_error=None, api_status=None):
+        super().__init__(reason)
+        self.log = {"failure": reason}
+        if model_error:
+            self.log["modelError"] = model_error
+        if api_status:
+            self.log["apiStatus"] = api_status
 
 
-def build_agent(session_id, actor_id):
-    """Return an agent for one request.
+def api_key():
+    """Return the Anthropic API key from Secrets Manager, read on first use, or None.
 
-    With MEMORY_ID set, the session's earlier messages and the agent's state are
-    loaded from AgentCore Memory, and this exchange is saved to it. Tool calls
-    and their results are left out of what is restored, so that a file read from
-    a repository is not sent to the model again on every later turn. Without
-    MEMORY_ID, the agent starts empty.
+    None means no secret is named: the environment then holds ANTHROPIC_API_KEY
+    itself, and the SDK uses it as it is.
     """
-    session_manager = None
-    if MEMORY_ID and session_id:
-        session_manager = AgentCoreMemorySessionManager(
-            AgentCoreMemoryConfig(
-                memory_id=MEMORY_ID,
-                session_id=session_id,
-                actor_id=actor_id,
-                filter_restored_tool_context=True,
-            )
-        )
-    return Agent(
-        model=get_model(),
-        system_prompt=prompts.build_system_prompt(None),
-        callback_handler=None,
-        session_manager=session_manager,
-        # The tools change one record, so they run one after another.
-        tool_executor=SequentialToolExecutor(),
+    global _api_key, _secrets
+    if not API_KEY_SECRET:
+        return None
+    if _api_key is None:
+        held = None
+        try:
+            if _secrets is None:
+                import boto3
+                _secrets = boto3.client("secretsmanager")
+            held = _secrets.get_secret_value(SecretId=API_KEY_SECRET)["SecretString"].strip()
+        except Exception:
+            pass  # Its text may name the secret; none of it is kept.
+        if not held:
+            raise ModelFailed("no_api_key")
+        _api_key = held
+    return _api_key
+
+
+def forget_api_key():
+    """Read the key again at the next request: the one held was refused, so it may have changed."""
+    global _api_key
+    _api_key = None
+
+
+def sdk_environment():
+    """Return what the SDK's program is given besides the agent's own environment."""
+    environment = {
+        # The program calls the model and nothing else: no update check, no usage reports.
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    }
+    key = api_key()
+    if key:
+        environment["ANTHROPIC_API_KEY"] = key
+    return environment
+
+
+def _sdk_wrote(line):
+    """Take a line the SDK's program wrote to its error output.
+
+    Nothing here knows what such a line holds, and it may quote the
+    conversation, so it is dropped. With LOG_LEVEL set to DEBUG it is logged,
+    to find out why the program will not start or stops.
+    """
+    logger.debug("sdk: %s", line)
+
+
+def build_options(turn, tools, extensions, hooks, store=None, conversation=None):
+    """Return the SDK's options for one request.
+
+    The model is given the agent's own tools and the tool that takes up a
+    skill, and none of the tools Claude Code has for working on a machine. A
+    call to anything else is refused, not asked about: nobody is there to ask.
+
+    store keeps the conversation off this machine. conversation is the SDK's
+    name for the conversation to carry on; without one a new one is begun.
+    """
+    skills = turn.skills
+    options = ClaudeAgentOptions(
+        model=MODEL_ID,
+        system_prompt=prompts.build_system_prompt(skills, extensions),
+        tools=["Skill"] if skills else [],
+        skills=[skill.qualified_name for skill in skills.values()],
+        # A skills folder and the manifest beside it are a plugin: see loader.py.
+        plugins=[{"type": "local", "path": str(path)}
+                 for path in sorted({skill.path.parent.parent for skill in skills.values()})],
+        mcp_servers=session_tools.servers(turn, tools),
+        allowed_tools=session_tools.all_names(turn, tools),
+        permission_mode="dontAsk",
+        # No settings file on the machine is read: what is set here is all there is.
+        setting_sources=[],
+        hooks=hooks,
+        max_turns=MAX_MODEL_CALLS,
+        # The SDK names a conversation after the folder it runs in, so it is the
+        # same folder on every machine.
+        cwd=str(AGENT_DIR),
+        env=sdk_environment(),
+        stderr=_sdk_wrote,
+        session_store=store,
     )
+    if REASONING_EFFORT and REASONING_EFFORT != "default":
+        options.effort = REASONING_EFFORT
+    if conversation:
+        options.resume = conversation
+    else:
+        options.session_id = str(uuid.uuid4())
+    return options
 
 
 def clean_name(name):
@@ -186,48 +277,63 @@ def _end_time(value):
     return when.strftime("%Y-%m-%d %H:%M"), when
 
 
-def normalise(messages):
-    """Make restored messages a sequence a model accepts, in place.
-
-    With tool traffic left out, or after a request that failed part-way, two
-    messages from the same side can be left running, or the conversation can
-    begin with the model's words. Runs are joined into one message and leading
-    model messages are dropped.
-    """
-    joined = []
-    for message in messages:
-        if joined and joined[-1]["role"] == message["role"]:
-            joined[-1] = {"role": message["role"],
-                          "content": list(joined[-1]["content"]) + list(message["content"])}
-        elif joined or message["role"] == "user":
-            joined.append(message)
-    messages[:] = joined
-    return messages
-
-
-def _sync_tools(agent, offered):
-    """Make the agent's tool registry hold exactly the offered tools, given as {name: tool}."""
-    registry = agent.tool_registry
-    for name in list(registry.registry):
-        if name not in offered:
-            registry.remove(name)
-    for name, offered_tool in offered.items():
-        if name not in registry.registry:
-            registry.register_tool(offered_tool)
-
-
-def _token_usage(result):
-    usage = getattr(getattr(result, "metrics", None), "accumulated_usage", None) or {}
-    return usage.get("inputTokens"), usage.get("outputTokens")
-
-
 def _log_request(record, started):
     """Write the one log record for a request. Prompt and reply text are never logged."""
     record["durationMs"] = int((time.monotonic() - started) * 1000)
     logger.info(json.dumps(record))
 
 
-def _answer(agent, payload, prompt, log, now):
+class Exchange:
+    """What came of the calls to the model that one request led to."""
+
+    def __init__(self):
+        self.input = self.output = self.cache_read = 0
+        self.conversation = self.end = None
+        self.transcript_kept = True
+
+    def add(self, result):
+        usage = result.usage or {}
+        read = usage.get("cache_read_input_tokens") or 0
+        # Everything the model was sent, whether or not the provider had it cached.
+        self.input += ((usage.get("input_tokens") or 0)
+                       + (usage.get("cache_creation_input_tokens") or 0) + read)
+        self.cache_read += read
+        self.output += usage.get("output_tokens") or 0
+        self.conversation = result.session_id
+
+
+async def _say(client, text, exchange):
+    """Send one message through the SDK and return the model's reply to it, as text."""
+    await client.query(text)
+    result, model_error = None, None
+    async for message in client.receive_response():
+        if isinstance(message, MirrorErrorMessage):
+            exchange.transcript_kept = False
+        elif isinstance(message, AssistantMessage) and message.error:
+            model_error = message.error
+        elif isinstance(message, AssistantMessage):
+            exchange.end = message.uuid
+        elif isinstance(message, ResultMessage):
+            result = message
+    if model_error == "authentication_failed":
+        forget_api_key()
+    if result is None:
+        raise ModelFailed("no_result", model_error)
+    if result.is_error or model_error:
+        raise ModelFailed(result.terminal_reason or result.subtype, model_error,
+                          result.api_error_status)
+    exchange.add(result)
+    return (result.result or "").strip()
+
+
+def _context(hook, text):
+    """Return what a hook answers to put text before the model, or to put nothing."""
+    if not text:
+        return {}
+    return {"hookSpecificOutput": {"hookEventName": hook, "additionalContext": text}}
+
+
+async def _answer(state, store, payload, prompt, log, now):
     """Run one message through the agent. Return (kind, text, documents)."""
     speaker = clean_name(payload.get("speakerName"))
     conversation_type = payload.get("conversationType")
@@ -240,7 +346,6 @@ def _answer(agent, payload, prompt, log, now):
     if conversation_type != CHANNEL_THREAD:
         ends_text, ends_at = None, None
 
-    state = agent.state
     rec.begin_message(state, message_id)
     session = rec.load(state, loader.SKILLS)
     warn_end = False
@@ -261,43 +366,75 @@ def _answer(agent, payload, prompt, log, now):
                 today=now.date().isoformat(), agent_name=prompts.AGENT_NAME)
 
     def person_texts():
-        """What people have written: this message, and theirs among those still in view."""
-        texts = [prompt]
-        for message in agent.messages:
-            if message["role"] == "user":
-                texts.extend(block["text"] for block in message["content"] if "text" in block)
-        return texts
+        """What people have written: this message, and theirs earlier in the conversation."""
+        return [prompt] + (store.person_texts() if store else [])
 
     extensions = [part.attach(turn, GITHUB_ORG, person_texts) for part in EXTENSIONS]
     extra = dict(OWN_TOOLS)
     for extension in extensions:
         extra.update(extension.tools())
-    tools = make_tools(turn, extra=extra)
+    tools = session_tools.make_tools(turn, extra=extra)
 
-    def before_model_call(event):
+    told = None  # What the model was last told of the record, in this request.
+
+    def context():
+        return prompts.turn_context(
+            rec.load(state, loader.SKILLS), rec.load_repositories(state), ends_text, warn_end,
+            skills=loader.SKILLS, extensions=extensions)
+
+    async def with_the_message(hook_input, tool_use_id, hook_context):
+        """Give the model the record as it stands, with each message a person sends."""
+        nonlocal told
+        if context() == told:
+            return {}  # The second asking of one message: see REPLY_REQUIRED_NUDGE.
+        told = context()
+        return _context("UserPromptSubmit", told)
+
+    async def before_a_tool(hook_input, tool_use_id, hook_context):
+        """Refuse a call to a tool that is not on offer for the record as it stands."""
         current = rec.load(state, loader.SKILLS)
-        agent.system_prompt = prompts.build_system_prompt(
-            current, rec.load_repositories(state), ends_text, warn_end, extensions=extensions
-        )
         always = tuple(OWN_TOOLS) + tuple(
             name for extension in extensions for name in extension.offered(current))
-        _sync_tools(agent, current_tools(turn, tools, current, always=always))
+        if session_tools.allowed(hook_input["tool_name"], tools, current, always):
+            return {}
+        return {"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": session_tools.NOT_ON_OFFER,
+        }}
 
-    agent.hooks.add_callback(BeforeModelCallEvent, before_model_call)
-    normalise(agent.messages)
+    async def after_a_tool(hook_input, tool_use_id, hook_context):
+        """Give the model the record again when a tool changed what it was last told."""
+        nonlocal told
+        if context() == told:
+            return {}
+        told = context()
+        return _context("PostToolUse", told)
 
-    result = agent(prompts.user_message(prompt, speaker, quiet_allowed))
-    text = str(result).strip()
-    if prompts.is_quiet(text) and not quiet_allowed:
-        result = agent(prompts.REPLY_REQUIRED_NUDGE)
-        text = str(result).strip()
-        if prompts.is_quiet(text):
-            raise QuietWhenAReplyWasRequired()
+    hooks = {
+        "UserPromptSubmit": [HookMatcher(hooks=[with_the_message])],
+        "PreToolUse": [HookMatcher(matcher="^mcp__", hooks=[before_a_tool])],
+        "PostToolUse": [HookMatcher(matcher="^mcp__", hooks=[after_a_tool])],
+    }
+
+    conversation = state.get(KEY_CONVERSATION)
+    if conversation and store and await store.load(
+            {"project_key": project_key_for_directory(AGENT_DIR), "session_id": conversation}) is None:
+        conversation = None  # Its lines have expired. The record, if any, carries the session on.
+    options = build_options(turn, tools, extensions, hooks, store, conversation)
+
+    exchange = Exchange()
+    async with ClaudeSDKClient(options) as client:
+        text = await _say(client, prompts.user_message(prompt, speaker, quiet_allowed), exchange)
+        if prompts.is_quiet(text) and not quiet_allowed:
+            text = await _say(client, prompts.REPLY_REQUIRED_NUDGE, exchange)
+            if prompts.is_quiet(text):
+                raise QuietWhenAReplyWasRequired()
 
     rec.end_message(state)
-    manager = getattr(agent, "_session_manager", None)
-    if manager is not None:
-        manager.sync_agent(agent)
+    # A conversation that could not all be written down is not carried on: the
+    # next message begins a new one, and the record carries the session over.
+    state.set(KEY_CONVERSATION, exchange.conversation if exchange.transcript_kept else None)
+    state.set(KEY_CONVERSATION_END, exchange.end)
 
     current = rec.load(state, loader.SKILLS)
     if current:
@@ -307,7 +444,10 @@ def _answer(agent, payload, prompt, log, now):
     log["documents"] = len(turn.documents)
     for extension in extensions:
         log.update(extension.log())
-    log["inputTokens"], log["outputTokens"] = _token_usage(result)
+    log["inputTokens"], log["outputTokens"] = exchange.input, exchange.output
+    log["cacheReadTokens"] = exchange.cache_read
+    if not exchange.transcript_kept:
+        log["transcriptKept"] = False
 
     if prompts.is_quiet(text):
         return "no_reply", "", []
@@ -317,8 +457,28 @@ def _answer(agent, payload, prompt, log, now):
     return "answer", text, turn.documents
 
 
+async def _handle(session_id, actor_id, payload, prompt, log, now):
+    """Answer one message with what the conversation has kept, and keep what it leads to.
+
+    With MEMORY_ID set, the agent's state, which holds the session record, and
+    the conversation are read from AgentCore Memory. The conversation is
+    written back as it goes on. The state is written only when the message has
+    been answered, so a message whose handling fails leaves the record as it
+    was, and what it left in the conversation is dropped when the conversation
+    is next read. Without MEMORY_ID, the agent starts empty.
+    """
+    if not (MEMORY_ID and session_id):
+        return await _answer(memory.State(), None, payload, prompt, log, now)
+    kept = memory.Conversation(MEMORY_ID, actor_id, session_id)
+    state = await asyncio.to_thread(kept.load_state)
+    store = memory.Transcript(kept, state.get(KEY_CONVERSATION_END))
+    reply = await _answer(state, store, payload, prompt, log, now)
+    await asyncio.to_thread(kept.save_state, state)
+    return reply
+
+
 @app.entrypoint
-def invoke(payload, context):
+async def invoke(payload, context):
     started = time.monotonic()
     request_id = BedrockAgentCoreContext.get_request_id()
     session_id = getattr(context, "session_id", None)
@@ -350,12 +510,12 @@ def invoke(payload, context):
 
     record["modelId"] = MODEL_ID
     try:
-        agent = build_agent(session_id, actor_id)
         now = datetime.datetime.now(datetime.timezone.utc)
-        kind, text, documents = _answer(agent, payload, prompt, record, now)
+        kind, text, documents = await _handle(session_id, actor_id, payload, prompt, record, now)
     except Exception as error:  # Any failure becomes a generic reply; detail goes to the log.
         record["kind"] = "error"
         record["errorType"] = type(error).__name__
+        record.update(getattr(error, "log", {}))
         _log_request(record, started)
         # The traceback names the place, not the words: no exception here carries what
         # a person wrote, and tools log their own faults by type alone.

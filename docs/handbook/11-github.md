@@ -32,7 +32,8 @@ works as soon as the agent is deployed.
 - A file must be in the list GitHub gave, and is read at the commit the list was taken at.
 - At most 30,000 characters of a file, 8 files for one reply and 30 in a session.
 - A file's content is handed to the model between markers that say it is content and not
-  instruction. It is not kept after the reply that read it.
+  instruction. It stays in the conversation, and so in AgentCore Memory, until the
+  conversation is shortened or expires.
 
 What the agent finds is kept as a finding and given to the participants as a fact, naming
 the file. With `findings_after` set in a skill's `session.yaml`, findings are held back

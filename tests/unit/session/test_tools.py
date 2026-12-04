@@ -48,12 +48,19 @@ def reviewed(turn):
 
 
 def call(tool, **arguments):
-    """Call a tool made from session.yaml the way the framework does, and return its words."""
-    async def run():
-        return [event async for event in tool.stream({"toolUseId": "t1", "input": arguments}, {})]
-    result = asyncio.run(run())[-1].tool_result
-    assert result["toolUseId"] == "t1" and result["status"] == "success"
+    """Call a tool the way the Claude Agent SDK does, and return its words."""
+    result = asyncio.run(tool.handler(arguments))
+    assert list(result) == ["content"] and result["content"][0]["type"] == "text"
     return result["content"][0]["text"]
+
+
+def offered(turn, made, record, always=()):
+    """Return the short names of the tools a call to would be let through."""
+    names = {tools.full_name(tools.SERVER, name): name for name in made}
+    for skill_name, skill in turn.skills.items():
+        names.update({tools.full_name(skill_name, name): name for name in turn.entry_tools(skill.schema)})
+    assert set(names) == set(tools.all_names(turn, made))
+    return {short for full, short in names.items() if tools.allowed(full, made, record, always)}
 
 
 # --- which tools are offered -----------------------------------------------------
@@ -89,16 +96,65 @@ def test_after_the_end_every_entry_can_still_be_changed_and_a_new_session_starte
     assert not {"complete_stage", "give_hint", "add_note", "request_change"} & offered
 
 
-def test_the_tools_put_in_place_are_exactly_those_offered(turn, state):
+def test_the_tools_let_through_are_exactly_those_offered(turn, state):
     static = tools.make_tools(turn, extra={"list_repository_files": lambda repository: ""})
     assert set(static) == set(tools.STATIC_TOOLS) | {"list_repository_files"}
 
-    none = tools.current_tools(turn_for(example.FakeState()), static, None)
-    assert set(none) == {"start_session", "list_repository_files"}  # only what exists is offered
+    none = offered(turn_for(example.FakeState()), static, None)
+    assert none == {"start_session", "list_repository_files"}  # only what exists is offered
 
-    current = tools.current_tools(turn, static, load(state))
-    assert {"add_scope_item", "update_scope_item", "complete_stage"} <= set(current)
+    current = offered(turn, static, load(state))
+    assert {"add_scope_item", "update_scope_item", "complete_stage"} <= current
     assert "add_part" not in current and "start_session" not in current
+
+
+def test_every_tool_is_held_by_a_server_whatever_the_stage(turn):
+    """What the model is shown never changes, so it is cached. Only what is let through does."""
+    static = tools.make_tools(turn)
+    held = tools.servers(turn, static)
+    assert set(held) == {tools.SERVER, example.SKILL}
+    assert all(server["type"] == "sdk" for server in held.values())
+    names = tools.all_names(turn, static)
+    assert "mcp__session__start_session" in names and "mcp__session__complete_stage" in names
+    assert "mcp__test-review__add_scope_item" in names and "mcp__test-review__update_fix" in names
+
+
+def test_a_tool_of_another_skill_or_of_no_server_is_not_let_through(turn, state):
+    static = tools.make_tools(turn)
+    record = load(state)
+    assert tools.allowed("mcp__test-review__add_scope_item", static, record)
+    assert not tools.allowed("mcp__another-skill__add_scope_item", static, record)
+    assert not tools.allowed("mcp__test-review__complete_stage", static, record)
+    assert not tools.allowed("mcp__session__add_scope_item", static, record)
+    assert not tools.allowed("mcp__test-review__add_scope_item", static, None)
+    assert not tools.allowed("Bash", static, record)
+
+
+def test_a_tool_s_description_and_arguments_come_from_its_function(turn):
+    made = tools.make_tools(turn)["give_hint"]
+    assert made.name == "give_hint"
+    assert made.description == "Record that you are about to give a hint. Call this before giving it."
+    assert made.input_schema == {
+        "type": "object",
+        "properties": {
+            "point": {"type": "string",
+                      "description": "What the participants have missed. For your notes, not for saying."},
+            "about": {"type": "string",
+                      "description": "The identifier of the entry it is about. Leave empty when it is "
+                                     "about the stage as a whole."},
+        },
+        "required": ["point"],
+    }
+    assert tools.make_tools(turn)["resolve_change"].input_schema["properties"]["confirmed"]["type"] == "boolean"
+    assert tools.make_tools(turn)["complete_stage"].input_schema == {
+        "type": "object", "properties": {}, "required": []}
+
+
+def test_a_shared_tool_is_called_with_its_arguments_and_answers_with_its_words(turn, state):
+    made = tools.make_tools(turn)
+    assert call(made["add_open_question"], text="Who owns the queue?").startswith("Recorded as Q1")
+    assert call(made["complete_stage"]).startswith("The scope stage is complete.")
+    assert load(state)["stage"] == "parts"
 
 
 # --- starting ------------------------------------------------------------------------
@@ -164,16 +220,16 @@ def test_each_kind_has_an_add_and_an_update_tool_with_its_fields(turn):
     made = turn.entry_tools(example.SCHEMA)
     assert set(made) == {f"{verb}_{kind}" for verb in ("add", "update") for kind in example.SCHEMA.kinds}
 
-    add = made["add_finding"].tool_spec
-    assert add["name"] == "add_finding"
-    assert add["description"] == "Record a finding a participant named. Never one of your own."
-    schema = add["inputSchema"]["json"]
+    add = made["add_finding"]
+    assert add.name == "add_finding"
+    assert add.description == "Record a finding a participant named. Never one of your own."
+    schema = add.input_schema
     assert schema["required"] == ["part", "text"]
     assert schema["properties"]["level"]["enum"] == ["high", "low"]
     assert schema["properties"]["level"]["description"] == "How serious the participants say it is."
     assert "identifier of a part, such as P1" in schema["properties"]["part"]["description"]
 
-    update = made["update_fix"].tool_spec["inputSchema"]["json"]
+    update = made["update_fix"].input_schema
     assert update["required"] == ["id"] and "such as FX1" in update["properties"]["id"]["description"]
     assert update["properties"]["findings"] == {
         "type": "array", "items": {"type": "string"},
@@ -362,9 +418,9 @@ def test_a_finish_carries_what_an_optional_part_adds_and_an_abandon_does_not(tur
 
 def test_tools_named_as_always_offered_are_offered_whatever_the_record(turn, state):
     static = tools.make_tools(turn, extra={"an_extra": lambda: ""})
-    assert "an_extra" not in tools.current_tools(turn, static, load(state))
-    assert "an_extra" in tools.current_tools(turn, static, load(state), always=("an_extra",))
-    assert "an_extra" in tools.current_tools(turn, static, None, always=("an_extra",))
+    assert "an_extra" not in offered(turn, static, load(state))
+    assert "an_extra" in offered(turn, static, load(state), always=("an_extra",))
+    assert "an_extra" in offered(turn, static, None, always=("an_extra",))
 
 
 def test_a_finding_can_be_held_only_where_a_repository_can_be_read(turn):
@@ -389,4 +445,5 @@ def test_a_finding_is_held_by_the_session_s_own_tool(turn, state):
 def test_an_agent_with_no_skills_is_not_offered_a_session_to_start(state):
     turn = Turn(state, ANA, {}, today="2026-11-22")
     static = tools.make_tools(turn, extra={name: (lambda repository: "") for name in tools.READING_TOOLS})
-    assert set(tools.current_tools(turn, static, None)) == set(tools.READING_TOOLS)
+    assert set(static) == set(tools.READING_TOOLS) == offered(turn, static, None)
+    assert set(tools.servers(turn, static)) == {tools.SERVER}

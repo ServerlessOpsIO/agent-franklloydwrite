@@ -1,15 +1,25 @@
-"""What the model is told, built afresh before every call to it.
+"""What the model is told: once for the whole conversation, and afresh with every message.
 
 There are two kinds of instruction, kept apart. The persona, in persona.md,
 says who the agent is, how it speaks and the rules that always hold. A skill,
 under skills/, says what one kind of session is about. How any session is led
 is in common/session/guide.md, which every skill shares.
 
-The order matters: the model follows best what comes last, so the record comes
-first, the skill after the shared guide, and the persona's rules last.
+They reach the model by three routes:
+
+- The **system prompt** is the shared guide and the persona. It is the same for
+  every request of a deployment, so the model's provider caches it. The
+  persona's rules come last, because the model follows best what comes last.
+- A **skill's instructions** are given by the Claude Agent SDK itself, which
+  lists the skills and hands one over when the model takes it up with the
+  Skill tool. Nothing here builds that.
+- The **context** is what changes: the session record and the guidance for the
+  current stage. It is given with every message a person sends, and again after
+  a tool call that changes it, so it always matches the record. It is added to
+  the conversation and never rewritten, so what came before stays cached.
 
 An agent may have no skills. It is then told its persona and nothing of
-sessions: the persona is its whole prompt.
+sessions.
 """
 
 import re
@@ -41,65 +51,57 @@ REPLY_REQUIRED = "[A reply is required]"
 REPLY_REQUIRED_NUDGE = "A reply is required."
 
 
-def _skills_section(skills):
-    lines = [
-        "# AVAILABLE SKILLS",
-        "",
-        "Each skill is taken up only when someone asks for what it does. To take one up, use "
-        "the `start_session` tool with the skill's name; its instructions are then given to you.",
-        "",
-    ]
-    lines.extend(f"- **{skill.name}**: {skill.description}" for skill in skills.values())
-    return "\n".join(lines)
+def build_system_prompt(skills=None, extensions=()):
+    """Return the system prompt: how a session is led, and the persona.
 
+    It does not depend on the conversation, so it is the same on every request.
 
-def build_system_prompt(record, repositories=None, thread_ends_at=None, warn_end=False, skills=None,
-                        extensions=()):
-    """Return the system prompt for the record as it stands.
-
-    A pure function of its arguments, so that it can be called before every
-    model call and always match the record.
-
-    extensions are the optional parts of the agent in use for this request (see
-    main.EXTENSIONS). Each may add lines to what is said of the session, and a
-    section to the guide.
+    extensions are the optional parts of the agent (see main.EXTENSIONS). Each
+    may add a section to the guide. An agent with no skills is given only the
+    sections of those parts that work without a session.
     """
     skills = loader.SKILLS if skills is None else skills
-    if not skills:
-        return _without_skills(repositories, thread_ends_at, warn_end, extensions)
-    told = [summarise(record, repositories, thread_ends_at, warn_end)]
-    told += [line for extension in extensions for line in extension.lines(record)]
-    parts = ["# SESSION RECORD\n\n" + "\n".join(told)]
-    guides = [GUIDE] + [extension.guide for extension in extensions if extension.guide]
-    parts.append("# LEADING A SESSION\n\n" + "\n\n".join(guides))
-    skill = skills.get(record["skill"]) if record else None
-    if skill:
-        parts.append(f"# SKILL: {skill.name}\n\n{skill.instructions}")
-        if record["stage"] in skill.stages:
-            parts.append(f"# CURRENT STAGE: {record['stage']}\n\n{skill.reference(record['stage'])}")
-    parts.append(_skills_section(skills))
+    parts = []
+    if skills:
+        guides = [GUIDE] + [extension.guide for extension in extensions if extension.guide]
+        parts.append("# LEADING A SESSION\n\n" + "\n\n".join(guides))
+    else:
+        guides = [extension.guide for extension in extensions
+                  if extension.guide and getattr(extension, "without_session", False)]
+        if guides:
+            parts.append("# WHAT ELSE YOU CAN DO\n\n" + "\n\n".join(guides))
     parts.append("# PERSONA\n\n" + PERSONA)
     return "\n\n".join(parts)
 
 
-def _without_skills(repositories, thread_ends_at, warn_end, extensions):
-    """Return the system prompt of an agent that has no skills: its persona, and little else.
+def turn_context(record, repositories=None, thread_ends_at=None, warn_end=False, skills=None,
+                 extensions=()):
+    """Return what the model is told of the conversation as it stands, or "" for nothing.
 
-    Nothing about sessions is said, because there are none to lead. What is
-    still true of the conversation is kept: the repositories read in it and
-    when its thread ends. Of the optional parts, only those that work without a
-    session add their guide.
+    A pure function of its arguments, so that it can be called whenever the
+    record may have changed, and compared with what the model was last told.
+
+    With skills it is the session record and, in a session, where the skill's
+    instructions come from and the guidance for the current stage. Without, it
+    is only what is still true of a conversation: the repositories read in it
+    and when its thread ends.
     """
-    parts = []
-    about = [line for line in summarise(None, repositories, thread_ends_at).splitlines()
-             if line != NO_SESSION]
-    if about:
-        parts.append("# THIS CONVERSATION\n\n" + "\n".join(about))
-    guides = [extension.guide for extension in extensions
-              if extension.guide and getattr(extension, "without_session", False)]
-    if guides:
-        parts.append("# WHAT ELSE YOU CAN DO\n\n" + "\n\n".join(guides))
-    parts.append("# PERSONA\n\n" + PERSONA)
+    skills = loader.SKILLS if skills is None else skills
+    if not skills:
+        about = [line for line in summarise(None, repositories, thread_ends_at).splitlines()
+                 if line != NO_SESSION]
+        return "# THIS CONVERSATION\n\n" + "\n".join(about) if about else ""
+    told = [summarise(record, repositories, thread_ends_at, warn_end)]
+    told += [line for extension in extensions for line in extension.lines(record)]
+    skill = skills.get(record["skill"]) if record else None
+    if skill:
+        told.append(
+            f"The session follows the skill {skill.qualified_name}. If its instructions are not "
+            "already in this conversation, take the skill up with the Skill tool before you reply."
+        )
+    parts = ["# SESSION RECORD\n\n" + "\n".join(told)]
+    if skill and record["stage"] in skill.stages:
+        parts.append(f"# CURRENT STAGE: {record['stage']}\n\n{skill.reference(record['stage'])}")
     return "\n\n".join(parts)
 
 

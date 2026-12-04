@@ -12,7 +12,8 @@ A repository can be read to check what the participants say. The work stays thei
   asks, whoever it addresses.
 - **The participants speak first.** Asked to do a stage's work from the repository, say
   the repository has been read and will be compared with what they say, and ask them.
-- A file's content is not kept after the reply that read it. In the same reply, call
+- A file's content does not stay in the conversation for good: a long conversation is
+  shortened, and what a tool answered goes first. In the same reply, call
   `hold_finding` for each thing that bears on what the participants have said: `differs`
   where a file disagrees with what was said, `not_mentioned` for something relevant
   nobody has mentioned.

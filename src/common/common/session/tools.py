@@ -8,20 +8,24 @@ kind's fields. Each tool reads the record from the agent's state, applies one
 change through record.py, saves it, and answers with a short sentence the
 model acts on.
 
-The model is offered only the tools of the current stage. The rules are kept
-here and in record.py, whatever the model was told. A refused call answers
+The tools reach the model as in-process MCP tools of the Claude Agent SDK. The
+model is shown every tool of the agent on every call, so that what it is sent
+stays the same and is cached; a call to a tool that is not on offer for the
+record as it stands is refused before it runs (see allowed). The rules are
+kept here and in record.py, whatever the model was told. A refused call answers
 with the reason and is not an error.
 
 Nothing in this module logs what a tool was given or what it answered: both
 hold what people said. A failure is logged by its type alone.
 """
 
+import asyncio
 import functools
 import inspect
 import logging
+import re
 
-from strands import tool
-from strands.tools.tools import PythonAgentTool
+from claude_agent_sdk import SdkMcpTool, create_sdk_mcp_server
 
 from common.session import record as rec
 from common.session import render
@@ -45,9 +49,18 @@ REPOSITORY_TOOLS = READING_TOOLS + ("hold_finding",)
 AFTER_THE_END = ("add_open_question", "write_document", "remove_item")
 STATIC_TOOLS = (START,) + SESSION_TOOLS
 
+# The MCP server that holds every tool but those made from a skill's
+# session.yaml. Each skill has a server of its own, under its own name, for
+# those: two skills may then both record a kind of entry called the same.
+SERVER = "session"
+NOT_ON_OFFER = (
+    "That tool is not on offer at this point of the session. Use the tools of the "
+    "current stage, as the session record gives it."
+)
+
 # What the model is told to do with a repository file once it has read it.
 AFTER_READING = (
-    "This content will not be shown to you again: record what matters now, with hold_finding."
+    "Record what bears on what the participants have said now, with hold_finding."
 )
 
 SOMETHING_WENT_WRONG = (
@@ -134,6 +147,7 @@ class Turn:
         self.agent_name = agent_name
         self.documents = []
         self.tool_calls = 0
+        self.one_at_a_time = asyncio.Lock()
         # What an optional part of the agent adds (see main.EXTENSIONS). Each
         # function in after_finish is given the record when a session is
         # finished, and returns a sentence for the model that is added to the
@@ -159,7 +173,8 @@ class Turn:
     # --- starting -------------------------------------------------------------
 
     def _skill(self, name):
-        name = (name or "").strip()
+        # The Skill tool lists a skill as plugin:name. Either form is taken.
+        name = (name or "").strip().rsplit(":", 1)[-1]
         if name in self.skills:
             return name
         if len(self.skills) == 1:
@@ -171,7 +186,7 @@ class Turn:
         """Start a session with one of your skills. Use only when someone asks for one.
 
         Args:
-            skill: The name of the skill the session uses, as given under AVAILABLE SKILLS.
+            skill: The name of the skill the session uses, as the Skill tool lists it.
             subject: The name of what the session is about, as the person gave it.
         """
         skill = self._skill(skill)
@@ -448,17 +463,9 @@ class Turn:
 
     # --- the tools made from session.yaml -------------------------------------
 
-    def _run(self, call, tool_use):
-        answer = call(dict(tool_use.get("input") or {}))
-        return {"toolUseId": tool_use["toolUseId"], "status": "success", "content": [{"text": answer}]}
-
     def _entry_tool(self, name, description, properties, required, call):
-        spec = {
-            "name": name,
-            "description": description,
-            "inputSchema": {"json": {"type": "object", "properties": properties, "required": required}},
-        }
-        return PythonAgentTool(name, spec, lambda tool_use, **_: self._run(call, tool_use))
+        schema = {"type": "object", "properties": properties, "required": required}
+        return SdkMcpTool(name, description, schema, _handler(self, lambda **values: call(values)))
 
     def entry_tools(self, schema):
         """Return the add and update tools for every kind of entry in a schema, by name."""
@@ -509,32 +516,119 @@ def _property(field, schema):
     return {"type": "string", "description": field.description}
 
 
+# --- the tools as the Claude Agent SDK takes them ------------------------------
+
+_JSON_TYPES = {str: "string", bool: "boolean", int: "integer", float: "number",
+               dict: "object", list: "array"}
+_ARGUMENT = re.compile(r"^\s*(\w+):\s*(.+)$")
+
+
+def _described(function):
+    """Return a function's description and its arguments' descriptions, from its docstring.
+
+    The description is everything before a line "Args:". Each argument is on a
+    line of its own after it, as "name: what it is".
+    """
+    text = inspect.getdoc(function) or ""
+    description, _, arguments = text.partition("\nArgs:")
+    found = {}
+    for line in arguments.splitlines():
+        match = _ARGUMENT.match(line)
+        if match:
+            found[match.group(1)] = match.group(2).strip()
+    return " ".join(description.split()), found
+
+
+def _handler(turn, function):
+    """Return what the SDK calls for a tool: it runs the function and answers with its words.
+
+    The tools change one record, so they run one after another, whatever the
+    model asked for at once. A function runs on a thread of its own, so that
+    one that waits for GitHub does not hold up the conversation with the model.
+    """
+    async def handler(arguments):
+        async with turn.one_at_a_time:
+            answer = await asyncio.to_thread(function, **dict(arguments or {}))
+        return {"content": [{"type": "text", "text": answer}]}
+    return handler
+
+
+def function_tool(turn, name, function):
+    """Make a tool from a function: its type hints and docstring become the tool's description.
+
+    The Claude Agent SDK takes a tool as a name, a description, a JSON Schema
+    and a handler. This reads the first three from the function, so that a tool
+    is written as an ordinary function with a docstring.
+    """
+    description, described = _described(function)
+    properties, required = {}, []
+    for parameter in inspect.signature(function).parameters.values():
+        properties[parameter.name] = {"type": _JSON_TYPES.get(parameter.annotation, "string")}
+        if parameter.name in described:
+            properties[parameter.name]["description"] = described[parameter.name]
+        if parameter.default is inspect.Parameter.empty:
+            required.append(parameter.name)
+    schema = {"type": "object", "properties": properties, "required": required}
+    return SdkMcpTool(name, description, schema, _handler(turn, function))
+
+
 def make_tools(turn, extra=None):
     """Return the tools every skill shares, as {name: tool}, bound to one request's Turn.
 
-    The tools for a skill's entries are added by current_tools, once there is a
-    session to say which skill is in use. extra adds tools kept elsewhere, by
-    name: the two that read a repository, which are GitHub's own, and any of an
-    optional part of the agent. A finding can be held only where a repository
-    can be read, so hold_finding is made only when the reading tools are given.
+    The tools for a skill's entries are apart, in turn.entry_tools. extra adds
+    tools kept elsewhere, by name, as plain functions: the two that read a
+    repository, which are GitHub's own, and any of an optional part of the
+    agent. A finding can be held only where a repository can be read, so
+    hold_finding is made only when the reading tools are given.
     """
-    tools = {name: tool(getattr(turn, name)) for name in STATIC_TOOLS}
+    # An agent with no skills has no session to lead, and is shown none of a session's tools.
+    session = STATIC_TOOLS if turn.skills else ()
+    tools = {name: function_tool(turn, name, getattr(turn, name)) for name in session}
     for name, function in (extra or {}).items():
-        tools[name] = tool(function)
-    if all(name in tools for name in READING_TOOLS):
-        tools["hold_finding"] = tool(turn.hold_finding)
+        tools[name] = function_tool(turn, name, function)
+    if turn.skills and all(name in tools for name in READING_TOOLS):
+        tools["hold_finding"] = function_tool(turn, "hold_finding", turn.hold_finding)
     return tools
 
 
-def current_tools(turn, tools, record, always=()):
-    """Return {name: tool} for exactly what the model is offered for the record as it stands.
+def servers(turn, tools):
+    """Return the MCP servers that hold every tool of the agent, by server name.
 
-    always names tools that are offered whatever the session's state. An agent
-    with no skills has no session to start, so it is not offered start_session.
+    One holds the shared tools. Each skill has one of its own, under the
+    skill's name, for the tools made from its session.yaml.
     """
-    available = dict(tools)
+    found = {SERVER: create_sdk_mcp_server(SERVER, tools=list(tools.values()))}
+    for name, skill in turn.skills.items():
+        found[name] = create_sdk_mcp_server(name, tools=list(turn.entry_tools(skill.schema).values()))
+    return found
+
+
+def full_name(server, name):
+    """Return a tool's name as the model is given it."""
+    return f"mcp__{server}__{name}"
+
+
+def all_names(turn, tools):
+    """Return the full name of every tool the servers hold, for the SDK to let them run."""
+    names = [full_name(SERVER, name) for name in tools]
+    for skill_name, skill in turn.skills.items():
+        names += [full_name(skill_name, name) for name in turn.entry_tools(skill.schema)]
+    return names
+
+
+def allowed(called, tools, record, always=()):
+    """Say whether a tool, by its full name, is on offer for the record as it stands.
+
+    always names tools that are offered whatever the session's state. A tool
+    made from a skill's session.yaml is on offer only in a session of that skill.
+    """
+    offered = tools_for(record) + tuple(always)
+    for name in tools:
+        if called == full_name(SERVER, name):
+            return name in offered
     if record is not None:
-        available.update(turn.entry_tools(record.schema))
-    if not turn.skills:
-        available.pop(START, None)
-    return {name: available[name] for name in tools_for(record) + tuple(always) if name in available}
+        prefix = full_name(record["skill"], "")
+        if called.startswith(prefix):
+            name = called[len(prefix):]
+            return name in offered and name in _entry_tools(record.schema.kinds)
+    return False

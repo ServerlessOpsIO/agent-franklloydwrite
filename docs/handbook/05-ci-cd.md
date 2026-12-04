@@ -35,7 +35,10 @@ this builds one without emulation.
 
 1. `ServerlessOpsIO/gha-setup-python@v1` installs Python 3.14, `pipenv` and the packages in
    the `Pipfile`. `pipenv run test-unit` then runs the unit tests. A failing test stops the
-   image build and the deployment.
+   image build and the deployment. The tests of the entry point start the Claude Agent
+   SDK's own program, the arm64 one on this runner, against a stand-in for the Anthropic
+   API. They need no API key and call nothing outside the runner, and they take about a
+   minute and a half.
 2. `kciter/aws-ecr-action@v4` builds `src/agent/Dockerfile` with the repository root as the
    context, creates the ECR repository `<owner>/<repository>` in the CI/CD account if needed,
    pushes the tags below, and applies `.github/workflows/ecr-policy.json`.

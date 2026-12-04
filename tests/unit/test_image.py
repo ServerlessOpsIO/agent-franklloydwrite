@@ -12,7 +12,7 @@ FOR_THE_AGENT = ("github", "session")
 AGENT = ROOT / "src" / "agent"
 
 # In the image already: the standard library, and what Pipfile's [packages] bring.
-IN_THE_IMAGE = {"jwt", "boto3", "strands", "yaml"}
+IN_THE_IMAGE = {"jwt", "boto3", "claude_agent_sdk", "yaml"}
 
 
 def imports(path):
