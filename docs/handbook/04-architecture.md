@@ -9,6 +9,23 @@
 | `AgentMemory` | `AWS::BedrockAgentCore::Memory` | Keeps each conversation's messages and its session record, so the agent can continue a session. |
 | `GitHubAppKeyStore` | `AWS::SecretsManager::Secret` | The private key of the agent's GitHub App, readable only by the agent. Exists only once publishing is set up. |
 
+The stack deployed from `main` also has the Slack receiving service, once the Slack app's
+secrets exist. A branch stack does not.
+
+| Resource | Type | Purpose |
+| --- | --- | --- |
+| `RestApi` | `AWS::Serverless::Api` | The public address Slack sends events to, defined in `openapi.yaml`. Throttled; access log only. |
+| `SiteCertificate` | `AWS::CertificateManager::Certificate` | Certificate for the hostname, validated through the hosted zone. |
+| `SlackSigningSecretStore`, `SlackBotTokenStore` | `AWS::SecretsManager::Secret` | The two Slack secrets, filled at deployment from GitHub secrets. Each is readable only by the functions that use it. |
+| `ReceiveSlackEventFunction` | `AWS::Serverless::Function` | Checks Slack's signature, answers Slack, queues the message. |
+| `SlackMessageQueue` | `AWS::SQS::Queue` (FIFO) | Messages waiting to be answered, one group per Slack thread. |
+| `AnswerSlackMessageFunction` | `AWS::Serverless::Function` | Asks the agent and posts the reply in the thread. |
+| `SlackHeldBackQueue` | `AWS::SQS::Queue` (FIFO) | Messages the worker did not finish. |
+| `CleanUpSlackMessageFunction` | `AWS::Serverless::Function` | Posts the apology if one is owed and removes the eyes reaction. |
+| Three log groups | `AWS::Logs::LogGroup` | One per function, kept 30 days. The API's access log is kept 7. |
+
+How a message travels through these is in [Slack messaging](09-slack-messaging.md).
+
 The image repository is not in the template. The workflows create it in the CI/CD account as
 `<owner>/<repository>` and apply `.github/workflows/ecr-policy.json`, which lets principals in
 the AWS organization pull from it.
@@ -31,7 +48,7 @@ src/agent/            # The code that ships in the image
 ├── publishing.md     # How to offer and carry out a publication
 ├── publish.py        # The branch, the path and the words of a pull request
 └── Dockerfile        # arm64 image, non-root user, port 8080
-src/common/common/    # Code the agent shares. Copied into the image.
+src/common/common/    # Code the agent shares with the Slack functions. Copied into the image.
 ├── session/          # The session engine. A new kind of session needs no change here.
 │   ├── guide.md      # How any session is led: stages, hints, notes, quiet, finishing
 │   ├── schema.py     # Reads a skill's session.yaml
@@ -39,13 +56,23 @@ src/common/common/    # Code the agent shares. Copied into the image.
 │   ├── tools.py      # The tools the model calls, some made from session.yaml
 │   ├── summary.py    # The record as text for the model
 │   └── render.py     # The written document and the facilitator's notes
+├── slack/, model/, util/  # What the Slack functions use, packaged with each
 ├── github/           # All of the agent's GitHub code
 │   ├── public.py     # Reads GitHub with no credential
 │   ├── reading.py    # The tools that read public repositories of one organisation
 │   ├── app.py        # Acts on GitHub as the agent's own app
 │   └── pulls.py      # The steps of opening a pull request
 data/sessions/        # Fixed sessions to play against the deployed agent. You add them.
-Pipfile               # Dependencies: runtime in [packages], test tools in [dev-packages]
+src/handlers/         # The Lambda functions of the Slack receiving service
+├── ReceiveSlackEvent/    # function.py and the requirements.txt packaged with it
+├── AnswerSlackMessage/
+└── CleanUpSlackMessage/
+data/handlers/        # Sample events and schemas for the functions
+openapi.yaml          # The one route of the public address
+apps/slack/           # The Slack app's definition
+scripts/slack_app/    # The program that applies the definition to Slack
+Pipfile               # Dependencies: the agent's in [packages]; test tools and what the
+                      # functions import in [dev-packages]
 apps/github/manifest.json  # The agent's GitHub App: its name and its three permissions
 scripts/github_app_setup.py  # Creates the app and stores its client ID and key
 Pipfile.lock          # Exact versions that CI and the image install
@@ -53,7 +80,7 @@ Pipfile.lock          # Exact versions that CI and the image install
 tests/unit/           # Unit tests; never packaged
 scripts/invoke.py     # Send a deployed agent one message
 scripts/play_session.py  # Play a fixed session against a deployed agent and check it
-template.yaml         # Runtime, execution role, memory
+template.yaml         # Runtime, execution role, memory; the Slack receiving service
 cfn-parameters.json   # Deployment parameters
 cfn-tags.json         # Resource tags
 .github/workflows/    # Branch and main workflows, image repository policy

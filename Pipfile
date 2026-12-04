@@ -18,6 +18,15 @@ cryptography = "==50.0.2"
 [dev-packages]
 pytest = "==9.2.0"
 boto3 = "*"
+pyyaml = "==6.0.3"
+jsonschema = "==4.26.0"
+# What the Lambda functions in src/handlers import, and what their tests need.
+# Each function's own requirements.txt says what is packaged with it.
+aws-lambda-powertools = "==3.40.0"
+slack-sdk = "==3.47.0"
+moto = {extras = ["secretsmanager", "sqs"], version = "==5.2.5"}
+pytest-mock = "==3.17.0"
+common = {editable = true, path = "src/common"}
 
 [requires]
 python_version = "3.14"
@@ -27,3 +36,4 @@ test = "pytest -vv tests"
 test-unit = "pytest -vv tests/unit"
 play-session = "python scripts/play_session.py"
 github-app = "python scripts/github_app_setup.py"
+slack-app = "python scripts/slack_app"
