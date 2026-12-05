@@ -16,6 +16,8 @@
 
 - Q: If one part of a development assignment needs clarification but another part can be completed independently, what should the agent do before the user answers? → A: Ask the focused question, proceed only with independent work whose outcome does not depend on the answer, and report what remains blocked.
 
+- Q: How should the agent respond when the user asks a direct development question without assigning any work? → A: Answer only questions relevant to an existing assignment. Do not answer unrelated questions, even if they are software-related.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Invite an Assignment (Priority: P1)
@@ -65,6 +67,7 @@ As a user who has delegated a task, I want to know what has been done and what r
 ### Edge Cases
 
 - A clear assignment in the first message takes precedence over the generic invitation to assign work.
+- A standalone development question is not an assignment. With no existing assignment, the agent does not answer it. With an existing assignment, the agent answers questions about that assignment but does not answer unrelated questions, even if they are software-related.
 - A task finished in one reply needs a completion report, not a separate intermediate update.
 - If no work has been completed when a blocker arises, the agent says so rather than implying progress.
 
@@ -78,6 +81,7 @@ As a user who has delegated a task, I want to know what has been done and what r
 - **FR-004**: For assigned work that does not finish in one reply, if work remains after the first completed work stage, the agent MUST send its first progress update at that point without being asked, even if no file has changed. The update MUST state what has been done and what comes next in the assignment.
 - **FR-005**: When blocked, the agent MUST report what has been done (or say that nothing has been done), what prevents progress, and what is needed to continue; it MUST NOT claim that blocked work is complete.
 - **FR-006**: When the assigned work is complete, the agent MUST report what it completed, including when the work finishes in one reply.
+- **FR-007**: The agent MUST answer questions only when they are relevant to an existing assignment. It MUST NOT answer unrelated questions, even if they concern software development.
 
 ## Success Criteria *(mandatory)*
 
