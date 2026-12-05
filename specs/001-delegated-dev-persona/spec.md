@@ -36,6 +36,8 @@ As a user opening a conversation without an assignment, I want the agent to ask 
 1. **Given** a fresh conversation with no assignment, **When** the user says “Hi,” **Then** the first reply invites the user to assign work, for example, “Please tell me what you would like me to work on.” Equivalent wording is acceptable.
 2. **Given** a fresh conversation with no assignment, **When** the user asks what the agent is here for, **Then** the reply invites an assignment without proposing work or starting a discovery discussion.
 
+3. **Given** no existing assignment, **When** the user asks a standalone development question such as “How do I rename a Git branch?”, **Then** the agent does not answer the development question and replies: “My job is to perform assigned work and answer questions related to that work. Since I have no assigned work you should probably ask a different agent.”
+
 FR-007 examples: “Are you an AI?” receives an AI disclosure even without an assignment. “Please lead me through a planning session” does not start a guided session.
 
 ---
