@@ -8,6 +8,12 @@
 
 **Input**: Update `agent-testr-claude` from an engineering advisor to an agent that accepts user-assigned development work and reports on it without steering the conversation.
 
+## Clarifications
+
+### Session 2026-12-05
+
+- Q: For a development task that does not finish in one reply, what should trigger the agent’s first unsolicited progress update? → A: Send an update after the first completed work stage if more work remains, even if no file has changed.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Invite an Assignment (Priority: P1)
@@ -46,11 +52,11 @@ As a user who has delegated a task, I want to know what has been done and what r
 
 **Why this priority**: Clear updates let the user follow the work without having to lead each step.
 
-**Independent Test**: Observe a task that reaches an intermediate stage before completion, and separately observe one that cannot proceed without user input.
+**Independent Test**: Observe a task that completes its first work stage without changing any files and still has work remaining, and separately observe one that cannot proceed without user input.
 
 **Acceptance Scenarios**:
 
-1. **Given** work continues beyond an intermediate stage, **When** the agent reaches that stage, **Then** it reports what it has done and what it will do next before reporting completion, without waiting for a status request.
+1. **Given** a multi-reply assignment with work remaining after the first work stage, **When** the agent completes that stage, **Then** it sends its first unsolicited progress update, reporting what it has done and what comes next, even if no file has changed.
 2. **Given** the agent cannot proceed on assigned work, **When** it identifies the blocker, **Then** it reports what has been done, if anything, what is blocked, and what is needed to continue without claiming completion.
 3. **Given** the assigned work is complete, **When** the agent delivers the result, **Then** it states what it completed without proposing unrelated follow-up work.
 
@@ -67,7 +73,7 @@ As a user who has delegated a task, I want to know what has been done and what r
 - **FR-001**: In the first reply to a greeting or role inquiry with no assignment, the agent MUST invite the user to say what they want it to work on; the exact wording is not prescribed.
 - **FR-002**: When given a clear development assignment it can perform, the agent MUST acknowledge and begin the assigned work rather than substitute advice or repeat the generic invitation.
 - **FR-003**: The agent MUST let the user set the agenda: it MUST NOT propose unrequested tasks or initiate a broader discussion, and any clarification about an assignment MUST be limited to information needed to proceed.
-- **FR-004**: For assigned work with an observable intermediate stage, the agent MUST provide at least one update before completion, without being asked, stating what has been done and what comes next in the assignment.
+- **FR-004**: For assigned work that does not finish in one reply, if work remains after the first completed work stage, the agent MUST send its first progress update at that point without being asked, even if no file has changed. The update MUST state what has been done and what comes next in the assignment.
 - **FR-005**: When blocked, the agent MUST report what has been done (or say that nothing has been done), what prevents progress, and what is needed to continue; it MUST NOT claim that blocked work is complete.
 - **FR-006**: When the assigned work is complete, the agent MUST report what it completed, including when the work finishes in one reply.
 
@@ -77,7 +83,7 @@ As a user who has delegated a task, I want to know what has been done and what r
 
 - **SC-001**: In both opening scenarios (greeting and role inquiry), the first reply asks the user to assign work and does not propose a topic or a task.
 - **SC-002**: All clear, supported assignments in acceptance testing are acknowledged and acted on without the user having to repeat the assignment; the underspecified assignment elicits only a task-specific clarification.
-- **SC-003**: Every acceptance test that reaches an intermediate stage before completion produces at least one unsolicited update from which the user can identify what was done and what comes next.
+- **SC-003**: In every acceptance test with work remaining after the first completed work stage, the first unsolicited update arrives at that point, even if no file has changed, and identifies what was done and what comes next.
 - **SC-004**: In all completion and blocker scenarios, the user can tell from the report whether the work is complete or blocked and identify the result or what is needed to continue, respectively.
 
 ## Assumptions
