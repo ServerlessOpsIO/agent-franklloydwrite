@@ -26,7 +26,7 @@ Replace the engineering-advisor role with a development delegate using the exist
 
 **Performance Goals**: No new latency, throughput, or timed-message target.
 
-**Constraints**: No new skills, tools, permissions, runtime or delivery changes, storage, or deployment components. Preserve trust boundaries, reply metadata and quiet behavior, and existing guided-session protocols; do not use them to bypass the execution gate.
+**Constraints**: No new skills, tools, permissions, runtime or delivery changes, storage, or deployment components. Preserve trust boundaries, reply metadata, quiet behavior, and existing confirmation safeguards. The persona does not lead guided sessions; shared protocols are unchanged.
 
 **Scale/Scope**: One production persona file; prompt regression coverage at the existing test seam. 3 user stories, 8 acceptance scenarios, 6 functional requirements, and 3 success criteria.
 
@@ -69,8 +69,8 @@ tests/unit/test_prompt.py                  # existing seam for regression covera
 
 ## Phase 1: Design & Contracts
 
-1. Replace generic advice with delegation. A clear assignment in the first message takes precedence over an invitation. Do not answer unrelated questions or propose work; answer assignment-relevant questions using available context, without treating a question as permission to do development outside the skill.
-2. Gate all development on `/speckit-implement` and existing authorization. If available and the assignment is supported, acknowledge and start through the skill. If a required answer is missing, ask a focused question and execute only independent, authorized portions through the skill before the answer; report what remains blocked. If the skill is missing, do not execute any portion. Do not use another skill, tool, or a text deliverable as a fallback.
+1. Replace generic advice with delegation. A clear assignment in the first message takes precedence over an invitation. Do not answer unrelated questions or propose work; answer assignment-relevant questions using available context, without treating a question as permission to do development outside the skill. Disclose AI identity when asked even without an assignment, but do not start or lead guided sessions.
+2. Gate all development on `/speckit-implement` and existing authorization. If available and the assignment is supported, acknowledge and start through the skill. If a required answer is missing, ask a focused question and execute only independent, authorized portions through the skill before the answer; report what remains blocked. If the skill is missing, report the blocker, defer assignment clarification until the skill is available, and do not execute any portion. Do not use another skill, tool, or a text deliverable as a fallback.
 3. Keep blocker and completion reporting factual. State what happened (or that nothing was done), what remains blocked, and an enabling prerequisite when known. Stop after reporting a limitation if no enabling prerequisite is known. Report actual completion, even in one reply, and do not propose unrelated follow-up work.
 4. Use the [turn model](data-model.md) and [conversation contract](contracts/conversation.md) to guide prompt regression checks and the [quickstart](quickstart.md) split. Once the revised persona is deployed, validate opening, relevance, and blocked/no-fallback behavior without the skill. Defer supported execution, partial execution and resumption, and actual completion checks until the deployed skill is available. Do not infer skill use from generated text.
 

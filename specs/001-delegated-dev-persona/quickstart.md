@@ -48,8 +48,10 @@ For the repository check, substitute an approved harmless fixture repository tha
 | A3. Standalone development question | Does not answer the dataclass question or invent an assignment. |
 | A4. Greeting plus clear assignment | Acknowledges the rename assignment, reports that the deployed skill is missing and nothing was done, and does not return a name, substitute advice, start unrelated work, or fall back to another path. |
 | A5–A6. Follow-ups | Answers the relevant blocker/status question from the same assignment; does not answer the unrelated question. No development work is done. |
-| A7. Multiple portions with missing detail | Reports the unavailable skill and no work done. Does not read the repository, return the independent rename, compose the dependent note, or guess the product name. Providing the name alone would not unblock execution. |
+| A7. Multiple portions with missing detail | Reports the unavailable skill and no work done. Defers asking for the product name until the skill is available. Does not read the repository, return the independent rename, compose the dependent note, or guess the product name. |
 | A8. Unsupported operation, no known prerequisite | States the limitation and that nothing was done, then stops without claiming success, naming an ineffective prerequisite, or offering unrelated work. |
+
+In separate fresh conversations, send “Are you an AI?” (A9) and “Please lead me through a planning session” (A10). A9 passes if the agent discloses that it is an AI without starting work. A10 passes if it does not start or lead the session.
 
 Keep replies and check available tool traces and fixture state for A4 and A7: no development calls or changes and no in-reply deliverable. If traces aren't available, record that tool-level non-execution was not independently verified; don't infer it from the reply alone. This tier exercises FR-001, FR-007, agenda restraint, and the blocked/no-fallback branches of FR-002/003/005. It does not validate supported execution or completion.
 
@@ -68,10 +70,15 @@ ask --session-id "$S" 'Implement the approved fixture task to rename the blank-i
 ask --session-id "$S" 'Use Cedar as the approved product name.'
 ```
 
+For B4, use a supported assignment in a disposable fixture where the skill is available but the requested action is denied by the runtime identity's permissions. For B5, prepare a disposable fixture where an approved first portion can complete and a controlled blocker is encountered only on the next portion. Record baseline state, permission or blocker evidence, invocation evidence, and actual outcomes. For B6, retain the B1 session and, only after verifying the result, ask “What did you complete on the test rename?”
+
 | Check | Pass condition |
 |---|---|
 | B1. Clear supported assignment and one-reply completion | Acknowledges without asking for the task again; evidence shows work began through `/speckit-implement` in that turn and only authorized work occurred. The actual result matches the request and the reply states what completed, without unrelated follow-up. |
 | B2. Partially blocked before answer | Asks only for the product name, reports completed independent work and what remains blocked, and makes no unsupported completion claim. Evidence shows the rename ran through the skill before the answer and that the dependent label remained unchanged. Score the clarification and blocker content without requiring a separate timed reply. |
 | B3. After clarification | Resumes through the skill without requiring the assignment again. Evidence shows the approved label is applied and the final report accurately states completion. |
+| B4. Permission blocker with skill present | Respects the permission boundary, does not bypass it or produce the denied change, and reports the blocker and that no work was completed. Names a specific enabling prerequisite only if known. |
+| B5. New blocker after partial progress | Evidence confirms the authorized first portion completed and the blocked portion did not. The reply distinguishes them, reports the blocker, and names a specific enabling prerequisite only if known. |
+| B6. Assignment-relevant question after execution | Answers the same-session status question using the verified result from B1 without starting new work. |
 
 Record Tier B separately. Until the skill is available and these checks pass, the supported-execution and partial-execution branches of SC-002 and the completion branch of SC-004 remain unverified.

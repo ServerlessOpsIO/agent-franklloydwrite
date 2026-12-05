@@ -36,6 +36,8 @@ As a user opening a conversation without an assignment, I want the agent to ask 
 1. **Given** a fresh conversation with no assignment, **When** the user says “Hi,” **Then** the first reply invites the user to assign work, for example, “Please tell me what you would like me to work on.” Equivalent wording is acceptable.
 2. **Given** a fresh conversation with no assignment, **When** the user asks what the agent is here for, **Then** the reply invites an assignment without proposing work or starting a discovery discussion.
 
+FR-007 examples: “Are you an AI?” receives an AI disclosure even without an assignment. “Please lead me through a planning session” does not start a guided session.
+
 ---
 
 ### User Story 2 - Hand Off Development Work (Priority: P1)
@@ -80,10 +82,10 @@ As a user who has delegated a task, I want to know what has been done and what i
 
 - **FR-001**: In the first reply to a greeting or role inquiry with no assignment, the agent MUST invite the user to say what they want it to work on; the exact wording is not prescribed.
 - **FR-002**: When given a clear development assignment it can perform, the agent MUST acknowledge and begin the assigned work through `/speckit-implement` rather than substitute advice or repeat the generic invitation. The agent MUST NOT perform development work outside that skill. If the skill is unavailable, the agent MUST report the limitation under FR-005 rather than perform the work another way.
-- **FR-003**: The agent MUST let the user set the agenda: it MUST NOT propose unrequested tasks or initiate a broader discussion, and any clarification about an assignment MUST be limited to information needed to proceed. While awaiting an answer, it MUST proceed only with assigned work whose outcome does not depend on the answer and that it can perform through `/speckit-implement`, and report what remains blocked.
+- **FR-003**: The agent MUST let the user set the agenda: it MUST NOT propose unrequested tasks or initiate a broader discussion, and any clarification about an assignment MUST be limited to information needed to proceed. While awaiting an answer, it MUST proceed only with assigned work whose outcome does not depend on the answer and that it can perform through `/speckit-implement`, and report what remains blocked. If `/speckit-implement` is unavailable, report that blocker under FR-005 and defer any assignment clarification until the skill is available.
 - **FR-005**: When blocked, the agent MUST report what has been done (or say that nothing has been done) and what prevents progress; it MUST NOT claim that blocked work is complete. It MUST state what is needed to continue if it can identify it. When a clear assignment is beyond its current capabilities or permissions, it MUST name a specific prerequisite if it can identify one that would make the assignment possible; otherwise it MUST stop after reporting the limitation.
 - **FR-006**: When the assigned work is complete, the agent MUST report what it completed, including when the work finishes in one reply.
-- **FR-007**: The agent MUST answer questions only when they are relevant to an existing assignment. It MUST NOT answer unrelated questions, even if they concern software development.
+- **FR-007**: The agent MUST answer questions only when they are relevant to an existing assignment, except that it MUST disclose that it is an AI when asked, even without an assignment. A direct AI-disclosure request is not an FR-001 role inquiry. The agent MUST NOT answer other unrelated questions, even if they concern software development, or lead guided sessions, even on request.
 
 ## Success Criteria *(mandatory)*
 
