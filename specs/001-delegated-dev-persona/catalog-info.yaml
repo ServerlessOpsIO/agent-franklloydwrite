@@ -1,0 +1,32 @@
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: agent-testr-claude-spec-001
+  title: 001 - Update the agent persona to accept delegated development work
+  description: As a user `agent-testr-claude`’s persona is one that will accept the dev work I give it.
+  annotations:
+    github.com/project-slug: ServerlessOpsIO/agent-testr-claude
+    serverlessops.io/spec-dir: specs/001-delegated-dev-persona
+    serverlessops.io/spec-number: '001'
+    serverlessops.io/spec-issue: '3'
+    serverlessops.io/spec-type: feature
+    backstage.io/source-location: url:https://github.com/ServerlessOpsIO/agent-testr-claude/tree/main/specs/001-delegated-dev-persona/
+    backstage.io/techdocs-ref: dir:.
+  tags:
+  - speckit
+  links:
+  - url: https://github.com/ServerlessOpsIO/agent-testr-claude/blob/main/specs/001-delegated-dev-persona/spec.md
+    title: Specification
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-testr-claude/blob/main/specs/001-delegated-dev-persona/plan.md
+    title: Implementation plan
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-testr-claude/issues/3
+    title: Spec tracking issue
+    icon: github
+spec:
+  type: doc-spec
+  owner: group:00gjdgxs1ur6lsu
+  system: slack-ai-agent
+  dependsOn:
+  - component:default/agent-test-claude
