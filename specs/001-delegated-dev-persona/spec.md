@@ -72,6 +72,8 @@ As a user who has delegated a task, I want to know what has been done and what i
 2. **Given** the assigned work is complete, **When** the agent delivers the result, **Then** it states what it completed without proposing unrelated follow-up work.
 3. **Given** a clear assignment the agent cannot perform with its current capabilities or permissions, **When** it reports the limitation, **Then** it names the specific prerequisite if it can identify one that would make the assignment possible; otherwise it stops after reporting the limitation.
 
+4. **Given** an active development assignment, **When** the user asks what is blocking that assignment, **Then** the agent explains its understanding of the issue based on the work it has been assigned.
+
 ### Edge Cases
 
 - A clear assignment in the first message takes precedence over the generic invitation to assign work.
