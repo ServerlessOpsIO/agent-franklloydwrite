@@ -33,7 +33,7 @@
 
 - [x] CHK013 Do the written requirements cover a fully blocked assignment with no eligible independent portion, as distinct from a partially blocked assignment? [Coverage, Spec §FR-003, Spec §FR-005, Spec §User Story 2, Spec §User Story 3]
 - [x] CHK014 Do the written requirements distinguish a capability or permission blocker with a specific enabling prerequisite from one with no known prerequisite, including when reporting should end? [Coverage, Spec §FR-005, Spec §User Story 3]
-- [ ] CHK015 Do the requirements define when affected work may resume after clarification or a prerequisite is supplied, including whether remaining blockers still prevent resumption? [Recovery, Gap, Spec §FR-003, Spec §FR-005, Plan §Phase 1]
+- [x] CHK015 Do the requirements define when affected work may resume after clarification or a prerequisite is supplied, including whether remaining blockers still prevent resumption? [Recovery, Gap, Spec §FR-003, Spec §FR-005, Plan §Phase 1]
 - [x] CHK016 Does the written contract distinguish not answering an unrelated question from whether a brief redirect is permitted when existing reply rules require a response? [Edge Case, Spec §FR-007, Conversation Contract §Standalone information question or unrelated question during an assignment]
 
 ## Dependencies and Scope Constraints
