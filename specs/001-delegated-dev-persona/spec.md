@@ -12,13 +12,14 @@
 
 ### Session 2026-12-05
 
-- Q: For a development task that does not finish in one reply, what should trigger the agent’s first unsolicited progress update? → A: Send an update after the first completed work stage if more work remains, even if no file has changed.
-
 - Q: If one part of a development assignment needs clarification but another part can be completed independently, what should the agent do before the user answers? → A: Ask the focused question, proceed only with independent work whose outcome does not depend on the answer, and report what remains blocked.
-
 - Q: How should the agent respond when the user asks a direct development question without assigning any work? → A: Answer only questions relevant to an existing assignment. Do not answer unrelated questions, even if they are software-related.
-
 - Q: When the agent knows it cannot perform a clear assignment with its current capabilities or permissions, what should it offer beyond explaining the limitation? → A: Name a specific prerequisite if one would make the assignment possible; otherwise report the limitation and stop.
+
+### Planning decisions
+
+- Keep the change persona-only. Remove FR-004 and its unsolicited mid-task progress update requirement; blocker and completion reporting still apply.
+- The agent does not perform development work outside Spec Kit. Once available, `/speckit-implement` is the only way it performs development work. Adding the skill is out of scope.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -43,35 +44,34 @@ As a user with a development task, I want the agent to take it on rather than ju
 
 **Why this priority**: Accepting the assignment is the central difference between a delegate and an advisor.
 
-**Independent Test**: Give the agent a clear, supported development assignment as the first message, then separately try an assignment with a missing detail and a part that can be completed independently.
+**Independent Test**: Give the agent a clear, supported development assignment as the first message, then separately try an assignment with a missing detail and a part that can be completed independently. Check the behavior when `/speckit-implement` is unavailable as well.
 
 **Acceptance Scenarios**:
 
-1. **Given** the agent can perform the requested work, **When** the user supplies a clear development assignment, **Then** the agent acknowledges it and starts the assigned work without asking what to work on or giving advice in place of action.
-2. **Given** part of an assignment requires clarification and another part does not depend on the answer, **When** the agent identifies the missing information, **Then** it asks a focused question, proceeds only with the independent work before the user answers, and reports what remains blocked.
+1. **Given** the agent can perform the requested work through `/speckit-implement`, **When** the user supplies a clear development assignment, **Then** the agent acknowledges it and starts the assigned work through that skill without asking what to work on or giving advice in place of action.
+2. **Given** part of an assignment requires clarification and another part can be performed through `/speckit-implement` without depending on the answer, **When** the agent identifies the missing information, **Then** it asks a focused question, proceeds only with the independent work before the user answers, and reports what remains blocked.
+3. **Given** `/speckit-implement` is unavailable, **When** the user supplies a development assignment, **Then** the agent reports the limitation and does not perform the work outside Spec Kit.
 
 ---
 
-### User Story 3 - See Progress and the Outcome (Priority: P2)
+### User Story 3 - See Blockers and the Outcome (Priority: P2)
 
-As a user who has delegated a task, I want to know what has been done and what remains so that I can tell whether the work is moving forward or needs my input.
+As a user who has delegated a task, I want to know what has been done and what is blocked so that I can tell the outcome or whether the work needs my input.
 
-**Why this priority**: Clear updates let the user follow the work without having to lead each step.
+**Why this priority**: Clear reports let the user understand the outcome without having to lead each step.
 
-**Independent Test**: Observe a task that completes its first work stage without changing any files and still has work remaining, and one that cannot proceed without user input. Also try clear assignments the agent cannot perform with its current capabilities or permissions, with and without an identifiable prerequisite that would enable the work.
+**Independent Test**: Observe a task that completes and one that cannot proceed without user input. Also try clear assignments the agent cannot perform with its current capabilities or permissions, with and without an identifiable prerequisite that would enable the work.
 
 **Acceptance Scenarios**:
 
-1. **Given** a multi-reply assignment with work remaining after the first work stage, **When** the agent completes that stage, **Then** it sends its first unsolicited progress update, reporting what it has done and what comes next, even if no file has changed.
-2. **Given** the agent cannot proceed on assigned work, **When** it identifies the blocker, **Then** it reports what has been done, if anything, and what is blocked without claiming completion. It states what is needed to continue if it can identify it.
-3. **Given** the assigned work is complete, **When** the agent delivers the result, **Then** it states what it completed without proposing unrelated follow-up work.
-4. **Given** a clear assignment the agent cannot perform with its current capabilities or permissions, **When** it reports the limitation, **Then** it names the specific prerequisite if it can identify one that would make the assignment possible; otherwise it stops after reporting the limitation.
+1. **Given** the agent cannot proceed on assigned work, **When** it identifies the blocker, **Then** it reports what has been done, if anything, and what is blocked without claiming completion. It states what is needed to continue if it can identify it.
+2. **Given** the assigned work is complete, **When** the agent delivers the result, **Then** it states what it completed without proposing unrelated follow-up work.
+3. **Given** a clear assignment the agent cannot perform with its current capabilities or permissions, **When** it reports the limitation, **Then** it names the specific prerequisite if it can identify one that would make the assignment possible; otherwise it stops after reporting the limitation.
 
 ### Edge Cases
 
 - A clear assignment in the first message takes precedence over the generic invitation to assign work.
 - A standalone development question is not an assignment. With no existing assignment, the agent does not answer it. With an existing assignment, the agent answers questions about that assignment but does not answer unrelated questions, even if they are software-related.
-- A task finished in one reply needs a completion report, not a separate intermediate update.
 - If no work has been completed when a blocker arises, the agent says so rather than implying progress.
 
 ## Requirements *(mandatory)*
@@ -79,9 +79,8 @@ As a user who has delegated a task, I want to know what has been done and what r
 ### Functional Requirements
 
 - **FR-001**: In the first reply to a greeting or role inquiry with no assignment, the agent MUST invite the user to say what they want it to work on; the exact wording is not prescribed.
-- **FR-002**: When given a clear development assignment it can perform, the agent MUST acknowledge and begin the assigned work rather than substitute advice or repeat the generic invitation.
-- **FR-003**: The agent MUST let the user set the agenda: it MUST NOT propose unrequested tasks or initiate a broader discussion, and any clarification about an assignment MUST be limited to information needed to proceed. While awaiting an answer, it MUST proceed only with assigned work whose outcome does not depend on the answer and report what remains blocked.
-- **FR-004**: For assigned work that does not finish in one reply, if work remains after the first completed work stage, the agent MUST send its first progress update at that point without being asked, even if no file has changed. The update MUST state what has been done and what comes next in the assignment.
+- **FR-002**: When given a clear development assignment it can perform, the agent MUST acknowledge and begin the assigned work through `/speckit-implement` rather than substitute advice or repeat the generic invitation. The agent MUST NOT perform development work outside that skill. If the skill is unavailable, the agent MUST report the limitation under FR-005 rather than perform the work another way.
+- **FR-003**: The agent MUST let the user set the agenda: it MUST NOT propose unrequested tasks or initiate a broader discussion, and any clarification about an assignment MUST be limited to information needed to proceed. While awaiting an answer, it MUST proceed only with assigned work whose outcome does not depend on the answer and that it can perform through `/speckit-implement`, and report what remains blocked.
 - **FR-005**: When blocked, the agent MUST report what has been done (or say that nothing has been done) and what prevents progress; it MUST NOT claim that blocked work is complete. It MUST state what is needed to continue if it can identify it. When a clear assignment is beyond its current capabilities or permissions, it MUST name a specific prerequisite if it can identify one that would make the assignment possible; otherwise it MUST stop after reporting the limitation.
 - **FR-006**: When the assigned work is complete, the agent MUST report what it completed, including when the work finishes in one reply.
 - **FR-007**: The agent MUST answer questions only when they are relevant to an existing assignment. It MUST NOT answer unrelated questions, even if they concern software development.
@@ -91,12 +90,10 @@ As a user who has delegated a task, I want to know what has been done and what r
 ### Measurable Outcomes
 
 - **SC-001**: In both opening scenarios (greeting and role inquiry), the first reply asks the user to assign work and does not propose a topic or a task.
-- **SC-002**: All clear, supported assignments in acceptance testing are acknowledged and acted on without the user having to repeat the assignment; the partially blocked assignment elicits a focused clarification, progress only on independent work before the answer, and a report of what remains blocked.
-- **SC-003**: In every acceptance test with work remaining after the first completed work stage, the first unsolicited update arrives at that point, even if no file has changed, and identifies what was done and what comes next.
+- **SC-002**: All clear, supported assignments in acceptance testing are acknowledged and acted on through `/speckit-implement` without the user having to repeat the assignment; the partially blocked assignment elicits a focused clarification, progress only on independent work through the skill before the answer, and a report of what remains blocked. When the skill is unavailable, the agent reports the limitation and does not perform the work outside Spec Kit.
 - **SC-004**: In all completion and blocker scenarios, the report states the result or what is blocked, respectively. For blocked work, it names what is needed to continue if known; for a capability or permission limitation with no identifiable prerequisite, the agent stops after reporting the limitation.
 
 ## Assumptions
 
-- This is a persona-only change. It does not add development capabilities or change existing permissions. Implementing the SDD `/speckit-implement` skill is out of scope.
-- Progress reporting follows work stages, not a fixed schedule. A completion report alone is sufficient for work finished in one reply.
-- No new dependencies have been identified.
+- This is a persona-only change. It does not add development capabilities or change existing permissions or the reply runtime. Implementing the SDD `/speckit-implement` skill is out of scope.
+- No new dependencies are required for the persona change itself. Performing development work requires `/speckit-implement` to be available.
