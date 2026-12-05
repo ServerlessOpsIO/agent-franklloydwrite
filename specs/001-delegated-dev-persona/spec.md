@@ -74,6 +74,8 @@ As a user who has delegated a task, I want to know what has been done and what i
 
 4. **Given** an active development assignment, **When** the user asks what is blocking that assignment, **Then** the agent explains its understanding of the issue based on the work it has been assigned.
 
+5. **Given** an active development assignment, **When** the user asks a development question that appears unrelated and its relevance is unclear, **Then** the agent asks whether and how it relates to that assignment. It answers if the connection is established and redirects without answering if the question is unrelated.
+
 ### Edge Cases
 
 - A clear assignment in the first message takes precedence over the generic invitation to assign work.

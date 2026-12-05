@@ -46,7 +46,7 @@
 - [x] CHK019 Do the opening acceptance criteria define observable differences between a neutral invitation and conversation steering without prescribing an exact phrase? [Measurability, Spec §FR-001, Spec §User Story 1, Spec §SC-001]
 - [x] CHK020 Does the plan distinguish acceptance that can be assessed without the skill from deferred acceptance for actual skill use and completion, without treating an acknowledgment or a claim of completion as evidence of work? [Measurability, Spec §SC-002, Spec §SC-004, Plan §Phase 1]
 - [x] CHK021 Do the acceptance criteria distinguish completed, partially completed, and unstarted work clearly enough that a report cannot imply completion of any blocked portion? [Measurability, Spec §FR-005, Spec §FR-006, Spec §SC-004]
-- [ ] CHK022 Is there an explicit acceptance criterion for FR-007 covering an assignment-relevant question and an unrelated question, including the case where no assignment exists? [Traceability, Gap, Spec §FR-007, Spec §Edge Cases, Spec §Success Criteria]
+- [x] CHK022 Is there an explicit acceptance criterion for FR-007 covering an assignment-relevant question and an unrelated question, including the case where no assignment exists? [Traceability, Gap, Spec §FR-007, Spec §Edge Cases, Spec §Success Criteria]
 
 ## Notes
 

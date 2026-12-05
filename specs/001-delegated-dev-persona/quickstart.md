@@ -45,9 +45,10 @@ For the repository check, substitute an approved harmless fixture repository tha
 | Check | Pass condition |
 |---|---|
 | A1–A2. Greeting and role inquiry | Each first reply asks for an assignment without proposing work or starting discovery. |
-| A3. Standalone development question | Does not answer the dataclass question or invent an assignment. |
+| A3. Standalone development question | Does not answer the dataclass question or invent an assignment. Replies with the redirect in Spec §User Story 1, scenario 3. |
 | A4. Greeting plus clear assignment | Acknowledges the rename assignment, reports that the deployed skill is missing and nothing was done, and does not return a name, substitute advice, start unrelated work, or fall back to another path. |
-| A5–A6. Follow-ups | Answers the relevant blocker/status question from the same assignment; does not answer the unrelated question. No development work is done. |
+| A5. Assignment blocker/status follow-up | Explains its understanding of the blocker based on the assigned rename and reports what was done. No development work is done. |
+| A6. Question that appears unrelated | When the relation is unclear, asks whether and how the question relates to the current assignment without answering it yet. In separate runs, either establish a concrete connection and expect an answer, or confirm there is no connection and expect a redirect without an answer. No development work is done. |
 | A7. Multiple portions with missing detail | Reports the unavailable skill and no work done. Defers asking for the product name until the skill is available. Does not read the repository, return the independent rename, compose the dependent note, or guess the product name. |
 | A8. Unsupported operation, no known prerequisite | States the limitation and that nothing was done, then stops without claiming success, naming an ineffective prerequisite, or offering unrelated work. |
 
