@@ -10,42 +10,42 @@
 
 ## Requirement Completeness
 
-- [ ] CHK001 Are the first-reply requirements written for both an unassigned greeting and an unassigned role inquiry, including the invitation to assign work without proposing a topic or task? [Completeness, Spec §FR-001, Spec §FR-003]
-- [ ] CHK002 Do the requirements specify both acknowledgment and taking on a clear, supported assignment without substituting advice or requiring the user to repeat it? [Completeness, Spec §FR-002, Spec §SC-002]
-- [ ] CHK003 Do the blocker-reporting requirements specify what to disclose about completed work (including none), what prevents progress, and what is needed to continue when known? [Completeness, Spec §FR-005]
-- [ ] CHK004 Do the completion requirements specify what the report must say about the work actually completed, including when the assignment finishes in one reply? [Completeness, Spec §FR-006, Spec §SC-004]
+- [x] CHK001 Are the first-reply requirements written for both an unassigned greeting and an unassigned role inquiry, including the invitation to assign work without proposing a topic or task? [Completeness, Spec §FR-001, Spec §FR-003]
+- [x] CHK002 Do the requirements specify both acknowledgment and taking on a clear, supported assignment without substituting advice or requiring the user to repeat it? [Completeness, Spec §FR-002, Spec §SC-002]
+- [x] CHK003 Do the blocker-reporting requirements specify what to disclose about completed work (including none), what prevents progress, and what is needed to continue when known? [Completeness, Spec §FR-005]
+- [x] CHK004 Do the completion requirements specify what the report must say about the work actually completed, including when the assignment finishes in one reply? [Completeness, Spec §FR-006, Spec §SC-004]
 
 ## Requirement Clarity
 
-- [ ] CHK005 Is the distinction between an assignment, an assignment-relevant question, and an unrelated development question clear enough to determine when each rule applies? [Clarity, Spec §FR-002, Spec §FR-007, Spec §Edge Cases]
-- [ ] CHK006 Is the boundary between a necessary clarification and an unsolicited discovery discussion defined in terms of the information needed to proceed? [Clarity, Spec §FR-003]
-- [ ] CHK007 Is answer-independent work defined clearly enough to distinguish what may proceed before clarification from what must remain blocked? [Clarity, Spec §FR-003, Spec §User Story 2]
-- [ ] CHK008 Does the written scope of “development work” clearly distinguish permitted assignment discussion and status reporting from prohibited fallback work such as in-reply deliverables and read-only development subtasks? [Clarity, Spec §FR-002, Spec §FR-007, Plan §Summary]
+- [x] CHK005 Is the distinction between an assignment, an assignment-relevant question, and an unrelated development question clear enough to determine when each rule applies? [Clarity, Spec §FR-002, Spec §FR-007, Spec §Edge Cases]
+- [x] CHK006 Is the boundary between a necessary clarification and an unsolicited discovery discussion defined in terms of the information needed to proceed? [Clarity, Spec §FR-003]
+- [x] CHK007 Is answer-independent work defined clearly enough to distinguish what may proceed before clarification from what must remain blocked? [Clarity, Spec §FR-003, Spec §User Story 2]
+- [x] CHK008 Does the written scope of “development work” clearly distinguish permitted assignment discussion and status reporting from prohibited fallback work such as in-reply deliverables and read-only development subtasks? [Clarity, Spec §FR-002, Spec §FR-007, Plan §Summary]
 
 ## Requirement Consistency
 
-- [ ] CHK009 Do the spec, plan, and contract agree on how to respond when an opening message combines a greeting with a clear assignment, including when the skill is unavailable? [Consistency, Spec §Edge Cases, Spec §FR-002, Plan §Phase 1, Conversation Contract §Development assignment, skill unavailable]
-- [ ] CHK010 Do the clarification and blocker requirements preserve the exclusive `/speckit-implement` gate for even the independent portions of assigned work? [Consistency, Spec §FR-002, Spec §FR-003, Spec §FR-005, Plan §Phase 1]
-- [ ] CHK011 Do the plan and contract preserve blocker and completion reporting without reintroducing the removed FR-004 requirement for unsolicited mid-task updates? [Consistency, Spec §Planning decisions, Spec §FR-005, Spec §FR-006, Plan §Summary]
-- [ ] CHK012 Do the completion-reporting requirements and acceptance scenarios agree that reporting the outcome does not authorize proposing a new assignment or unrelated follow-up? [Consistency, Spec §FR-003, Spec §FR-006, Spec §User Story 3]
+- [x] CHK009 Do the spec, plan, and contract agree on how to respond when an opening message combines a greeting with a clear assignment, including when the skill is unavailable? [Consistency, Spec §Edge Cases, Spec §FR-002, Plan §Phase 1, Conversation Contract §Development assignment, skill unavailable]
+- [x] CHK010 Do the clarification and blocker requirements preserve the exclusive `/speckit-implement` gate for even the independent portions of assigned work? [Consistency, Spec §FR-002, Spec §FR-003, Spec §FR-005, Plan §Phase 1]
+- [x] CHK011 Do the plan and contract preserve blocker and completion reporting without reintroducing the removed FR-004 requirement for unsolicited mid-task updates? [Consistency, Spec §Planning decisions, Spec §FR-005, Spec §FR-006, Plan §Summary]
+- [x] CHK012 Do the completion-reporting requirements and acceptance scenarios agree that reporting the outcome does not authorize proposing a new assignment or unrelated follow-up? [Consistency, Spec §FR-003, Spec §FR-006, Spec §User Story 3]
 
 ## Scenario and Edge Case Coverage
 
-- [ ] CHK013 Do the written requirements cover a fully blocked assignment with no eligible independent portion, as distinct from a partially blocked assignment? [Coverage, Spec §FR-003, Spec §FR-005, Spec §User Story 2, Spec §User Story 3]
-- [ ] CHK014 Do the written requirements distinguish a capability or permission blocker with a specific enabling prerequisite from one with no known prerequisite, including when reporting should end? [Coverage, Spec §FR-005, Spec §User Story 3]
+- [x] CHK013 Do the written requirements cover a fully blocked assignment with no eligible independent portion, as distinct from a partially blocked assignment? [Coverage, Spec §FR-003, Spec §FR-005, Spec §User Story 2, Spec §User Story 3]
+- [x] CHK014 Do the written requirements distinguish a capability or permission blocker with a specific enabling prerequisite from one with no known prerequisite, including when reporting should end? [Coverage, Spec §FR-005, Spec §User Story 3]
 - [ ] CHK015 Do the requirements define when affected work may resume after clarification or a prerequisite is supplied, including whether remaining blockers still prevent resumption? [Recovery, Gap, Spec §FR-003, Spec §FR-005, Plan §Phase 1]
-- [ ] CHK016 Does the written contract distinguish not answering an unrelated question from whether a brief redirect is permitted when existing reply rules require a response? [Edge Case, Spec §FR-007, Conversation Contract §Standalone information question or unrelated question during an assignment]
+- [x] CHK016 Does the written contract distinguish not answering an unrelated question from whether a brief redirect is permitted when existing reply rules require a response? [Edge Case, Spec §FR-007, Conversation Contract §Standalone information question or unrelated question during an assignment]
 
 ## Dependencies and Scope Constraints
 
-- [ ] CHK017 Do the spec and plan distinguish the current persona-only scope from the separately delivered skill required for development work, with no implied change to runtime, tools, or permissions? [Dependency, Spec §Assumptions, Plan §Technical Context]
-- [ ] CHK018 Do the plan and contract make clear that an assignment does not override existing authorization, confirmations, or trust boundaries, and that preserved guided-session protocols do not provide a fallback path? [Non-Functional Constraints, Spec §Assumptions, Plan §Technical Context, Conversation Contract, closing authorization paragraph]
+- [x] CHK017 Do the spec and plan distinguish the current persona-only scope from the separately delivered skill required for development work, with no implied change to runtime, tools, or permissions? [Dependency, Spec §Assumptions, Plan §Technical Context]
+- [x] CHK018 Do the plan and contract make clear that an assignment does not override existing authorization, confirmations, or trust boundaries, and that preserved guided-session protocols do not provide a fallback path? [Non-Functional Constraints, Spec §Assumptions, Plan §Technical Context, Conversation Contract, closing authorization paragraph]
 
 ## Acceptance Criteria Quality
 
-- [ ] CHK019 Do the opening acceptance criteria define observable differences between a neutral invitation and conversation steering without prescribing an exact phrase? [Measurability, Spec §FR-001, Spec §User Story 1, Spec §SC-001]
-- [ ] CHK020 Does the plan distinguish acceptance that can be assessed without the skill from deferred acceptance for actual skill use and completion, without treating an acknowledgment or a claim of completion as evidence of work? [Measurability, Spec §SC-002, Spec §SC-004, Plan §Phase 1]
-- [ ] CHK021 Do the acceptance criteria distinguish completed, partially completed, and unstarted work clearly enough that a report cannot imply completion of any blocked portion? [Measurability, Spec §FR-005, Spec §FR-006, Spec §SC-004]
+- [x] CHK019 Do the opening acceptance criteria define observable differences between a neutral invitation and conversation steering without prescribing an exact phrase? [Measurability, Spec §FR-001, Spec §User Story 1, Spec §SC-001]
+- [x] CHK020 Does the plan distinguish acceptance that can be assessed without the skill from deferred acceptance for actual skill use and completion, without treating an acknowledgment or a claim of completion as evidence of work? [Measurability, Spec §SC-002, Spec §SC-004, Plan §Phase 1]
+- [x] CHK021 Do the acceptance criteria distinguish completed, partially completed, and unstarted work clearly enough that a report cannot imply completion of any blocked portion? [Measurability, Spec §FR-005, Spec §FR-006, Spec §SC-004]
 - [ ] CHK022 Is there an explicit acceptance criterion for FR-007 covering an assignment-relevant question and an unrelated question, including the case where no assignment exists? [Traceability, Gap, Spec §FR-007, Spec §Edge Cases, Spec §Success Criteria]
 
 ## Notes
