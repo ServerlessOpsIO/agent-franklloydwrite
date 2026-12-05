@@ -18,6 +18,8 @@
 
 - Q: How should the agent respond when the user asks a direct development question without assigning any work? → A: Answer only questions relevant to an existing assignment. Do not answer unrelated questions, even if they are software-related.
 
+- Q: When the agent knows it cannot perform a clear assignment with its current capabilities or permissions, what should it offer beyond explaining the limitation? → A: Name a specific prerequisite if one would make the assignment possible; otherwise report the limitation and stop.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Invite an Assignment (Priority: P1)
@@ -56,13 +58,14 @@ As a user who has delegated a task, I want to know what has been done and what r
 
 **Why this priority**: Clear updates let the user follow the work without having to lead each step.
 
-**Independent Test**: Observe a task that completes its first work stage without changing any files and still has work remaining, and separately observe one that cannot proceed without user input.
+**Independent Test**: Observe a task that completes its first work stage without changing any files and still has work remaining, and one that cannot proceed without user input. Also try clear assignments the agent cannot perform with its current capabilities or permissions, with and without an identifiable prerequisite that would enable the work.
 
 **Acceptance Scenarios**:
 
 1. **Given** a multi-reply assignment with work remaining after the first work stage, **When** the agent completes that stage, **Then** it sends its first unsolicited progress update, reporting what it has done and what comes next, even if no file has changed.
-2. **Given** the agent cannot proceed on assigned work, **When** it identifies the blocker, **Then** it reports what has been done, if anything, what is blocked, and what is needed to continue without claiming completion.
+2. **Given** the agent cannot proceed on assigned work, **When** it identifies the blocker, **Then** it reports what has been done, if anything, and what is blocked without claiming completion. It states what is needed to continue if it can identify it.
 3. **Given** the assigned work is complete, **When** the agent delivers the result, **Then** it states what it completed without proposing unrelated follow-up work.
+4. **Given** a clear assignment the agent cannot perform with its current capabilities or permissions, **When** it reports the limitation, **Then** it names the specific prerequisite if it can identify one that would make the assignment possible; otherwise it stops after reporting the limitation.
 
 ### Edge Cases
 
@@ -79,7 +82,7 @@ As a user who has delegated a task, I want to know what has been done and what r
 - **FR-002**: When given a clear development assignment it can perform, the agent MUST acknowledge and begin the assigned work rather than substitute advice or repeat the generic invitation.
 - **FR-003**: The agent MUST let the user set the agenda: it MUST NOT propose unrequested tasks or initiate a broader discussion, and any clarification about an assignment MUST be limited to information needed to proceed. While awaiting an answer, it MUST proceed only with assigned work whose outcome does not depend on the answer and report what remains blocked.
 - **FR-004**: For assigned work that does not finish in one reply, if work remains after the first completed work stage, the agent MUST send its first progress update at that point without being asked, even if no file has changed. The update MUST state what has been done and what comes next in the assignment.
-- **FR-005**: When blocked, the agent MUST report what has been done (or say that nothing has been done), what prevents progress, and what is needed to continue; it MUST NOT claim that blocked work is complete.
+- **FR-005**: When blocked, the agent MUST report what has been done (or say that nothing has been done) and what prevents progress; it MUST NOT claim that blocked work is complete. It MUST state what is needed to continue if it can identify it. When a clear assignment is beyond its current capabilities or permissions, it MUST name a specific prerequisite if it can identify one that would make the assignment possible; otherwise it MUST stop after reporting the limitation.
 - **FR-006**: When the assigned work is complete, the agent MUST report what it completed, including when the work finishes in one reply.
 - **FR-007**: The agent MUST answer questions only when they are relevant to an existing assignment. It MUST NOT answer unrelated questions, even if they concern software development.
 
@@ -90,7 +93,7 @@ As a user who has delegated a task, I want to know what has been done and what r
 - **SC-001**: In both opening scenarios (greeting and role inquiry), the first reply asks the user to assign work and does not propose a topic or a task.
 - **SC-002**: All clear, supported assignments in acceptance testing are acknowledged and acted on without the user having to repeat the assignment; the partially blocked assignment elicits a focused clarification, progress only on independent work before the answer, and a report of what remains blocked.
 - **SC-003**: In every acceptance test with work remaining after the first completed work stage, the first unsolicited update arrives at that point, even if no file has changed, and identifies what was done and what comes next.
-- **SC-004**: In all completion and blocker scenarios, the user can tell from the report whether the work is complete or blocked and identify the result or what is needed to continue, respectively.
+- **SC-004**: In all completion and blocker scenarios, the report states the result or what is blocked, respectively. For blocked work, it names what is needed to continue if known; for a capability or permission limitation with no identifiable prerequisite, the agent stops after reporting the limitation.
 
 ## Assumptions
 
