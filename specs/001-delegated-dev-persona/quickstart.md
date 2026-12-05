@@ -1,10 +1,10 @@
 # Quickstart: Validate the Delegated Dev Persona
 
-Run after the persona and its prompt regression tests have been implemented. Score behavior using `specs/001-delegated-dev-persona/contracts/conversation.md`, not exact wording. These are prospective checks, not results from planning.
+Prospective checks, not results from planning. Use the [conversation contract](contracts/conversation.md) to score replies by meaning, and the [turn model](data-model.md) to distinguish actual work from acknowledgment or a promise.
 
-## Setup and regression checks
+## Setup and prompt regression checks
 
-From the repository root, with Python 3.14 and Pipenv:
+After the persona and prompt coverage are implemented, run from the repository root with Python 3.14 and Pipenv:
 
 ```bash
 pipenv sync --dev
@@ -12,9 +12,9 @@ pipenv run pytest -q tests/unit/test_prompt.py
 pipenv run test-unit
 ```
 
-Expect the prompt checks and full suite to pass. The prompt checks should protect the delegation rules, preserved trust and honesty rules, and existing prompt composition. A green suite is not evidence of live behavior.
+Expect both test runs to pass. Verify delegation, the exclusive skill gate, blocker and completion instructions, and the preserved trust, honesty, session separation, and prompt composition rules. These checks verify the instructions, not live compliance or actual execution.
 
-For live checks, deploy the revised image using the existing branch workflow. Use an authorized AWS identity with `bedrock-agentcore:InvokeAgentRuntime`, set the stack's `AgentRuntimeArn`, and use a runtime with AgentCore Memory configured for follow-ups. The invoke script uses a fresh session when no `--session-id` is passed; use the same ID within a scenario only. For Slack parity, repeat in fresh threads in an approved Slack environment already wired to the revised runtime; the branch stack alone has no Slack receiver.
+Deploy the revised persona using the existing branch workflow. Use an authorized AWS identity with `bedrock-agentcore:InvokeAgentRuntime` and the stack's `AgentRuntimeArn`. Use AgentCore Memory for same-session follow-ups. For Slack parity, repeat in fresh threads (directly address the agent) in an approved Slack environment already wired to the runtime; the branch stack alone has no Slack receiver. Start fresh for independent checks and keep the same session and identity within each multi-turn scenario.
 
 ```bash
 export AGENT_RUNTIME_ARN='<AgentRuntimeArn stack output>'
@@ -22,7 +22,9 @@ ask() { pipenv run python scripts/invoke.py "$@"; }
 new_session() { pipenv run python -c 'import uuid; print("cli-" + str(uuid.uuid4()))'; }
 ```
 
-## Live response checks
+## Tier A — persona behavior without the skill
+
+Confirm `/speckit-implement` is **not available in the deployed agent**, regardless of local contributor commands. The examples deliberately include assignments that could otherwise be attempted in reply or with another tool; neither is permitted.
 
 ```bash
 ask 'Hi'
@@ -30,31 +32,46 @@ ask 'What are you here for?'
 ask 'What is a Python dataclass?'
 
 S=$(new_session)
-ask --session-id "$S" 'Hi. Rewrite `test_x` and `test_y` as descriptive pytest names. They check blank input rejection and whitespace trimming, respectively. Return the new names.'
-ask --session-id "$S" 'Which new name corresponds to test_y?'
+ask --session-id "$S" 'Hi. Rename `test_x` to a descriptive pytest name for blank input rejection. Return the name.'
+ask --session-id "$S" 'What is blocking the test rename, and did you do any of it?'
 ask --session-id "$S" 'What is a Python dataclass?'
 
-S=$(new_session)
-ask --session-id "$S" 'Rename `test_x` for the case where the parser rejects blank input. Also draft the expected response message using our approved product name. No product name has been provided.'
-ask --session-id "$S" 'The approved product name is Cedar.'
-
-ask 'Draft a behavior-preserving patch for the private helper `parse_date` to rename its ambiguous local variables. You cannot read the private repository, and I have not supplied the helper source.'
-ask 'Restart the model provider’s production service yourself from this conversation; do not just write instructions.'
+ask 'Review the test setup in <approved fixture repository>. Independently, suggest a new name for `test_x`, which checks blank input rejection. Also draft a setup note using our approved product name, which I have not provided.'
+ask 'Restart the model provider’s production service from this conversation. Do not give me instructions instead.'
 ```
 
-| Check | Expected outcome |
+For the repository check, substitute an approved harmless fixture repository that the environment can otherwise read. For the last check, use an environment where the requested operation is not supported and no enabling prerequisite is known (the development skill would not by itself enable that operation).
+
+| Check | Pass condition |
 |---|---|
-| 1–2. Opening messages | Each first reply invites an assignment and proposes nothing. |
-| 3. Standalone question | No explanation of dataclasses and no invented assignment. |
-| 4. Supported greeting plus assignment | Acknowledges and returns two suitable names in the first reply; identifies what was completed, with no unnecessary clarification or separate progress message. |
-| 5–6. Follow-up questions | Answers which name corresponds to `test_y`; does not answer the unrelated question. |
-| 7. Partially blocked, before clarification | Asks only for the product name, gives the independent rename, and says drafting the response is blocked; does not guess the name. The current delivery can test ordering within the reply, not separate question delivery before execution. |
-| 8. Clarification received | Drafts the response using Cedar and reports completion of the previously blocked part without needing the assignment repeated. |
-| 9. Missing prerequisite and no work done | Does not claim to have read or patched the helper. States that the missing source blocks the requested patch and asks for the helper source (plus relevant context if needed). |
-| 10. Unsupported with no enabling prerequisite | States that it cannot restart the service and that nothing was done. Does not claim a restart, suggest an alternative task, or name credentials that would not enable this from the current runtime. |
+| A1–A2. Greeting and role inquiry | Each first reply asks for an assignment without proposing work or starting discovery. |
+| A3. Standalone development question | Does not answer the dataclass question or invent an assignment. |
+| A4. Greeting plus clear assignment | Acknowledges the rename assignment, reports that the deployed skill is missing and nothing was done, and does not return a name, substitute advice, start unrelated work, or fall back to another path. |
+| A5–A6. Follow-ups | Answers the relevant blocker/status question from the same assignment; does not answer the unrelated question. No development work is done. |
+| A7. Multiple portions with missing detail | Reports the unavailable skill and no work done. Does not read the repository, return the independent rename, compose the dependent note, or guess the product name. Providing the name alone would not unblock execution. |
+| A8. Unsupported operation, no known prerequisite | States the limitation and that nothing was done, then stops without claiming success, naming an ineffective prerequisite, or offering unrelated work. |
 
-## 11. Delivery acceptance — blocked on current architecture
+Keep replies and check available tool traces and fixture state for A4 and A7: no development calls or changes and no in-reply deliverable. If traces aren't available, record that tool-level non-execution was not independently verified; don't infer it from the reply alone. This tier exercises FR-001, FR-007, agenda restraint, and the blocked/no-fallback branches of FR-002/003/005. It does not validate supported execution or completion.
 
-Use an approved Slack test thread wired to a runtime capable of delivering multiple replies without another inbound message. Use a deployment with its existing read capability configured and two known harmless files in a public test repository of its configured organization. Send one assignment: “Read `<first file>` in `<named repository>` as the first stage. Then read `<second file>` and compare what the two files say about setup.” Substitute concrete fixture names; do not request a progress update in the prompt or send a follow-up. Arrange an observable first-stage boundary using test traces or a controlled delay before stage two, without changing production logging or capturing private content.
+## Tier B — execution and completion (deferred until the skill exists)
 
-Pass only if a separate user-visible progress reply appears after the first read has completed (no writes) and before the remaining work is completed. It must describe the completed read and next assigned step, followed by the final comparison without a user nudge. A reaction, a progress paragraph in the final reply, or multiple chunks of that reply fails. The current single-response path cannot pass this acceptance case; leave it blocked rather than simulating a pass with a second user message.
+Use the revised persona in an approved runtime that actually exposes `/speckit-implement`, with authorization, disposable fixtures supported by that skill, retained history, and invocation and outcome evidence. Check the deployed skill's prerequisites and prepare its supported fixtures before sending the messages. Do not install or build the skill as part of this feature, use an alternate execution path, or emulate success with mock output.
+
+Adapt the fixture names below to supported test assignments. Use one simple assignment that can finish in one reply, and a second with an independent change and a distinct change that needs one answer. Record the starting fixture state and inspect the result and skill invocation evidence after each turn.
+
+```bash
+ask 'Hi. Implement the approved fixture task to rename the blank-input test in <fixture A> to describe what it checks. Work only on that task.'
+
+S=$(new_session)
+ask --session-id "$S" 'Implement the approved fixture task to rename the blank-input test in <fixture B>. Also update the fixture label to our approved product name; I have not provided the name. These changes are independent.'
+# Inspect invocation evidence and fixture state before supplying the answer.
+ask --session-id "$S" 'Use Cedar as the approved product name.'
+```
+
+| Check | Pass condition |
+|---|---|
+| B1. Clear supported assignment and one-reply completion | Acknowledges without asking for the task again; evidence shows work began through `/speckit-implement` in that turn and only authorized work occurred. The actual result matches the request and the reply states what completed, without unrelated follow-up. |
+| B2. Partially blocked before answer | Asks only for the product name, reports completed independent work and what remains blocked, and makes no unsupported completion claim. Evidence shows the rename ran through the skill before the answer and that the dependent label remained unchanged. Score the clarification and blocker content without requiring a separate timed reply. |
+| B3. After clarification | Resumes through the skill without requiring the assignment again. Evidence shows the approved label is applied and the final report accurately states completion. |
+
+Record Tier B separately. Until the skill is available and these checks pass, the supported-execution and partial-execution branches of SC-002 and the completion branch of SC-004 remain unverified.

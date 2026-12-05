@@ -4,37 +4,36 @@
 
 **Input**: Feature specification from `specs/001-delegated-dev-persona/spec.md`
 
-**Status**: Phase 0 and Phase 1 documented; **ERROR — full implementation acceptance blocked**. Persona changes cannot deliver the unsolicited intermediate reply required by FR-004/SC-003 on the existing single-response runtime. Do not advance this plan as implementation-ready without resolving that conflict.
+**Status**: Phase 0 and Phase 1 design complete. The persona-only change can proceed independently of the future skill; execution acceptance is deferred, not passed. No implementation or live validation was performed during planning.
 
 ## Summary
 
-Replace the engineering-advisor persona with a development delegate that invites assignments, acts within existing capabilities, asks focused questions only when needed, and reports real outcomes without steering. Use the existing Markdown persona and prompt composition. Preserve the relevant runtime boundaries and use prompt regressions plus live conversation checks; separate the feasible persona behavior from the stage-timed delivery gap.
+Replace the engineering-advisor role with a development delegate using the existing Markdown persona. The user sets the agenda; the agent invites work when unassigned, acknowledges assignments, asks only necessary questions, and reports actual blockers and completed outcomes. Apply DC6–DC8: keep the production change persona-only; FR-004 and its unsolicited mid-task validation are removed; `/speckit-implement` is the only permitted development execution path, and adding it is out of scope. When the skill is unavailable, report the limitation and do no development work, including in-reply deliverables and read-only development subtasks.
 
 ## Technical Context
 
-**Language/Version**: Markdown persona; Python 3.14 runtime and tests.
+**Language/Version**: Markdown persona; existing Python 3.14 runtime and tests.
 
-**Primary Dependencies**: Existing Claude Agent SDK and Amazon Bedrock AgentCore, with Slack as an existing delivery surface. No additions.
+**Primary Dependencies**: Existing Claude Agent SDK, Amazon Bedrock AgentCore, and Slack integration. No new dependencies for the persona; actual development execution requires the separately delivered `/speckit-implement` skill in the deployed agent.
 
-**Storage**: No new state or schema. Follow-ups use existing conversation history when AgentCore Memory is configured.
+**Storage**: No new state or schema. Follow-ups use existing conversation history where AgentCore Memory is configured.
 
-**Testing**: pytest through Pipenv for prompt regressions and unit suite; live AgentCore and Slack transcripts for observable behavior.
+**Testing**: Existing Pipenv/pytest prompt regression seam and live AgentCore/Slack checks. Separate skill-absent behavior checks from future execution checks that need invocation and outcome evidence.
 
-**Target Platform**: Linux arm64 AgentCore image; existing Slack integration and direct invocation tool.
+**Target Platform**: Existing Linux arm64 AgentCore image and Slack integration; direct invocation for branch validation.
 
 **Project Type**: Conversational agent service.
 
-**Performance Goals**: No new latency or throughput target. The timing gate is relative to stage completion, not elapsed time; no periodic updates.
+**Performance Goals**: No new latency, throughput, or timed-message target.
 
-**Constraints**: Persona-only behavior. No new development capabilities, permissions, tools, skills, transport, background tasks, or protocol changes. `/speckit-implement` is out of scope. Always report what actually happened.
+**Constraints**: No new skills, tools, permissions, runtime or delivery changes, storage, or deployment components. Preserve trust boundaries, reply metadata and quiet behavior, and existing guided-session protocols; do not use them to bypass the execution gate.
 
-**Scale/Scope**: One persona file and existing prompt-focused tests; no new deployable component. Acceptance covers 3 stories, 7 functional requirements, and 4 success criteria.
+**Scale/Scope**: One production persona file; prompt regression coverage at the existing test seam. 3 user stories, 8 acceptance scenarios, 6 functional requirements, and 3 success criteria.
 
 ## Constitution Check
 
-- **Pre-research: no ratified gates found.** `.specify/memory/constitution.md` contains unfilled placeholders and illustrative comments, not enforceable project principles. No constitutional exception assumed. Source constraints come from the feature spec and existing permission boundaries.
-- **Post-design: no constitutional violations identified.** The proposed prompt approach preserves trust and authorization rules and keeps tests at existing seams. No new component or dependency is justified.
-- **Separate scope/feasibility gate: ERROR.** A single inbound invocation yields one final model reply; neither the AgentCore caller nor the Slack worker forwards intermediate model output. FR-004/SC-003 cannot be accepted with the stated persona-only scope. FR-003's content can be supplied in one reply, but if the focused question must be visible before independent execution begins, that ordering also needs delivery support. Do not count in-reply text as separate timed messages. Resolve the scope or acceptance criteria before claiming full conformance.
+- **Before research — pass (no ratified gates):** `.specify/memory/constitution.md` contains unfilled placeholders and examples. No constitutional exception or additional requirement is assumed. The updated spec and existing permissions constrain the design.
+- **After design — pass (no violations identified):** The proposal uses existing prompt composition and preserves runtime and trust boundaries. Removal of FR-004 eliminates the prior timed-delivery gate; blocker and completion reporting remain. End-to-end execution checks cannot run until the deployed agent has the future skill; that is a verification dependency, not a reason to expand this change or claim full acceptance.
 
 ## Project Structure
 
@@ -54,30 +53,27 @@ specs/001-delegated-dev-persona/
 ### Source Code (repository root)
 
 ```text
-src/agent/persona.md                          # planned persona change
-src/agent/prompt.py                            # existing prompt composition, unchanged
-src/agent/main.py                              # existing invocation/permission boundary, unchanged
-src/common/common/slack/agentcore.py            # existing single-response client, unchanged
-src/handlers/AnswerSlackMessage/function.py    # existing Slack delivery, unchanged
-scripts/invoke.py                             # existing validation driver
-tests/unit/test_prompt.py                      # planned regression coverage
+src/agent/persona.md                       # only planned production change
+src/agent/prompt.py                         # existing prompt composition, unchanged
+src/agent/main.py                           # existing runtime and permissions, unchanged
+src/agent/skills/                           # no skill added
+scripts/invoke.py                          # existing validation driver, unchanged
+tests/unit/test_prompt.py                  # existing seam for regression coverage
 ```
 
-**Structure Decision**: Keep the role policy in the existing persona; no new implementation path or state. The conceptual model explains behavior, and the contract describes text and timing without adding a wire schema.
+**Structure Decision**: Use the persona as the sole production policy change. Regression tests only verify prompt policy and composition; the conversational contract adds no API or persisted state.
 
 ## Phase 0: Research
 
-See [research.md](research.md) for decisions and evidence on prompt ownership, permission limits, progress delivery, and validation. The relevant technical unknowns are resolved by repository inspection; the delivery conflict is a known blocker, not an open technical guess.
+[Research](research.md) resolves prompt ownership, deployed skill availability, reporting feasibility, and verification boundaries by repository inspection. No unresolved design clarifications remain.
 
 ## Phase 1: Design & Contracts
 
-1. Rewrite the advice-oriented role as delegation. Treat a substantive request to produce work as an assignment even when phrased as a question; reserve the invitation for unassigned conversation. Answer only assignment-relevant questions. Do not start unsolicited discovery or suggest additional tasks.
-2. For a supported assignment, acknowledge and take the first permissible action. For ambiguity, ask the smallest question that unblocks the dependent part, proceed only on independent assigned work, and report what remains blocked. Preserve the existing tool and guide boundaries; do not start a guided session to simulate doing development work.
-3. State the first completed work-stage progress rule, even for read-only stages, as desired behavior. For completion or blockage, report what actually happened. If the assignment is unsupported, state a prerequisite only if it would enable the work; otherwise stop. These instructions do not create an intermediate delivery path.
-4. Extend prompt regression coverage for the new role and unchanged protections. The existing test against guided-session vocabulary rejects the literal word `stage`; distinguish ordinary work stages from guided-session directives in the assertion, or use equivalent persona wording without weakening the guard. Validate response semantics using [quickstart.md](quickstart.md), and keep the blocked delivery case visible.
-
-See [data-model.md](data-model.md) for conceptual turn states and [contracts/conversation.md](contracts/conversation.md) for the user-facing contract.
+1. Replace generic advice with delegation. A clear assignment in the first message takes precedence over an invitation. Do not answer unrelated questions or propose work; answer assignment-relevant questions using available context, without treating a question as permission to do development outside the skill.
+2. Gate all development on `/speckit-implement` and existing authorization. If available and the assignment is supported, acknowledge and start through the skill. If a required answer is missing, ask a focused question and execute only independent, authorized portions through the skill before the answer; report what remains blocked. If the skill is missing, do not execute any portion. Do not use another skill, tool, or a text deliverable as a fallback.
+3. Keep blocker and completion reporting factual. State what happened (or that nothing was done), what remains blocked, and an enabling prerequisite when known. Stop after reporting a limitation if no enabling prerequisite is known. Report actual completion, even in one reply, and do not propose unrelated follow-up work.
+4. Use the [turn model](data-model.md) and [conversation contract](contracts/conversation.md) to guide prompt regression checks and the [quickstart](quickstart.md) split. Once the revised persona is deployed, validate opening, relevance, and blocked/no-fallback behavior without the skill. Defer supported execution, partial execution and resumption, and actual completion checks until the deployed skill is available. Do not infer skill use from generated text.
 
 ## Complexity Tracking
 
-No constitutional exception or additional architecture approved. The unresolved delivery requirement is tracked as a gate failure, not a justified expansion of scope.
+Not applicable. No constitutional exception or added architecture.

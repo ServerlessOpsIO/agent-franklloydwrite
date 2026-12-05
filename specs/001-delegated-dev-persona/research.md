@@ -1,35 +1,35 @@
 # Phase 0 Research: Delegated Dev Persona
 
-Repository inspection is the evidence for these decisions; no live runtime or model behavior was tested in planning.
+Evidence is repository inspection, not a runtime or model test. No unresolved planning clarifications remain.
 
-## 1. Prompt ownership and scope
+## 1. Prompt ownership and scope (DC6)
 
-**Decision:** Implement the role and conversational behavior in `src/agent/persona.md`. Keep `src/agent/prompt.py` unchanged; it already reads the persona and appends it last to the system prompt, including when no skills are loaded. Preserve the agent name, plain style, reply metadata handling, equal participation, untrusted-text boundary, and honesty about capability and results. Replace the current general advice and generic “what you can do instead” instructions with the assignment and specific-prerequisite rules.
+**Decision:** Make `src/agent/persona.md` the sole production change. Preserve the name, terse style, message metadata handling, equal participation, untrusted-text boundary, and honesty. Replace generic advisor and alternative-task language with user-directed assignment and specific-prerequisite behavior.
 
-**Rationale:** The shipped skills directory has no development skill. The policy applies to an ordinary conversation and does not need a classifier, skill, new tools, or a persistence change. Where optional guides are installed, a delegated task must not implicitly launch a guided session or produce an unsolicited follow-up offer; explicitly requested guided work and required permission/confirmation steps retain their existing protocols.
+**Rationale:** `src/agent/prompt.py` already appends the persona last, both with and without skills. Existing guides keep their own protocols for explicitly requested guided work; an ordinary development assignment neither starts a guided session nor authorizes publication.
 
-**Alternatives considered:** Adding a development skill or runtime intent router would expand scope and duplicate the existing prompt mechanism; changing guided-session policy wholesale would affect workflows unrelated to the feature.
+**Alternatives considered:** A runtime intent router, new stored assignment record, or shared-guide rewrite would expand scope and duplicate existing prompt or conversation mechanisms.
 
-## 2. Action and permission boundary
+## 2. Development action boundary (DC8)
 
-**Decision:** Demonstrate direct execution with in-reply development deliverables (for example, rewriting supplied test names), and optionally an authorized read-only repository assignment when configured. Use existing conversation history for follow-ups. Never infer repository or shell write access from the agent identity; name a concrete prerequisite only when it enables the assigned outcome using an actual supported path.
+**Decision:** Treat `/speckit-implement` as the only development execution path, subject to existing capabilities and permissions. Without it, acknowledge the assignment, explain the limitation, and report no work done. Name an enabling prerequisite only if known; on an otherwise supported assignment the deployed skill is the missing prerequisite. Do not deliver an in-reply patch, make a repository read for the assignment, or start unrelated guided work as a substitute.
 
-**Rationale:** `src/agent/main.py` configures SDK tools and permissions explicitly and disables the SDK's local machine tools. `src/agent/repositories.py` provides restricted public repository reading under the configured organization; `src/agent/publishing.md` documents publication of finished session documents, not general code edits or merges. `src/agent/main.py` and `src/agent/memory.py` already support resumed conversations when memory is configured.
+**Rationale:** `src/agent/skills/` ships no development skill. The repository's `.claude/skills/speckit-implement/` is for the contributor workspace, not evidence that the deployed agent can invoke it. The agent's configured repository reading and publication tools are not development execution paths. Availability of the future skill does not grant missing access or permissions.
 
-**Alternatives considered:** Giving generic implementation instructions instead of producing the requested deliverable fails FR-002. Adding shell/repository write access, using publication tools as general development tools, or implementing `/speckit-implement` exceeds scope. A separate assignment store is unnecessary for persona-only behavior.
+**Alternatives considered:** Using reply text, a read-only tool, or another skill to make progress defeats the exclusive path. Adding the skill or broadening permissions is outside this feature.
 
-## 3. Progress delivery feasibility
+## 3. Reporting and current delivery (DC7)
 
-**Decision:** Specify stage-based reporting as the desired persona rule but mark its delivery gate **ERROR / blocked**. Do not implement new transport, background execution, or scheduling under the persona-only scope.
+**Decision:** Keep blocker and completion reporting; remove the unsolicited mid-task requirement and its timing test. No transport change. For a future partially blocked assignment, assess the focused question, which portions ran before the user's answer, and what remains blocked. The question and status may be delivered in the same reply; do not infer a separate timed message from their text order.
 
-**Rationale:** `src/agent/main.py` consumes SDK messages internally in `_say` and returns one final result per inbound prompt. The Slack client in `src/common/common/slack/agentcore.py` reads one JSON reply; `src/handlers/AnswerSlackMessage/function.py` posts that reply and cleans up the reaction. The reaction cannot report what was done and what comes next. No path was found to emit a visible interim reply at the first completed work stage and then continue the same assignment without another inbound message. A focused question, completed independent result, and blocked status can be packaged in that order in one reply today; the question cannot reach the user before that independent work runs if FR-003 is interpreted as requiring separate delivery first.
+**Rationale:** `src/agent/main.py` returns a final result per inbound prompt; the AgentCore client and Slack handler deliver the result through the existing path. The revised spec no longer requires an interim delivery, so the former feasibility gate no longer applies. Clarifications and blocker reports are not unsolicited progress updates, and completion still requires actual finished work.
 
-**Alternatives considered:** Including “progress” in the final answer, counting the eyes reaction, counting split chunks, or requiring a user nudge does not meet FR-004/SC-003. Streaming with incremental Slack delivery or an asynchronous continuation path would require separate approval and design; neither is selected here.
+**Alternatives considered:** Streaming, async continuation, and progress simulation via Slack reactions or response chunks are unnecessary and out of scope.
 
 ## 4. Validation and dependencies
 
-**Decision:** Reuse Python 3.14, Pipenv, pytest and the existing AgentCore invocation script. Use structural prompt assertions for prompt-policy and composition regressions, plus human-scored transcript checks against the deployed model for behavior. Keep timing acceptance separate from ordinary response scoring.
+**Decision:** Reuse Python 3.14, Pipenv, pytest, and `scripts/invoke.py`. Keep existing composition and session-vocabulary guards. Review live replies semantically and, for the no-fallback check, inspect observable side effects or available traces. Require future authorized skill invocation and actual outcomes to verify execution; do not credit mock runs or self-reported success as end-to-end evidence.
 
-**Rationale:** `Pipfile`, `tests/unit/test_prompt.py`, and `scripts/invoke.py` already provide these seams. Prompt tests can assert policy presence but cannot prove the model follows it. SDK fakes or returning synthetic progress text cannot prove user-visible stage timing. Branch stacks expose the AgentCore runtime without the Slack receiver; validate Slack in an approved environment already wired to the revised runtime.
+**Rationale:** `Pipfile`, `tests/unit/test_prompt.py`, and the invocation script provide existing seams. Prompt tests show what instructions are delivered, not whether the agent follows them. The branch stack supports direct AgentCore invocation; Slack checks need an approved integration already pointed at the revised runtime. Follow-ups use retained conversation context, not new storage.
 
-**Alternatives considered:** Exact-string acceptance would reject valid rephrasing; unit-only validation would miss model behavior and the delivery gap. New dependencies, persistence, and protocol fields are not needed for the feasible work.
+**Alternatives considered:** Exact reply matching rejects acceptable rephrasing. Transcript-only claims cannot prove tool use, and tests with a substitute skill cannot establish execution through `/speckit-implement`.

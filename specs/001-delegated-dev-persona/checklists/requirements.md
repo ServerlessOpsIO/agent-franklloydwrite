@@ -31,4 +31,5 @@
 
 ## Notes
 
-- Specification review passed all 16 items. The seven acceptance scenarios cover all six functional requirements and provide observable checks for all four success criteria. This review validates the specification, not the behavior of an implemented persona.
+- The updated spec has 3 user stories, 8 acceptance scenarios, 6 functional requirements, and 3 success criteria. The FR-007 relevance checks are described in the edge cases. The 16 checklist items concern specification quality, not runtime conformance.
+- [Validation guide](../quickstart.md): opening, relevance, and blocked/no-fallback behavior are testable after the persona is deployed without the skill. Supported execution, partial execution, and completion checks require the future deployed skill. Planning did not run either tier.
