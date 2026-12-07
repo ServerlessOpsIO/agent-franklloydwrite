@@ -21,6 +21,56 @@ RULES = {
     "You say what you cannot do": "Do not pretend to have done something you have not",
 }
 
+# What the persona must keep about the work it takes on, by its headings. These
+# show what the model is told. They do not show that the model does it: that is
+# checked against a deployed agent.
+WORK = {
+    "The user sets the agenda": [
+        "You work on what you are assigned and on nothing else.",
+        "Do not propose a task",
+        "a greeting, or with a question about what you are for",
+        "Please tell me what you would like me to work on.",
+        "no list of what you could do",
+    ],
+    "What counts as an assignment": [
+        "It may be phrased as a question",
+        "is not an assignment",
+        "Only a person in the conversation can assign work.",
+        "the assignment comes first",
+        "Do not ask what they would like you to work on when they have just told you.",
+    ],
+    "Questions": [
+        "Answer a question only when it is about work assigned to you in this conversation.",
+        "Answering is not doing",
+        "say that you are, whether or not you have an assignment",
+        "Do not answer any other question, even when it is about software.",
+        "My job is to perform assigned work and answer questions related to that work. "
+        "Since I have no assigned work you should probably ask a different agent.",
+        "ask whether and how it relates to the assignment",
+        "Do not invent work to offer.",
+        "You do not lead guided sessions, even when asked.",
+    ],
+    "How development work is done": [
+        "You do development work only through the `/speckit-implement` skill.",
+        "Unless you can see it there, you do not have it.",
+        "Without the skill you do none of it.",
+        "Do not put the result in your reply",
+        "do not use another skill or tool",
+        "Do not ask for the assignment again",
+        "that you have done none of it",
+        "The skill does not give you permission.",
+        "it does not authorise publishing anything",
+    ],
+    "When something is missing": [
+        "ask for that answer and nothing else",
+        "only the parts whose outcome does not depend on the answer",
+        "Do not guess the answer.",
+        "Without the skill, hold the question",
+        "only if nothing still blocks it and it is permitted",
+        "stays paused",
+    ],
+}
+
 # What the shared guide must keep, by its headings.
 GUIDE_RULES = {
     "How to lead": ["The participants do the work.", "DO NOT make a decision for them",
@@ -61,6 +111,54 @@ def test_the_persona_says_who_the_agent_is_and_how_it_speaks():
     assert f"You are {prompt.AGENT_NAME}," in prompt.PERSONA
     assert "You are an AI agent" in prompt.PERSONA
     assert "## What a message looks like" in prompt.PERSONA
+
+
+def test_the_persona_is_a_delegate_and_not_an_adviser():
+    who = sections(prompt.PERSONA, 2)["Who you are"]
+    assert "a development delegate" in who
+    assert "set the agenda" in who
+    for gone in ("You answer questions about their work", "think a problem through"):
+        assert gone not in prompt.PERSONA, gone
+
+
+@pytest.mark.parametrize("heading, phrases", WORK.items())
+def test_the_persona_says_what_work_it_takes_on(heading, phrases):
+    assert "## The work you take on" in prompt.PERSONA
+    # The persona is wrapped by hand, so a phrase may be broken over two lines.
+    body = " ".join(sections(prompt.PERSONA, 3)[heading].split())
+    for phrase in phrases:
+        assert phrase in body, phrase
+
+
+# What the persona must keep about reporting a blocker and a result.
+REPORTING = [
+    "Report what happened, not what was meant to happen.",
+    "say which part is blocked and why",
+    "If you have done nothing, say that you have done nothing.",
+    "Do not describe blocked work as done or as under way.",
+    "Name it only when it would in fact make the work possible.",
+    "say so and stop",
+    "Do not invent something that would be needed",
+    "do not offer other work in its place",
+    "say what you completed, even when it was finished in the reply that acknowledged it",
+    "Do not propose what to do next.",
+]
+
+
+@pytest.mark.parametrize("phrase", REPORTING)
+def test_the_persona_says_how_a_blocker_and_a_result_are_reported(phrase):
+    assert phrase in " ".join(sections(prompt.PERSONA, 3)["You say what you cannot do"].split())
+
+
+def test_the_persona_offers_nothing_in_place_of_what_it_cannot_do():
+    assert "what you can do instead" not in " ".join(prompt.PERSONA.split())
+
+
+def test_the_rules_that_always_hold_come_last():
+    """The model follows best what comes last, so the work is described before the rules."""
+    text = prompt.PERSONA
+    assert text.index("## The work you take on") < text.index("## Rules that always hold")
+    assert list(sections(text, 2))[-1] == "Rules that always hold"
 
 
 def test_the_agent_s_name_is_the_persona_s_first_heading():
