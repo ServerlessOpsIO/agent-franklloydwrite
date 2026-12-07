@@ -1,0 +1,32 @@
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: agent-testr-claude-spec-002
+  title: 002 - Add Spec Kit implementation to agent-testr-claude
+  description: As a user I can direct the agent to perform SpecKit implementation for a spec.
+  annotations:
+    github.com/project-slug: ServerlessOpsIO/agent-testr-claude
+    serverlessops.io/spec-dir: specs/002-speckit-implementation
+    serverlessops.io/spec-number: '002'
+    serverlessops.io/spec-issue: '7'
+    serverlessops.io/spec-type: feature
+    backstage.io/source-location: url:https://github.com/ServerlessOpsIO/agent-testr-claude/tree/main/specs/002-speckit-implementation/
+    backstage.io/techdocs-ref: dir:.
+  tags:
+  - speckit
+  links:
+  - url: https://github.com/ServerlessOpsIO/agent-testr-claude/blob/main/specs/002-speckit-implementation/spec.md
+    title: Specification
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-testr-claude/blob/main/specs/002-speckit-implementation/plan.md
+    title: Implementation plan
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-testr-claude/issues/7
+    title: Spec tracking issue
+    icon: github
+spec:
+  type: doc-spec
+  owner: group:00gjdgxs1ur6lsu
+  system: slack-ai-agent
+  dependsOn:
+  - component:default/agent-test-claude
