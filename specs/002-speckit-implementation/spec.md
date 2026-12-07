@@ -8,6 +8,13 @@
 
 **Input**: Let users direct agent-testr-claude to implement a Spec Kit spec from either a GitHub issue or a repository spec, verify Plan completion, and deliver the work for review.
 
+## Clarifications
+
+### Session 2026-12-07
+
+- Q: What evidence should the related GitHub issue show to verify that the spec’s `plan/` branch was merged? → A: The issue must link to a merged pull request whose source branch matches the spec’s `plan/` branch.
+- Q: When the user supplies only a repository spec, what should establish which GitHub issue belongs to it? → A: Accept an explicit reference in either direction, but stop if the references point to different issues.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Start implementation from a verified plan (Priority: P1)
@@ -20,8 +27,8 @@ As a user, I can point the agent at an issue or a spec and have it start impleme
 
 **Acceptance Scenarios**:
 
-1. **Given** a GitHub issue that uniquely identifies a spec, records that the related `plan/` branch was merged, and whose spec directory on `main` contains `tasks.md`, **when** the user requests `sdd-implement` for that issue, **then** the agent comments on the issue that work is starting and invokes the target repository's `/specify-implement` on `<spec_type>/<spec_name>`.
-2. **Given** the same evidence, **when** the user supplies the repository spec instead of the issue, **then** the agent resolves the same issue and starts the same workflow.
+1. **Given** a GitHub issue that uniquely identifies a spec and links to a merged pull request whose source branch matches the spec’s `plan/` branch, and the spec directory on `main` contains `tasks.md`, **when** the user requests `sdd-implement` for that issue, **then** the agent comments on the issue that work is starting and invokes the target repository's `/specify-implement` on `<spec_type>/<spec_name>`.
+2. **Given** the same Plan evidence and an explicit reference between the issue and spec in either direction, **when** the user supplies the repository spec instead of the issue, **then** the agent resolves the same issue and starts the same workflow. If explicit references identify different issues, it reports the conflict and stops.
 3. **Given** either check fails or cannot be verified, **when** the user requests implementation, **then** the agent tells the requesting user or reviewer it believes the Plan phase is unfinished, explains each missing or unavailable item, asks the user to investigate and confirm, and does not start implementation.
 4. **Given** the warning was delivered and the target spec and issue are known, **when** the user explicitly directs the agent to proceed despite the warning, **then** the agent invokes the target skill without claiming the Plan is verified and reports any prerequisite blocker the target skill returns.
 
@@ -68,8 +75,8 @@ As a user, I want the agent to address CI/CD failures after opening the pull req
 
 ### Functional Requirements
 
-- **FR-001**: `sdd-implement` MUST accept either a GitHub issue or a specific repository spec and resolve a unique target repository, spec directory, related issue, and issue type before starting implementation.
-- **FR-002**: The agent MUST verify Plan completion only when both conditions hold: the related GitHub issue shows that the spec's related `plan/` branch was merged, and `tasks.md` exists in the spec's directory on `main`.
+- **FR-001**: `sdd-implement` MUST accept either a GitHub issue or a specific repository spec and resolve a unique target repository, spec directory, related issue, and issue type before starting implementation. For a spec-only request, it MUST accept an explicit reference from the spec to an issue or from an issue to the spec. If explicit references identify different issues, it MUST report the conflict and stop.
+- **FR-002**: The agent MUST verify Plan completion only when both conditions hold: the related GitHub issue links to a merged pull request whose source branch matches the spec's `plan/` branch, and `tasks.md` exists in the spec's directory on `main`.
 - **FR-003**: If either Plan check fails or is unavailable, the agent MUST tell the requesting user or reviewer that it believes the Plan phase is unfinished, identify each failed or unverified check and why, and ask the user to investigate and confirm before proceeding.
 - **FR-004**: After that warning, the agent MUST proceed despite unverified evidence only if the user explicitly directs it to proceed. It MUST continue to treat the Plan as unverified, defer prior-phase enforcement to the target implementation skill, and report any blocker that skill returns.
 - **FR-005**: The agent MUST invoke the target repository's `/specify-implement` on `<spec_type>/<spec_name>`, using the related GitHub issue type mapped to a lower-case, hyphenated branch segment and the spec directory basename as `<spec_name>`. The agent MUST NOT overwrite unrelated branch work to obtain the required branch name.
