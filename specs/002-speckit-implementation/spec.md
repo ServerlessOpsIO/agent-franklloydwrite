@@ -14,6 +14,7 @@
 
 - Q: What evidence should the related GitHub issue show to verify that the spec’s `plan/` branch was merged? → A: The issue must link to a merged pull request whose source branch matches the spec’s `plan/` branch.
 - Q: When the user supplies only a repository spec, what should establish which GitHub issue belongs to it? → A: Accept an explicit reference in either direction, but stop if the references point to different issues.
+- Q: Whose pull request comments may authorize the agent to make a requested change? → A: The original requester, someone with repository write access, or a formally assigned PR reviewer may authorize a change by explicitly directing the agent in a PR comment.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -52,17 +53,17 @@ As a user, I want the agent to publish progress as it completes tasks and open a
 
 ### User Story 3 - Follow pull-request checks without unsolicited review edits (Priority: P2)
 
-As a user, I want the agent to address CI/CD failures after opening the pull request without acting on review comments that do not explicitly direct it to do so.
+As a user, I want the agent to address CI/CD failures after opening the pull request and act on review feedback only when the original requester, someone with repository write access, or a formally assigned PR reviewer explicitly directs it in a pull-request comment.
 
 **Why this priority**: Reviewers receive work that passes its checks without losing control over review-driven changes.
 
-**Independent Test**: Supply a fixable failure, an unrelated or inaccessible failure, and both an informational comment and an explicit request directed at the agent.
+**Independent Test**: Supply a fixable failure, an unrelated or inaccessible failure, an informational comment, and explicit requests from authorized and unauthorized commenters.
 
 **Acceptance Scenarios**:
 
 1. **Given** an open implementation pull request with a failure the agent can correct within the scope of the work, **when** that failure is reported, **then** the agent pushes a corrective commit and checks the updated result.
 2. **Given** required checks pass or no checks apply, **when** the implementation is complete, **then** the agent comments on the related issue that work is complete and links the pull request without claiming that it has merged.
-3. **Given** a pull-request comment that does not explicitly direct the agent to act, **when** the agent sees it, **then** it makes no changes in response; a comment that explicitly directs the agent permits it to address the requested feedback within scope.
+3. **Given** a pull-request comment, **when** the agent sees it, **then** it makes no changes in response unless the comment explicitly directs the agent to act and its author is the original requester, someone with repository write access, or a formally assigned PR reviewer. If both conditions hold, the agent may address the requested feedback within scope.
 4. **Given** the agent cannot resolve a required check failure within scope or cannot observe required check results, **when** it reports the outcome, **then** it identifies the blocker on the related issue and does not claim completion.
 
 ### Edge Cases
@@ -85,7 +86,7 @@ As a user, I want the agent to address CI/CD failures after opening the pull req
 - **FR-008**: The agent MUST open a pull request only after all planned work is complete and pushed. It MUST then comment on the related issue that the pull request has opened and include its link.
 - **FR-009**: After opening the pull request, the agent MUST monitor its CI/CD checks, address failures it can resolve within the scope of the implementation, push corrections, and check the resulting status. If the required checks cannot be observed or resolved, it MUST report the blocker on the issue rather than claiming completion.
 - **FR-010**: The agent MUST comment on the related issue that work is complete, with a link to the pull request, once the requested work is pushed, the pull request is open, and all required checks pass or none apply. It MUST NOT merge the pull request as part of this workflow.
-- **FR-011**: The agent MUST NOT act on pull-request comments unless a comment explicitly directs the agent to address the feedback.
+- **FR-011**: The agent MUST NOT act on pull-request comments unless the comment explicitly directs it to address the feedback and its author is the original requester, someone with repository write access, or a formally assigned PR reviewer.
 - **FR-012**: If target or issue-type resolution, branch setup, access, target skill availability, push, or pull-request creation prevents a required step from succeeding, the agent MUST report the blocked step and MUST NOT claim that the step or the workflow succeeded.
 
 ### Key Entities *(include if feature involves data)*
