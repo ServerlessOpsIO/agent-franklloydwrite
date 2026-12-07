@@ -16,6 +16,8 @@
 - Q: When the user supplies only a repository spec, what should establish which GitHub issue belongs to it? → A: Accept an explicit reference in either direction, but stop if the references point to different issues.
 - Q: Whose pull request comments may authorize the agent to make a requested change? → A: The original requester, someone with repository write access, or a formally assigned PR reviewer may authorize a change by explicitly directing the agent in a PR comment.
 
+- Q: What should the agent do if required checks are still pending when the current run would otherwise end? → A: End the run without claiming completion and resume follow-up automatically using scheduled checks. Track GitHub event-based follow-up in a separate research issue.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Start implementation from a verified plan (Priority: P1)
@@ -65,6 +67,7 @@ As a user, I want the agent to address CI/CD failures after opening the pull req
 2. **Given** required checks pass or no checks apply, **when** the implementation is complete, **then** the agent comments on the related issue that work is complete and links the pull request without claiming that it has merged.
 3. **Given** a pull-request comment, **when** the agent sees it, **then** it makes no changes in response unless the comment explicitly directs the agent to act and its author is the original requester, someone with repository write access, or a formally assigned PR reviewer. If both conditions hold, the agent may address the requested feedback within scope.
 4. **Given** the agent cannot resolve a required check failure within scope or cannot observe required check results, **when** it reports the outcome, **then** it identifies the blocker on the related issue and does not claim completion.
+5. **Given** required checks are still pending when the current run would otherwise end, **when** the run ends, **then** the agent does not claim completion and resumes follow-up automatically using scheduled checks.
 
 ### Edge Cases
 
@@ -84,7 +87,7 @@ As a user, I want the agent to address CI/CD failures after opening the pull req
 - **FR-006**: The agent MUST comment on the related issue when implementation begins, identifying the spec and implementation branch.
 - **FR-007**: The agent MUST split the work into commits based on the spec's tasks, with each commit covering an identifiable task or cohesive task group. It MUST push each commit after creating it, before creating the next commit.
 - **FR-008**: The agent MUST open a pull request only after all planned work is complete and pushed. It MUST then comment on the related issue that the pull request has opened and include its link.
-- **FR-009**: After opening the pull request, the agent MUST monitor its CI/CD checks, address failures it can resolve within the scope of the implementation, push corrections, and check the resulting status. If the required checks cannot be observed or resolved, it MUST report the blocker on the issue rather than claiming completion.
+- **FR-009**: After opening the pull request, the agent MUST monitor its CI/CD checks, address failures it can resolve within the scope of the implementation, push corrections, and check the resulting status. If required checks are still pending when the current run would otherwise end, the agent MUST end the run without claiming completion and resume follow-up automatically using scheduled checks. If the required checks cannot be observed or resolved, it MUST report the blocker on the issue rather than claiming completion.
 - **FR-010**: The agent MUST comment on the related issue that work is complete, with a link to the pull request, once the requested work is pushed, the pull request is open, and all required checks pass or none apply. It MUST NOT merge the pull request as part of this workflow.
 - **FR-011**: The agent MUST NOT act on pull-request comments unless the comment explicitly directs it to address the feedback and its author is the original requester, someone with repository write access, or a formally assigned PR reviewer.
 - **FR-012**: If target or issue-type resolution, branch setup, access, target skill availability, push, or pull-request creation prevents a required step from succeeding, the agent MUST report the blocked step and MUST NOT claim that the step or the workflow succeeded.
@@ -103,7 +106,7 @@ As a user, I want the agent to address CI/CD failures after opening the pull req
 - **SC-001**: Both supported entry paths (issue and spec) resolve to the same planned work in a matched test case. Across the four combinations of the two Plan checks, only the both-pass case starts without explicit user authorization.
 - **SC-002**: In 100% of unverified Plan test cases, the user sees a reason for each missing or unavailable item before being asked to decide whether to proceed.
 - **SC-003**: In every successful multi-task delivery test, each planned change is traceable to a published unit of work, all units are published before review opens, and the issue records three milestones: start, review opened with a link, and completion.
-- **SC-004**: In every review follow-up test, fixable automated failures receive a correction and a status recheck, unresolved required checks prevent a completion claim, and zero unsolicited changes are made in response to review feedback.
+- **SC-004**: In every review follow-up test, fixable automated failures receive a correction and a status recheck, unresolved required checks prevent a completion claim, checks still pending at run end receive automatic follow-up, and zero unsolicited changes are made in response to review feedback.
 
 ## Assumptions
 
