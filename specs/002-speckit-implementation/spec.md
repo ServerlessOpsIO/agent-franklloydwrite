@@ -17,6 +17,7 @@
 - Q: Whose pull request comments may authorize the agent to make a requested change? → A: The original requester, someone with repository write access, or a formally assigned PR reviewer may authorize a change by explicitly directing the agent in a PR comment.
 
 - Q: What should the agent do if required checks are still pending when the current run would otherwise end? → A: End the run without claiming completion and resume follow-up automatically using scheduled checks. Track GitHub event-based follow-up in a separate research issue.
+- Q: What should the agent do if a repeat implementation request finds an existing branch or open pull request for the same spec? → A: Report the existing implementation branch or open pull request and wait for explicit user permission to resume.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -34,6 +35,7 @@ As a user, I can point the agent at an issue or a spec and have it start impleme
 2. **Given** the same Plan evidence and an explicit reference between the issue and spec in either direction, **when** the user supplies the repository spec instead of the issue, **then** the agent resolves the same issue and starts the same workflow. If explicit references identify different issues, it reports the conflict and stops.
 3. **Given** either check fails or cannot be verified, **when** the user requests implementation, **then** the agent tells the requesting user or reviewer it believes the Plan phase is unfinished, explains each missing or unavailable item, asks the user to investigate and confirm, and does not start implementation.
 4. **Given** the warning was delivered and the target spec and issue are known, **when** the user explicitly directs the agent to proceed despite the warning, **then** the agent invokes the target skill without claiming the Plan is verified and reports any prerequisite blocker the target skill returns.
+5. **Given** an implementation branch or open implementation pull request already exists for the same spec, **when** the user repeats the implementation request, **then** the agent reports what already exists and waits for explicit user permission to resume.
 
 ---
 
@@ -91,6 +93,7 @@ As a user, I want the agent to address CI/CD failures after opening the pull req
 - **FR-010**: The agent MUST comment on the related issue that work is complete, with a link to the pull request, once the requested work is pushed, the pull request is open, and all required checks pass or none apply. It MUST NOT merge the pull request as part of this workflow.
 - **FR-011**: The agent MUST NOT act on pull-request comments unless the comment explicitly directs it to address the feedback and its author is the original requester, someone with repository write access, or a formally assigned PR reviewer.
 - **FR-012**: If target or issue-type resolution, branch setup, access, target skill availability, push, or pull-request creation prevents a required step from succeeding, the agent MUST report the blocked step and MUST NOT claim that the step or the workflow succeeded.
+- **FR-013**: If a repeat implementation request finds an existing implementation branch or open implementation pull request for the same spec, the agent MUST report what already exists and MUST NOT resume work without explicit user permission.
 
 ### Key Entities *(include if feature involves data)*
 
