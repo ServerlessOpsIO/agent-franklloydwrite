@@ -813,6 +813,41 @@ def begun(workflow, requester, tick):
     return workflow.runner
 
 
+@pytest.fixture
+def opened(workflow, begun, github):
+    """A run whose work is all pushed and whose pull request is open. Its checks are still to be followed."""
+    answers = send(begun, first_group(), second_group(), complete())
+    assert answers[-1][0] == 200 and len(github.open_pulls()) == 1
+    return begun
+
+
+@pytest.fixture
+def look(tick, clock):
+    """Let the time to the next look pass, and have the scheduled function look."""
+    def later(seconds=301):
+        clock.advance(seconds)
+        return tick()
+    return later
+
+
+def restarted(workflow):
+    """The same deployment after its processes were replaced: nothing is kept but the table and GitHub."""
+    from common.spec_implementation import broker as brokers
+    from common.spec_implementation import state
+    from common.spec_implementation.start import Workflow
+    again = Workflow(store=state.Store(workflow.store.table, workflow.clock), app=workflow.app,
+                     artifacts=workflow.artifacts, launch=workflow.launch, notify=workflow.notify,
+                     clock=workflow.clock, repositories=workflow.repositories, secret=workflow.secret)
+    again.broker = brokers.Broker(again)
+    again.runner = workflow.runner
+    return again
+
+
+def correction(changes=None, **more):
+    """A correction as the command reports it: one unit of changes, for no task."""
+    return complete(changes=changes or {"src/cart.py": "TOTAL = 2\n"}, **more)
+
+
 def send(runner, *steps):
     """Have the runner report each step in turn. Return the broker's answers."""
     runner.will(*steps)
