@@ -70,7 +70,7 @@ As a user, I want the agent to address CI/CD failures after opening the pull req
 2. **Given** required checks pass or no checks apply, **when** the implementation is complete, **then** the agent comments on the related issue that work is complete and links the pull request without claiming that it has merged.
 3. **Given** a pull-request comment, **when** the agent sees it, **then** it makes no changes in response unless the comment explicitly directs the agent to act and its author is the original requester, someone with repository write access, or a formally assigned PR reviewer. If both conditions hold, the agent may address the requested feedback within scope.
 4. **Given** the agent cannot resolve a required check failure within scope or cannot observe required check results, **when** it reports the outcome, **then** it identifies the blocker on the related issue and does not claim completion.
-5. **Given** required checks are still pending when the current run would otherwise end, **when** the run ends, **then** the agent does not claim completion and resumes follow-up automatically using scheduled checks.
+5. **Given** required checks are still pending when the current run would otherwise end, **when** the run ends, **then** the agent does not claim completion and resumes follow-up automatically using scheduled checks. If required checks remain pending for six hours from when they first become pending on the current PR head, the agent notifies the requester, pauses scheduled follow-up without claiming completion, and waits for explicit direction to resume.
 
 ### Edge Cases
 
