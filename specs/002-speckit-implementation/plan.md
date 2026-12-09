@@ -8,7 +8,7 @@
 
 ## Summary
 
-Add `sdd-implement` as a conversational workflow that resolves the same spec and GitHub issue from either entry point, verifies both independent Plan checks, and invokes the exact target repository `/specify-implement` command on the issue-type branch. A durable coordinator, isolated checkout runner, and trusted GitHub publisher deliver task-based commits and open the PR only after delivery. Scheduled follow-up handles required CI and authorized review directives without merging or treating PR text as general instructions.
+Add `sdd-implement` as a conversational workflow that resolves the same spec and GitHub issue from either entry point, verifies both independent Plan checks, and invokes the exact target repository `/specify-implement` command on the issue-type branch. A durable coordinator, isolated checkout runner, and trusted GitHub publisher deliver task-based commits and open the PR only after delivery. Scheduled follow-up attempts bounded corrections for required CI failures, reports optional failures without automatically fixing them, and handles authorized review directives without merging or treating PR text as general instructions.
 
 ## Technical Context
 
@@ -28,7 +28,7 @@ Add `sdd-implement` as a conversational workflow that resolves the same spec and
 
 **Constraints**: Approved repositories and authenticated users only; immutable evidence IDs/pinned source; no substitutes for the target skill, force pushes, merges, default-branch changes, workflow-write rights, untrusted checkout code in the serving process, or raw credentials in the runner. Do not claim progress or completion from tool intent or agent text alone. Event-driven GitHub follow-up is out of scope.
 
-**Scale/Scope**: One active run per repository/spec, one owned implementation branch and tracked review PR per run, sequential publication per branch. Covers 3 user stories, 13 acceptance scenarios, 13 functional requirements, 4 success criteria.
+**Scale/Scope**: One active run per repository/spec, one owned implementation branch and tracked review PR per run, sequential publication per branch. Covers 3 user stories, 14 acceptance scenarios, 13 functional requirements, 4 success criteria.
 
 ## Constitution Check
 
@@ -74,10 +74,10 @@ tests/unit/spec_implementation/         # planned orchestration, authorization a
 
 ## Phase 1: Design & Contracts
 
-1. **Resolve and gate (FR-001–FR-005, FR-012–FR-013).** Dispatch the canonical issue or spec request; check both explicit reference directions and issue type before any write. Inspect both Plan checks independently. Prompt with exact reasons on unverified evidence, and persist separate Plan-override and duplicate-resume permissions. Pin the inspected `main` revision, validate exact branch and skill, stop on unexplained repository state or conflicting branch ownership.
+1. **Resolve and gate (FR-001–FR-005, FR-012–FR-013).** Dispatch the canonical issue or spec request; check both explicit reference directions and issue type before any write. Inspect both Plan checks independently. Prompt with exact reasons on unverified evidence, and persist separate Plan-override and duplicate-resume permissions. After explicit resume authorization, reconcile the owned branch or PR and recorded progress, continue at the next unfinished step without duplicate commits, PRs, or issue updates, and stop with an explanation on mismatch. Pin the inspected `main` revision, validate exact branch and skill, stop on unexplained repository state or conflicting branch ownership.
 2. **Execute and deliver (FR-005–FR-008, FR-012).** Record start on the issue before invoking the target command. Feed task checkpoints to the publisher one at a time. Confirm each expected remote update before authorizing the next publication commit. Gate PR creation on all planned tasks and validation being complete and pushed; post the link to the issue. Reconcile ambiguous writes before retry and report any blocker without substituting another skill or claiming success.
-3. **Follow up (FR-009–FR-011).** Recheck current-head required results and authorization from GitHub. Route scope-correctable failures and explicit authorized directives through the same isolated skill and publication gates. Report unknown/unfixable checks as blockers, leave pending checks scheduled, and report ready for review only after required checks pass or none apply. Never merge. Track event-based follow-up separately during implementation.
-4. **Verify and release.** Use the [data model](data-model.md), [external workflow contract](contracts/sdd-implement.md), and [validation quickstart](quickstart.md). Require a staged smoke test of native issue type, required check discovery, reviewer and write access lookup, actual target skill execution, isolated artifact exchange and publication under least privilege before enabling the feature. Preserve existing guided-session and publication behavior.
+3. **Follow up (FR-009–FR-011).** Recheck current-head required results and authorization from GitHub. Route in-scope required failures (one automatic attempt per check failure, reset only after a pass followed by a later failure) and explicit authorized directives through the same isolated skill and publication gates. Report optional failures without automatically correcting them or blocking completion. Recheck authority immediately before publishing every review correction, even if its comment is unchanged; do not publish if not verifiable. Report unknown/unfixable checks as blockers, leave pending checks scheduled, and report ready for review only after required checks pass or none apply. Never merge. Track event-based follow-up separately during implementation.
+4. **Verify and release.** Use the [data model](data-model.md), [external workflow contract](contracts/sdd-implement.md), and [validation quickstart](quickstart.md). Require a staged smoke test of native issue type, required check discovery, reviewer and write access lookup, actual target skill execution for initial implementation and separately for CI and review corrections, with invocation trace evidence for each mode, isolated artifact exchange and publication under least privilege before enabling the feature. Preserve existing guided-session and publication behavior.
 
 ## Complexity Tracking
 
