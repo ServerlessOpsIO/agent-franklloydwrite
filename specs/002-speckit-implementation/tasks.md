@@ -13,7 +13,7 @@ description: "Dependency-ordered implementation tasks for Spec Kit Implementatio
 ## Phase 1: Setup (Shared Infrastructure)
 
 - [X] T001 Scaffold Python workflow, scheduler and runner packages in `src/common/common/spec_implementation/__init__.py`, `src/handlers/FollowSpecImplementation/__init__.py` and `src/spec_runner/__init__.py`, following the existing Python 3.14/Pipenv layout without introducing another SDK or framework.
-- [ ] T002 Establish deterministic fake clock, GitHub mutation trace, runner invocation trace and request fixtures in `tests/unit/spec_implementation/conftest.py` for acceptance and fault-injection tests without AWS or GitHub credentials.
+- [X] T002 Establish deterministic fake clock, GitHub mutation trace, runner invocation trace and request fixtures in `tests/unit/spec_implementation/conftest.py` for acceptance and fault-injection tests without AWS or GitHub credentials.
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
