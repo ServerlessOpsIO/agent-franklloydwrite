@@ -111,8 +111,12 @@ def open_pull(workflow, run, hub):
 # --- milestones on the issue ------------------------------------------------------
 
 
-def report(workflow, run, hub, kind, head=None):
+def report(workflow, run, hub, kind, head=None, detail=None):
     """Post one milestone on the issue, once. Return whether it is confirmed there.
+
+    `head` tells apart milestones of one kind: a commit, or a commit and what
+    it is about. `detail` is what the comment says besides: names and
+    commits, kept with a milestone that has to be tried again.
 
     When it cannot be confirmed, that is kept on the run and the requester is
     told, once. Nothing else is stopped by it.
@@ -120,7 +124,7 @@ def report(workflow, run, hub, kind, head=None):
     step = journals.step_of(kind, head)
     failed = None
     try:
-        workflow.journal.comment(run, hub, kind, wording.milestone_comment(kind, run, head), head)
+        workflow.journal.comment(run, hub, kind, wording.milestone_comment(kind, run, detail), head)
     except journals.ReportingFailed as reporting:
         failed = reporting
     if failed is None:
@@ -132,7 +136,7 @@ def report(workflow, run, hub, kind, head=None):
     held = next((held for held in run.unreported if held.get("step") == step), None)
     if held is None:
         held = {"kind": kind, "head": head, "step": step, "reason": failed.reason, "at": workflow.clock(),
-                "told": False}
+                "told": False, "detail": dict(detail or {})}
         run.unreported.append(held)
     held["reason"] = failed.reason
     workflow.store.save(run)
@@ -142,13 +146,3 @@ def report(workflow, run, hub, kind, head=None):
         workflow.store.save(run)
     return False
 
-
-def retry_unreported(workflow, run, hub):
-    """Try again each milestone that is not confirmed on the issue. Return how many still are not.
-
-    The journal looks for a comment's marker before posting, so one that did
-    arrive is found and not posted again.
-    """
-    for held in list(run.unreported):
-        report(workflow, run, hub, held["kind"], held.get("head"))
-    return len(run.unreported)

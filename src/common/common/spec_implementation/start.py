@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict
 
 from common.spec_implementation import (ACTIVE, AWAITING_CONSENT, BLOCKED, IMPLEMENTING, MODE_IMPLEMENTATION,
-                                        QUEUED, TARGET_SKILL, Blocked)
+                                        PAUSED, QUEUED, TARGET_SKILL, Blocked)
 from common.spec_implementation import branch as branches
 from common.spec_implementation import broker as brokers
 from common.spec_implementation import evidence as evidences
@@ -72,8 +72,6 @@ class Workflow:
         self.model_id = None
         self.model_key = lambda: None
         self.protected = ()           # paths this deployment adds to what is never written
-        self.authorize = None         # authorize(run, unit, hub): raises Blocked unless a correction may be published
-        self.corrected = None         # corrected(run, hub): a correction was published
         self._hubs = {}
 
     # --- parts ----------------------------------------------------------------
@@ -98,6 +96,8 @@ class Workflow:
             names.append("pull_request")
         if journals.PR_OPENED in run.milestones:
             names.append("pr_opened_comment")
+        if any(step.split(":")[0] == journals.READY for step in run.milestones):
+            names.append("ready_comment")
         return names
 
     def tell(self, run, code, **detail):
@@ -207,6 +207,10 @@ class Workflow:
             return self._unresolved(unresolved, request)
         spec = wording.target(target.spec.repository_slug, target.spec.spec_dir)
         run = self.store.load(target.spec.repository_id, target.spec.spec_dir)
+        if run is not None and run.state == PAUSED:
+            # It waits for one sentence from the person who asked, and asking again is not that sentence.
+            return Outcome("paused", wording.paused(spec, (run.pr or {}).get("url")),
+                           {"spec": spec, "state": run.state, "pull": (run.pr or {}).get("url")})
         if run is not None and run.state in ACTIVE:
             return Outcome("in_progress", wording.in_progress(spec, run.state), {"spec": spec, "state": run.state})
 
@@ -245,6 +249,8 @@ class Workflow:
         except Unavailable as unavailable:
             return self._unresolved(resolve.Unresolved("unavailable", why=unavailable.reason), request)
         run = self.store.load(about["id"], request.spec_dir)
+        if run is not None and run.state == PAUSED and kind == RESUME:
+            return self._resume_following(run, requester)
         if run is None or run.state != AWAITING_CONSENT or kind not in self._asked(run):
             return Outcome("not_outstanding", wording.not_outstanding())
         if requester.principal != run.requester_principal:
@@ -279,6 +285,18 @@ class Workflow:
             return Outcome("not_outstanding", wording.not_outstanding())
         return self._answer(run, evidence, found, name, outstanding, changed=changed,
                             resumed=not outstanding and RESUME in needed)
+
+    def _resume_following(self, run, requester):
+        """Go on following a pull request whose checks were pending too long, when the one who asked says so."""
+        from common.spec_implementation import watch
+        if requester.principal != run.requester_principal:
+            return Outcome("not_requester", wording.not_requester())
+        spec, pull = wording.target(run.repository, run.spec_dir), (run.pr or {}).get("url")
+        try:
+            watch.resume(self, run)
+        except Conflict:
+            return Outcome("not_outstanding", wording.not_outstanding())
+        return Outcome("resumed", wording.resumed(spec, pull), {"spec": spec, "pull": pull})
 
     @staticmethod
     def _asked(run):

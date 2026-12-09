@@ -137,6 +137,17 @@ def blocked(step, reason, existing):
     return f"I will not go on: it stopped at `{step}` (`{reason}`), with {what} as it is."
 
 
+def paused(spec, pull):
+    return (f"The pull request for `{spec}` is open ({pull}), and its required checks were still pending after six "
+            f"hours, so I stopped looking. It is not reported ready for review. To have me follow it again, say "
+            f"exactly: \"{resume_phrase(spec)}\"")
+
+
+def resumed(spec, pull):
+    return (f"I am following the pull request for `{spec}` again ({pull}). I will say on the issue, and here, when "
+            "its required checks have passed.")
+
+
 def not_outstanding():
     return "Nothing is waiting for that confirmation."
 
@@ -149,8 +160,12 @@ def not_requester():
 
 STEPS = {
     "branch": "making the branch", "start_comment": "recording the start on the issue",
-    "commits": "pushing task commits", "pull_request": "opening the pull request",
+    "commits": "pushing task commits", "pull_request": "the pull request",
     "pr_opened_comment": "recording the pull request on the issue",
+    "ready_comment": "reporting it ready for review on the issue",
+    "checks": "reading the pull request's required checks", "push": "pushing a commit",
+    "commit": "making a commit", "checkpoint": "checking the command's changes",
+    "validate": "the command's own validation", "correction": "a correction",
     "skill": "finding the repository's command", "checkout": "fetching the repository",
     "launch": "starting the runner", "invoke": "starting the command", "implement": "the command's work",
 }
@@ -160,6 +175,8 @@ REASONS = {
     "runner_unavailable": "no runner could be started", "runner_timeout": "the runner did not report in time",
     "diverged": "the branch is not as this workflow left it", "not_owned": "this workflow did not make it",
     "lease_lost": "another worker took the run over", "in_progress": "another worker was already doing it",
+    "unobservable": "GitHub would not let me read them", "missing": "it is no longer there",
+    "closed": "it is closed",
 }
 
 
@@ -183,6 +200,29 @@ def notice(code, detail):
         unreported = "" if detail.get("reported") else " I could not record that on the issue yet; I will try again."
         return (f"A pull request is open for `{spec}`: {detail.get('pull')}. I am following its required checks, "
                 f"and it is not yet ready for review.{unreported}")
+    if code == "ready":
+        optional = detail.get("optional_failures") or []
+        also = (f" Checks that are not required failed, and I left them as they are: {_names(optional)}."
+                if optional else "")
+        return (f"The pull request for `{spec}` is ready for review: {detail.get('pull')}. Its required checks "
+                f"passed, or none are required.{also} I have not merged it and will not.")
+    if code == "checks_pending":
+        return (f"The required checks of the pull request for `{spec}` ({detail.get('pull')}) have been pending "
+                f"for {detail.get('hours')} hours. I have stopped looking and have not reported it ready. To have "
+                f"me follow it again, say exactly: \"{resume_phrase(spec)}\"")
+    if code == "check_unresolved":
+        unreported = "" if detail.get("reported") else " I could not record that on the issue yet."
+        return (f"The required check `{_one_line(detail.get('check'))}` still fails on the pull request for "
+                f"`{spec}` ({detail.get('pull')}), and the one automatic correction is used up. I will not try "
+                f"again by myself, and the pull request is not ready for review.{unreported}")
+    if code == "closed":
+        how = "merged" if detail.get("merged") else "closed"
+        return (f"The pull request for `{spec}` ({detail.get('pull')}) was {how} by someone, so I have stopped "
+                "following it.")
+    if code == "directive_failed":
+        return (f"I could not carry out the review request in comment {detail.get('comment')} on the pull request "
+                f"for `{spec}` ({detail.get('pull')}): {REASONS.get(detail.get('reason'), detail.get('reason'))}. "
+                "Nothing was changed for it.")
     if code == "milestone_unreported":
         return (f"I could not record `{detail.get('milestone')}` on the issue for `{spec}` "
                 f"({REASONS.get(detail.get('reason'), detail.get('reason'))}). The work itself goes on, and I will "
@@ -214,7 +254,11 @@ def pr_opened_comment(spec_dir, branch_name, url, commits):
         "Its required checks are being followed, and I will say here when they have passed. Nothing is merged."])
 
 
-def milestone_comment(kind, run, head=None):
+def _names(names):
+    return ", ".join(f"`{_one_line(name)}`" for name in names)
+
+
+def milestone_comment(kind, run, detail=None):
     """Return the text of one milestone on the run's issue."""
     if kind == "pr_opened":
         return pr_opened_comment(run.spec_dir, run.branch["name"], run.pr["url"], len(run.commits))

@@ -24,7 +24,8 @@ import hashlib
 import hmac
 import json
 
-from common.spec_implementation import Blocked, jobs
+from common.spec_implementation import MODE_REVIEW_CORRECTION, Blocked, jobs, review
+from common.spec_implementation.github import Unavailable
 from common.spec_implementation.state import RUN, Conflict, Run, Stale
 
 
@@ -111,8 +112,31 @@ class Broker:
             return 423, {"error": "busy"}  # another worker has the run; ask again
 
     def _job(self, run, job):
-        return jobs.public(job, expected_parent=(run.branch or {}).get("recorded_head"),
-                           checkout_url=self.artifacts.url(job["checkout_key"], "GET", jobs.URL_SECONDS))
+        shown = jobs.public(job, expected_parent=(run.branch or {}).get("recorded_head"),
+                            checkout_url=self.artifacts.url(job["checkout_key"], "GET", jobs.URL_SECONDS))
+        if job["mode"] == MODE_REVIEW_CORRECTION:
+            shown["scope"] = dict(shown["scope"], **self._request(run, job))
+        return shown
+
+    def _request(self, run, job):
+        """Return what a review request asks, read from GitHub now and kept nowhere.
+
+        The comment and its author's right are confirmed before the text is
+        handed on. This only reads: a request that is no longer good is
+        dropped by whoever holds the run.
+        """
+        record = review.of_job(run, job)
+        if record is None or record.get("job_id") != job["job_id"]:
+            raise Denied(409, "discarded")
+        hub = self.workflow.hub(run.repository)
+        try:
+            asked, _ = review.verify(run, hub, record, self.clock())
+            where = review.location(hub, record)
+        except review.Discarded:
+            raise Denied(409, "discarded") from None
+        except Unavailable:
+            raise Denied(503, "unavailable") from None
+        return {"directive": asked, **({"location": where} if where else {})}
 
     def _artifact(self, run, job, body):
         name = body.get("name")
@@ -149,6 +173,8 @@ class Broker:
             ack = self.workflow.result(run, job, result)
         except Blocked as blocked:
             return 409, {"error": "blocked", "blocker": blocked.as_dict()}
+        except review.Discarded:
+            return 409, {"error": "discarded"}  # the request it was for is no longer good: nothing is published
         finally:
             self.store.release(run)
         return 200, {"ack": ack}

@@ -59,11 +59,12 @@ def connect() -> None:
     '''Connect each state to the part of the workflow that advances it.'''
     if HANDLERS:
         return
-    from common.spec_implementation import delivery, start
+    from common.spec_implementation import delivery, start, watch
     HANDLERS.update({
         si.QUEUED: start.begin,
         si.IMPLEMENTING: delivery.follow,
-        si.WATCHING: delivery.tracked,
+        si.WATCHING: watch.follow,
+        si.READY: watch.follow,
     })
 
 

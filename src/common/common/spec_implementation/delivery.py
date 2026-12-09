@@ -23,14 +23,24 @@ How a result can end:
   a pull request that cannot be opened leaves no milestone.
 
 An open pull request is the end of delivery and not of the work: the run goes
-on to have its checks followed, and nothing here calls it complete.
+on to have its checks followed (`watch`), and nothing here calls it complete.
+
+Corrections come the same way, from the same command, after the pull request
+is open: one unit of changes for one failing check or one review request.
+They are checked and published here like any other unit, after `watch` has
+said that this one may be. A correction that cannot be made, or that
+proposes what may not be written, ends that correction and not the run: the
+pull request goes on being followed. Only what would stop any publication (a
+branch that moved, a push GitHub refused) stops the run.
 """
 
 from common.spec_implementation import MODE_IMPLEMENTATION, WATCHING, Blocked, jobs
-from common.spec_implementation import checkpoints, publisher, pull_requests
+from common.spec_implementation import checkpoints, publisher, pull_requests, watch
 from common.spec_implementation.github import Unavailable
 
-WATCH_SECONDS = 5 * 60
+
+class NotPublished(Blocked):
+    """A correction was refused. Its work is dropped and the run goes on."""
 
 
 def _reload(workflow, run):
@@ -68,8 +78,7 @@ def _complete(workflow, run, hub):
     if job["mode"] != MODE_IMPLEMENTATION:
         job["finished"] = True
         workflow.store.save(run)
-        if workflow.corrected is not None:
-            workflow.corrected(run, hub)
+        watch.corrected(workflow, run, hub)
         return
     if not run.completion or run.completion.get("head") != head:
         # Read from what was published, not from what the runner said of it.
@@ -84,14 +93,37 @@ def _complete(workflow, run, hub):
         _reload(workflow, run)  # all of it is pushed; the scheduled function opens the pull request
 
 
+def _accepted(workflow, run, hub, result, before):
+    """Return the unit a result proposes, checked and, for a correction, allowed now. Raises Blocked."""
+    job = run.job
+    try:
+        unit = checkpoints.accept(run, job, result, workflow.broker.proposed(job, result), before,
+                                  workflow.protected)
+        if unit.mode != MODE_IMPLEMENTATION:
+            # A correction is published only for a check or a request that stands, as GitHub has it now.
+            watch.authorize(workflow, run, unit, hub)
+        return unit
+    except Blocked as refused:
+        if job["mode"] == MODE_IMPLEMENTATION:
+            raise
+        watch.failed(workflow, run, job, refused.reason, step=refused.step)
+        raise NotPublished(refused.step, refused.reason, **refused.detail) from None
+
+
 def result(workflow, run, job, result):
     """Take a runner's result for a held run. Return its acknowledgement, or None for "ask again".
 
-    Raises Blocked, having stopped the run, when the result cannot be
-    published or review cannot be opened.
+    Raises Blocked when the result cannot be published or review cannot be
+    opened: the run is stopped, unless it was a correction that was refused
+    (NotPublished). Raises review.Discarded when a request's correction is no
+    longer good: nothing is published and the run goes on.
     """
     if result["status"] == jobs.BLOCKED:
         blocker = result["blocker"]
+        if job["mode"] != MODE_IMPLEMENTATION:
+            # The command could not make a correction. That is reported; the pull request is still followed.
+            watch.failed(workflow, run, job, blocker["reason"], step=blocker["step"])
+            return {"job_id": job["job_id"], "blocked": True}
         # A blocker met after the command was started is the command's own; before, the runner's.
         workflow.stop(run, Blocked(blocker["step"], blocker["reason"]),
                       source="skill" if job.get("invoked") else "runner")
@@ -105,13 +137,7 @@ def result(workflow, run, job, result):
             ack = checkpoints.duplicate(run.job, result)
         if ack is None:
             before = hub.file(checkpoints.tasks_path(run), run.branch["recorded_head"])
-            unit = checkpoints.accept(run, run.job, result, workflow.broker.proposed(run.job, result), before,
-                                      workflow.protected)
-            if unit.mode != MODE_IMPLEMENTATION:
-                # A correction is published only for a check or comment that is authorized, and still is now.
-                if workflow.authorize is None:
-                    raise Blocked(checkpoints.CORRECTION, "not_authorized")
-                workflow.authorize(run, unit, hub)
+            unit = _accepted(workflow, run, hub, result, before)
             if unit.changes:
                 ack = _acknowledge(workflow, run, publisher.publish(workflow, run, hub, unit, run.job))
             else:
@@ -123,7 +149,8 @@ def result(workflow, run, job, result):
         _reload(workflow, run)
         return None
     except Blocked as blocked:
-        workflow.stop(run, blocked)
+        if not isinstance(blocked, NotPublished):
+            workflow.stop(run, blocked)
         raise
 
 
@@ -141,17 +168,6 @@ def follow(workflow, run):
         pull_requests.open_pull(workflow, run, workflow.hub(run.repository))
         return
     start.overdue(workflow, run)
-
-
-def tracked(workflow, run):
-    """Look at a run whose pull request is open. The caller holds the run.
-
-    A milestone that could not be recorded on the issue is tried again, after
-    looking for it there.
-    """
-    pull_requests.retry_unreported(workflow, run, workflow.hub(run.repository))
-    run.due_at = workflow.clock() + WATCH_SECONDS
-    workflow.store.save(run)
 
 
 def resume(workflow, run, hub):

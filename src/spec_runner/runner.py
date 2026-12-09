@@ -182,6 +182,9 @@ def arguments(job):
     else:
         lines.append("Carry out only the review request below, on this branch. Change nothing else. Do not push.")
         lines.append(f"Review comment: {scope.get('reference', '')}")
+        where = scope.get("location") or {}
+        if where.get("path"):
+            lines.append(f"Made on: {where['path']}" + (f", line {where['line']}" if where.get("line") else ""))
         lines.append(f"Request: {scope.get('directive', '')}")
     return "\n".join(lines)
 
