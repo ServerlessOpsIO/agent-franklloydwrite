@@ -1,0 +1,19 @@
+{
+    "name": "TESTr-Claude Implementer",
+    "description": "Publishes Spec Kit implementation work for review: task commits on an implementation branch, a pull request and issue comments. It cannot merge, change workflows or write to a protected branch.",
+    "url": "https://github.com/ServerlessOpsIO/agent-testr-claude",
+    "public": false,
+    "hook_attributes": {
+        "url": "https://github.com/ServerlessOpsIO/agent-testr-claude",
+        "active": false
+    },
+    "default_events": [],
+    "default_permissions": {
+        "contents": "write",
+        "pull_requests": "write",
+        "issues": "write",
+        "checks": "read",
+        "statuses": "read",
+        "metadata": "read"
+    }
+}

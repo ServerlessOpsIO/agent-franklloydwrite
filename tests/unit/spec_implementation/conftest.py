@@ -741,17 +741,23 @@ def notices():
 
 
 @pytest.fixture
-def workflow(github, clock, table, artifacts, notices):
-    """The coordinator, wired to the stand-ins. `workflow.runner` plays the runner."""
+def app(github, clock):
+    """The workflow's own app, calling the stand-in."""
     from fake_github import FakeSecrets, key_pem
-    from common.spec_implementation import broker as brokers
     from common.spec_implementation import github as transport
+
+    return transport.ImplementationApp(
+        ORG, client_id="Iv23liIMPLEMENT", secret_id="arn:secret", secrets=FakeSecrets(key_pem()),
+        send=github.send, clock=clock, sleep=clock.sleep)
+
+
+@pytest.fixture
+def workflow(github, app, clock, table, artifacts, notices):
+    """The coordinator, wired to the stand-ins. `workflow.runner` plays the runner."""
+    from common.spec_implementation import broker as brokers
     from common.spec_implementation import state
     from common.spec_implementation.start import Workflow
 
-    app = transport.ImplementationApp(
-        ORG, client_id="Iv23liIMPLEMENT", secret_id="arn:secret", secrets=FakeSecrets(key_pem()),
-        send=github.send, clock=clock, sleep=clock.sleep)
     store = state.Store(table, clock)
     runner = FakeRunner(github, lambda: wired.broker)
     wired = Workflow(store=store, app=app, artifacts=artifacts, launch=runner.launch, notify=notices,

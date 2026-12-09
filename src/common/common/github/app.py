@@ -137,6 +137,9 @@ def _expiry(value):
 class App:
     """The agent's app: its key, its tokens and the calls it makes."""
 
+    # What a token is asked to allow. Another app, with other rights, says so here.
+    permissions = PERMISSIONS
+
     def __init__(self, org, client_id=None, secret_id=None, secrets=None, send=send,
                  clock=time.time, sleep=time.sleep):
         self.org = org
@@ -261,7 +264,7 @@ class App:
 
         status, headers, given = self._call(
             "POST", f"{API}/app/installations/{found.get('id')}/access_tokens", proof,
-            {"repositories": [repository], "permissions": PERMISSIONS}, deadline)
+            {"repositories": [repository], "permissions": self.permissions}, deadline)
         if status != 201 or not isinstance(given, dict) or not given.get("token"):
             raise Failed(_reason(status, headers))
         slug = f"{found.get('app_slug')}[bot]"
