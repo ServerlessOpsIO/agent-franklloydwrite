@@ -1,0 +1,195 @@
+"""What the workflow says: to the person who asked, and on the issue.
+
+Every sentence here is built from fixed words and from identifiers GitHub
+gave: a repository's name, a number, a branch, a link. Nothing a person wrote
+in an issue or a comment is repeated, and nothing GitHub said in an error.
+
+The two confirmations are exact phrases, shown whole so that they can be
+copied. Nothing else is taken as either of them.
+"""
+
+from common.spec_implementation import COMMAND, TARGET_SKILL
+
+USAGE = (f"`{COMMAND} https://github.com/<owner>/<repo>/issues/<number>` or "
+         f"`{COMMAND} <owner>/<repo>:specs/<spec_name>`")
+
+
+def target(slug, spec_dir):
+    return f"{slug}:{spec_dir}"
+
+
+def override_phrase(spec):
+    return f"Proceed with {spec} despite the unverified Plan"
+
+
+def resume_phrase(spec):
+    return f"Resume the existing implementation for {spec}"
+
+
+# --- the Plan checks -------------------------------------------------------------
+
+
+def plan_reasons(failures, spec_dir, issue_number):
+    """Return one sentence for each Plan check that did not pass."""
+    basename = spec_dir.rsplit("/", 1)[-1]
+    tasks = f"`{spec_dir}/tasks.md`"
+    said = {
+        ("merged_plan_pull", "no_linked_pull"):
+            f"Issue #{issue_number} does not link a pull request for the spec's Plan.",
+        ("merged_plan_pull", "not_merged"): "The pull request for the Plan is not merged.",
+        ("merged_plan_pull", "wrong_repository"):
+            "The linked pull request is not from a branch of this repository.",
+        ("merged_plan_pull", "wrong_head"):
+            f"The linked pull request is not from the branch `plan/{basename}`.",
+        ("merged_plan_pull", "wrong_base"): "The linked pull request was not made against `main`.",
+        ("merged_plan_pull", "unreadable"): "The pull request for the Plan could not be read from GitHub just now.",
+        ("tasks_on_main", "tasks_missing"): f"{tasks} is not on `main`.",
+        ("tasks_on_main", "unreadable"): f"{tasks} could not be read from GitHub just now.",
+    }
+    return [said.get((failure["check"], failure["reason"]), f"The check `{failure['check']}` did not pass.")
+            for failure in failures]
+
+
+# --- replies in the conversation -------------------------------------------------
+
+
+def invalid_request():
+    return f"That is not a request I can act on. Use {USAGE}, with nothing after it."
+
+
+def not_approved(slug):
+    return f"This deployment is not set up to implement specs in `{slug}`. Nothing was read or changed."
+
+
+def unresolved(reason, detail, slug):
+    """Return why the spec, the issue or its type could not be established."""
+    issue, spec = detail.get("issue"), detail.get("spec")
+    numbers = ", ".join(f"#{number}" for number in detail.get("issues") or [])
+    names = ", ".join(f"`{name if '/' in name else 'specs/' + name}`" for name in detail.get("specs") or [])
+    said = {
+        "unavailable": "GitHub could not be read just now, so I could not establish the spec and its issue. "
+                       "Try again in a little while.",
+        "no_main": f"`{slug}` has no `main` branch.",
+        "not_an_issue": f"#{issue} in `{slug}` is not an issue.",
+        "issue_not_found": f"There is no issue #{issue} in `{slug}`.",
+        "no_spec_reference": f"Issue #{issue} names no spec directory, and no spec on `main` names it. "
+                             f"Add `Spec: specs/<spec_name>` to the issue, or `Related Issue: #{issue}` to the "
+                             "spec's `spec.md`.",
+        "conflicting_specs": f"Issue #{issue} is tied to more than one spec: {names}. It must be tied to one.",
+        "spec_not_found": f"`{spec}` has no `spec.md` on `main` of `{slug}`.",
+        "no_related_issue": f"No issue names `{spec}`, and its `spec.md` names none. Add `Related Issue: "
+                            "#<number>` to it, or name the spec in the issue.",
+        "conflicting_issues": f"`{spec}` is tied to more than one issue: {numbers}. It must be tied to one.",
+        "no_issue_type": f"Issue #{issue} has no issue type. The branch is named after it, so give the issue one.",
+        "invalid_issue_type": f"The type of issue #{issue} cannot be made into a branch name.",
+    }
+    return f"{said.get(reason, 'The spec and its issue could not be established.')} I have changed nothing."
+
+
+def _existing(existing):
+    parts = [f"the branch `{existing['branch']}`"] if existing.get("branch") else []
+    parts += [f"the pull request {url}" for url in existing.get("pulls") or []]
+    return " and ".join(parts)
+
+
+def awaiting_consent(spec, spec_dir, issue_number, failures, existing, needed, changed):
+    """Return what is outstanding, each with its reason first and then the exact words that answer it."""
+    lines = []
+    if changed:
+        lines.append("What I found has changed since I asked, so I am asking again.")
+    if "override" in needed:
+        lines.append(f"The Plan phase for `{spec}` appears unfinished:")
+        lines += [f"- {reason}" for reason in plan_reasons(failures, spec_dir, issue_number)]
+    if "resume" in needed:
+        lines.append(f"An implementation of `{spec}` already exists and has stopped: {_existing(existing)}.")
+    lines.append("Nothing has been changed. I will go on only if you say exactly:")
+    if "override" in needed:
+        lines.append(f"- `{override_phrase(spec)}`")
+    if "resume" in needed:
+        lines.append(f"- `{resume_phrase(spec)}`")
+    if len(needed) > 1:
+        lines.append("Both are needed, each in a message of its own.")
+    return "\n".join(lines)
+
+
+def queued(spec, branch_name, issue_number, plan_verified, resumed):
+    first = (f"The existing implementation of `{spec}` is queued to go on, on the branch `{branch_name}`."
+             if resumed else
+             f"The implementation of `{spec}` is queued, on the branch `{branch_name}`, for issue #{issue_number}.")
+    plan = "" if plan_verified else " Its Plan phase is unverified; you told me to proceed."
+    return (f"{first}{plan} I will say here when `{TARGET_SKILL}` is actually running, and report on the issue "
+            "as the work goes on.")
+
+
+def in_progress(spec, state):
+    return f"An implementation of `{spec}` is already under way (`{state}`). I have not begun another."
+
+
+def blocked(step, reason, existing):
+    """Return why existing work stops a request, with what exists."""
+    what = _existing(existing) or "existing work"
+    if reason == "not_owned":
+        return (f"I will not go on: {what} already exists and this workflow did not make it. I have not "
+                "written to it. Remove or rename it, or finish that work by hand.")
+    if reason == "diverged":
+        return (f"I will not go on: {what} has changed since this workflow last wrote to it, and what is there "
+                "does not match what I recorded. I have not written to it.")
+    return f"I will not go on: it stopped at `{step}` (`{reason}`), with {what} as it is."
+
+
+def not_outstanding():
+    return "Nothing is waiting for that confirmation."
+
+
+def not_requester():
+    return "Only the person who asked for this implementation can confirm it."
+
+
+# --- told outside a reply --------------------------------------------------------
+
+STEPS = {
+    "branch": "making the branch", "start_comment": "recording the start on the issue",
+    "skill": "finding the repository's command", "checkout": "fetching the repository",
+    "launch": "starting the runner", "invoke": "starting the command", "implement": "the command's work",
+}
+REASONS = {
+    "refused": "GitHub refused it", "unreadable": "GitHub could not confirm it",
+    "unconfirmed": "GitHub could not confirm it", "missing_command": f"`{TARGET_SKILL}` is not in the repository",
+    "runner_unavailable": "no runner could be started", "runner_timeout": "the runner did not report in time",
+    "diverged": "the branch is not as this workflow left it", "not_owned": "this workflow did not make it",
+    "lease_lost": "another worker took the run over", "in_progress": "another worker was already doing it",
+}
+
+
+def _confirmed(names):
+    return f" Confirmed before that: {', '.join(STEPS.get(name, name) for name in names)}." if names else \
+        " Nothing had been written before that."
+
+
+def notice(code, detail):
+    """Return the text of something the requester is told where they asked."""
+    spec, branch_name = detail.get("spec"), detail.get("branch")
+    if code == "started":
+        return f"`{detail.get('command', TARGET_SKILL)}` is now running for `{spec}` on the branch `{branch_name}`."
+    if code == "blocked":
+        step, reason = detail.get("step"), detail.get("reason")
+        source = " The repository's command reported it." if detail.get("source") == "skill" else ""
+        return (f"The implementation of `{spec}` has stopped at {STEPS.get(step, f'`{step}`')}: "
+                f"{REASONS.get(reason, f'`{reason}`')}.{source}{_confirmed(detail.get('confirmed') or [])} "
+                f"To go on after it is put right, ask again with `{COMMAND} {spec}`.")
+    return f"`{spec}`: `{code}`."
+
+
+# --- on the issue ----------------------------------------------------------------
+
+
+def start_comment(spec_dir, branch_name, failures, issue_number):
+    """Return the issue comment that records the start, before the command is started."""
+    lines = [f"Implementation of `{spec_dir}` is starting on the branch `{branch_name}`.",
+             "",
+             f"The repository's `{TARGET_SKILL}` does the work. Each finished task group is pushed as one "
+             "commit, and a pull request is opened when all of it is pushed. Nothing is merged."]
+    if failures:
+        lines += ["", "The Plan phase is unverified, and the person who asked chose to proceed:"]
+        lines += [f"- {reason}" for reason in plan_reasons(failures, spec_dir, issue_number)]
+    return "\n".join(lines)

@@ -607,6 +607,7 @@ class FakeRunner:
         self.acks = []
         self.script = []
         self.skill_present = None  # None: as the checkout has it
+        self._held = None          # the job as the runner last had it
         self.refuse_launch = False
 
     def launch(self, job, token):
@@ -622,6 +623,7 @@ class FakeRunner:
     def job(self):
         status, job = self._broker().handle("GET", "/job", self.launched[-1], None)
         assert status == 200, job
+        self._held = job
         return job
 
     def invoke(self):
@@ -642,9 +644,15 @@ class FakeRunner:
         return status, answer
 
     def step(self):
-        """Do the next thing the script says. Return the broker's (status, answer)."""
-        job = self.job()
-        return self._result(job, self.script.pop(0))
+        """Do the next thing the script says. Return the broker's (status, answer).
+
+        A runner that has its job goes on reporting for it, whether or not the
+        broker would still hand that job out.
+        """
+        status, job = self._broker().handle("GET", "/job", self.launched[-1], None)
+        if status == 200:
+            self._held = job
+        return self._result(self._held, self.script.pop(0))
 
     def run(self):
         """Start the skill and play the whole script. Return every answer."""
@@ -678,8 +686,8 @@ class FakeRunner:
         return status, answer
 
     def _parent(self, job):
-        return self.acks[-1]["sha"] if self.acks and self.acks[-1].get("job_id") == job["job_id"] \
-            else job["expected_parent"]
+        last = self.acks[-1] if self.acks else {}
+        return last["sha"] if last.get("job_id") == job["job_id"] and last.get("sha") else job["expected_parent"]
 
 
 def artifact(changes):
