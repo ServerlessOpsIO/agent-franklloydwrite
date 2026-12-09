@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 COMMON = ROOT / "src" / "common" / "common"
 # The parts of the common package the agent uses.
-FOR_THE_AGENT = ("github", "session")
+FOR_THE_AGENT = ("github", "session", "spec_implementation")
 AGENT = ROOT / "src" / "agent"
 
 # In the image already: the standard library, and what Pipfile's [packages] bring.

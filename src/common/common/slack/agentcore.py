@@ -14,6 +14,8 @@ from typing import Any, Dict, List, Optional
 import boto3
 from botocore.config import Config
 
+from common.spec_implementation import identity
+
 # One attempt may take this long. The SDK's own retries are off: the worker
 # decides when to try again.
 ATTEMPT_SECONDS = 100
@@ -82,6 +84,7 @@ def ask(
     addressed: Optional[bool] = None,
     message_id: Optional[str] = None,
     thread_ends_at: Optional[str] = None,
+    origin: Optional[Dict[str, str]] = None,
 ) -> AgentReply:
     '''Ask the agent once and return its reply.
 
@@ -96,6 +99,13 @@ def ask(
     conversation of their own. slackUserId is information for a later feature;
     the agent ignores it today.
 
+    origin is where Slack said the message came from: its team, channel and
+    thread, and optionally `said`, the writer's own message without the app's
+    mention. Where the deployment has an ingress secret, it is sent as a signed
+    assertion of who wrote the message and what they wrote, which is the only
+    identity and the only text the spec implementation workflow accepts. Without the secret, or without an origin,
+    nothing is added and the payload is what it always was.
+
     Raises AgentFailed for anything but an answer or an input rejection.
     '''
     fields = {
@@ -107,7 +117,17 @@ def ask(
         'messageId': message_id,
         'threadEndsAt': thread_ends_at,
     }
-    payload = json.dumps({key: value for key, value in fields.items() if value is not None})
+    sent = {key: value for key, value in fields.items() if value is not None}
+    secret = identity.secret() if origin else None
+    if secret:
+        sent[identity.FIELD] = identity.sign(
+            secret,
+            identity.slack_principal(origin['team'], slack_user_id),
+            identity.slack_reply(origin['team'], origin['channel'], origin['thread']),
+            session_id,
+            said=origin.get('said'),
+        )
+    payload = json.dumps(sent)
     try:
         response = client().invoke_agent_runtime(
             agentRuntimeArn=os.environ['AGENT_RUNTIME_ARN'],

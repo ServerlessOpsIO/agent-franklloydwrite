@@ -1,0 +1,343 @@
+"""What the workflow may ask of GitHub, and nothing more.
+
+The workflow acts as an app of its own, apart from the one that publishes a
+session's document: it has other rights, a key of its own, and is installed
+only on the repositories a deployment approves. Its manifest is
+apps/github/implementation-manifest.json. The signing and the calls are those
+of common.github.app; the document publisher is not used and not changed.
+
+Every operation the workflow has is a method here, one for each, and there is
+no other way to reach GitHub. There is no method that merges, closes or
+deletes anything, none that moves a branch by force, and none that writes to
+the default branch or to a workflow file.
+
+A read tells three things apart: the answer, that the thing is not there
+(None), and that it could not be read (Unavailable). Something that could not
+be read is never taken to be absent. A write tells apart a refusal (Refused:
+it did not happen) and no answer (Uncertain: it may have happened, and the
+caller finds out before trying again).
+"""
+
+import base64
+import os
+import urllib.parse
+
+from common.github import app as github_app
+from common.github.app import API, Failed
+
+PERMISSIONS = {
+    "contents": "write",       # task commits on the implementation branch
+    "pull_requests": "write",  # the one pull request
+    "issues": "write",         # milestone comments on the related issue
+    "checks": "read",
+    "statuses": "read",
+    "metadata": "read",
+}
+
+ENV_CLIENT_ID = "SPEC_IMPLEMENTATION_APP_CLIENT_ID"
+ENV_KEY_SECRET = "SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN"
+ENV_REPOSITORIES = "SPEC_IMPLEMENTATION_REPOSITORIES"
+
+PAGE = 100
+MAX_PAGES = 50  # A walk longer than this is not finished, and is reported as such.
+WORKFLOWS = ".github/workflows/"
+# GitHub's words for a person who may push to a repository.
+MAY_WRITE = ("write", "maintain", "admin")
+
+
+class Unavailable(Exception):
+    """A read could not be made. Why is one fixed word; retry_after is seconds, when GitHub said."""
+
+    def __init__(self, reason, retry_after=None):
+        super().__init__(reason)
+        self.reason = reason
+        self.retry_after = retry_after
+
+
+class Refused(Exception):
+    """GitHub refused a write. It did not happen."""
+
+    def __init__(self, reason, status=None):
+        super().__init__(reason)
+        self.reason = reason
+        self.status = status
+
+
+class Uncertain(Exception):
+    """A write was sent and no answer came. It may have happened."""
+
+
+class ImplementationApp(github_app.App):
+    """The workflow's own app. It asks for its own rights and reads its own settings."""
+
+    permissions = PERMISSIONS
+
+    def __init__(self, org, client_id=None, secret_id=None, **more):
+        super().__init__(
+            org,
+            client_id=client_id if client_id is not None else os.environ.get(ENV_CLIENT_ID, ""),
+            secret_id=secret_id if secret_id is not None else os.environ.get(ENV_KEY_SECRET, ""),
+            **more)
+
+
+class ReadingApp(ImplementationApp):
+    """The same app, asking only to read. It is what answers a person in a conversation:
+    nothing is written to GitHub there, so its token cannot write."""
+
+    permissions = {name: "read" for name in PERMISSIONS}
+
+
+def approved(text=None):
+    """Return the repositories this deployment lets the workflow work in, as lower-case owner/name."""
+    text = os.environ.get(ENV_REPOSITORIES, "") if text is None else text
+    return {part.strip().lower() for part in text.split(",") if part.strip()}
+
+
+def _why(status, headers):
+    """Return one fixed word for a read that was not answered as hoped."""
+    reason = github_app._reason(status, headers)
+    return "forbidden" if reason == "cannot_write" else reason
+
+
+def _seconds(headers):
+    try:
+        return int(headers.get("retry-after"))
+    except (TypeError, ValueError):
+        return None
+
+
+class GitHub:
+    """The workflow's operations on one repository."""
+
+    def __init__(self, app, repository):
+        self.app = app
+        self.repository = repository
+        self.slug = f"{app.org}/{repository}"
+        self._handle = None
+        self.bot = None
+
+    # --- calling --------------------------------------------------------------
+
+    def _open(self):
+        """Return a connection with time left on it. One lasts for one publication's time."""
+        if self._handle is None or self._handle.deadline - self.app.clock() < github_app.CALL_SECONDS:
+            self._handle = self.app.open(self.repository)
+        self._handle.connect()
+        self.bot = self._handle.bot
+        return self._handle
+
+    def _call(self, method, path, body=None, write=False):
+        handle = self._open()
+        return self.app._call(method, handle._base() + path, handle._token, body,
+                              handle.deadline, write=write)
+
+    def _read(self, path, absent=(404,)):
+        """Return the parsed answer, or None when the thing is not there."""
+        try:
+            status, headers, parsed = self._call("GET", path)
+        except Failed as failed:
+            raise Unavailable(failed.reason) from None
+        if status == 200:
+            return parsed
+        if status in absent:
+            return None
+        raise Unavailable(_why(status, headers), _seconds(headers))
+
+    def _walk(self, path, items=None):
+        """Return every item of a list GitHub gives in pages, or raise Unavailable.
+
+        A walk that cannot be finished gives nothing: part of a list would pass
+        for all of it.
+        """
+        found, joiner = [], "&" if "?" in path else "?"
+        for page in range(1, MAX_PAGES + 1):
+            answer = self._read(f"{path}{joiner}per_page={PAGE}&page={page}", absent=())
+            batch = answer.get(items) if items else answer
+            if not isinstance(batch, list):
+                raise Unavailable("unavailable")
+            found.extend(batch)
+            if len(batch) < PAGE:
+                return found
+        raise Unavailable("incomplete")
+
+    def _write(self, method, path, body, accept):
+        try:
+            status, headers, parsed = self._call(method, path, body, write=True)
+        except Failed as failed:
+            if failed.reason == "unavailable":
+                raise Uncertain() from None
+            raise Refused(failed.reason) from None
+        if status in accept and isinstance(parsed, dict):
+            return parsed
+        if status >= 500:
+            raise Uncertain()
+        raise Refused(github_app._reason(status, headers), status)
+
+    @staticmethod
+    def _quote(text):
+        return urllib.parse.quote(str(text), safe="/")
+
+    # --- reading --------------------------------------------------------------
+
+    def about(self):
+        """Return the repository's own ID, name and default branch."""
+        found = self._read("", absent=())
+        return {"id": found["id"], "slug": found["full_name"], "default_branch": found["default_branch"]}
+
+    def issue(self, number):
+        return self._read(f"/issues/{int(number)}")
+
+    def issues(self):
+        """Return every issue of the repository, open or not. Pull requests are left out."""
+        return [issue for issue in self._walk("/issues?state=all") if "pull_request" not in issue]
+
+    def all_issue_comments(self):
+        """Return every comment on every issue of the repository."""
+        return self._walk("/issues/comments")
+
+    def comments(self, number):
+        return self._walk(f"/issues/{int(number)}/comments")
+
+    def review_comments(self, number):
+        return self._walk(f"/pulls/{int(number)}/comments")
+
+    def comment(self, comment_id, review=False):
+        """Return one comment as it now is, or None when it has been removed."""
+        return self._read(f"/{'pulls' if review else 'issues'}/comments/{int(comment_id)}")
+
+    def timeline(self, number):
+        return self._walk(f"/issues/{int(number)}/timeline")
+
+    def pull(self, number):
+        return self._read(f"/pulls/{int(number)}")
+
+    def open_pulls(self, branch):
+        head = urllib.parse.quote(f"{self.app.org}:{branch}", safe="")
+        return self._walk(f"/pulls?state=open&head={head}")
+
+    def branch_head(self, branch):
+        """Return the commit a branch is at, or None when there is no such branch."""
+        found = self._read(f"/git/ref/heads/{self._quote(branch)}")
+        return found["object"]["sha"] if found else None
+
+    def branch(self, branch):
+        """Return a branch with what protects it, or None."""
+        return self._read(f"/branches/{self._quote(branch)}")
+
+    def rules(self, branch):
+        return self._walk(f"/rules/branches/{self._quote(branch)}")
+
+    def commit(self, sha):
+        return self._read(f"/commits/{sha}")
+
+    def file(self, path, ref):
+        """Return a file's text at a commit, or None when it is not there."""
+        found = self._read(f"/contents/{self._quote(path)}?ref={urllib.parse.quote(ref, safe='')}")
+        if found is None:
+            return None
+        if not isinstance(found, dict) or found.get("type") != "file" or found.get("encoding") != "base64":
+            raise Unavailable("unreadable")
+        try:
+            return base64.b64decode(found["content"]).decode("utf-8")
+        except (ValueError, KeyError):
+            raise Unavailable("unreadable") from None
+
+    def directory(self, path, ref):
+        """Return the names of the directories in a directory at a commit, or None when it is not there."""
+        found = self._read(f"/contents/{self._quote(path)}?ref={urllib.parse.quote(ref, safe='')}")
+        if found is None:
+            return None
+        if not isinstance(found, list):
+            raise Unavailable("unreadable")
+        if len(found) >= 1000:
+            raise Unavailable("incomplete")  # GitHub lists a thousand entries and no more
+        return sorted(entry["name"] for entry in found if entry.get("type") == "dir")
+
+    def check_runs(self, sha):
+        return self._walk(f"/commits/{sha}/check-runs", items="check_runs")
+
+    def statuses(self, sha):
+        found = self._read(f"/commits/{sha}/status", absent=())
+        return found.get("statuses") or []
+
+    def permission(self, login):
+        """Return what a person may do in the repository, and GitHub's own ID for them."""
+        found = self._read(f"/collaborators/{urllib.parse.quote(login, safe='')}/permission")
+        if not found:
+            return {"permission": "none", "user_id": None}
+        return {"permission": found.get("permission") or "none",
+                "user_id": (found.get("user") or {}).get("id")}
+
+    def checkout(self, sha):
+        """Return the repository at one commit, as a gzipped tar archive."""
+        try:
+            status, headers, _ = self._call("GET", f"/tarball/{sha}")
+        except Failed as failed:
+            raise Unavailable(failed.reason) from None
+        where = headers.get("location")
+        if status != 302 or not where:
+            raise Unavailable(_why(status, headers), _seconds(headers))
+        content = None
+        try:
+            # The address is good for a short while and for this archive only, so no token goes with it.
+            answered, _, content = self.app.send(
+                "GET", where, {"User-Agent": github_app.USER_AGENT}, None, github_app.CALL_SECONDS)
+            content = content if answered == 200 else None
+        except Exception:
+            pass
+        if content is None:
+            raise Unavailable("unavailable")
+        return content
+
+    # --- writing --------------------------------------------------------------
+
+    def post_comment(self, number, body):
+        """Post a comment on an issue. Return its ID."""
+        return self._write("POST", f"/issues/{int(number)}/comments", {"body": body}, (201,))["id"]
+
+    def create_commit(self, parent, message, changes):
+        """Make a commit on top of `parent` and return its SHA. No branch is moved.
+
+        changes is {path: bytes, or None to remove the file}. A commit that no
+        branch points at is seen by nobody, so making one twice does no harm.
+        """
+        if any(path.startswith(WORKFLOWS) for path in changes):
+            raise Refused("workflow_file")
+        base = self.commit(parent)
+        if base is None:
+            raise Refused("no_parent")
+        entries = []
+        for path, content in sorted(changes.items()):
+            entry = {"path": path, "mode": "100644", "type": "blob", "sha": None}
+            if content is not None:
+                blob = self._write("POST", "/git/blobs", {
+                    "content": base64.b64encode(content).decode("ascii"), "encoding": "base64"}, (201,))
+                entry["sha"] = blob["sha"]
+            entries.append(entry)
+        tree = self._write("POST", "/git/trees", {
+            "base_tree": base["commit"]["tree"]["sha"], "tree": entries}, (201,))
+        made = self._write("POST", "/git/commits", {
+            "message": message, "tree": tree["sha"], "parents": [parent]}, (201,))
+        return made["sha"]
+
+    def _not_default(self, branch):
+        if branch in ("main", "master") or branch == self.about()["default_branch"]:
+            raise Refused("default_branch")
+
+    def create_branch(self, branch, sha):
+        """Make a branch at a commit. It is refused when the branch is already there."""
+        self._not_default(branch)
+        self._write("POST", "/git/refs", {"ref": f"refs/heads/{branch}", "sha": sha}, (201,))
+
+    def advance_branch(self, branch, sha):
+        """Move a branch forward to a commit that follows the one it is at. Never by force.
+
+        Return the commit GitHub says the branch is at afterwards.
+        """
+        self._not_default(branch)
+        moved = self._write("PATCH", f"/git/refs/heads/{self._quote(branch)}", {"sha": sha, "force": False}, (200,))
+        return (moved.get("object") or {}).get("sha")
+
+    def open_pull(self, title, head, base, body):
+        """Open a pull request and return it."""
+        return self._write("POST", "/pulls", {"title": title, "head": head, "base": base, "body": body}, (201,))

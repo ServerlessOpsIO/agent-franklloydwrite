@@ -1,0 +1,3 @@
+# The one package the runner needs. It brings the Claude Code program it runs.
+# Kept at the version the agent uses: see Pipfile.
+claude-agent-sdk==0.2.189

@@ -140,3 +140,54 @@ def test_documents_come_back_with_an_answer(runtime):
 def test_a_reply_without_documents_has_none(runtime):
     runtime(FakeRuntime({'kind': 'answer', 'text': 'a reply', 'documents': 'nonsense'}))
     assert agentcore.ask(SESSION, 'a question', 'U1').documents == []
+
+
+### The signed assertion of who wrote the message
+
+ORIGIN = {'team': 'T0123ABCD', 'channel': 'C0123ABCDEF', 'thread': '1731790000.111111'}
+
+
+def test_without_an_ingress_secret_an_origin_adds_nothing(runtime, monkeypatch):
+    from common.spec_implementation import identity
+    monkeypatch.delenv(identity.ENV_SECRET, raising=False)
+    fake = runtime(FakeRuntime({'kind': 'answer', 'text': 'A reply.'}))
+    agentcore.ask(SESSION, 'a question', 'U0123ABCD', origin=ORIGIN)
+    assert json.loads(fake.calls[0]['payload']) == {'prompt': 'a question', 'slackUserId': 'U0123ABCD'}
+
+
+def test_with_the_secret_the_sender_slack_verified_is_signed_for_this_conversation(runtime, mocker):
+    from common.spec_implementation import identity
+    secret = b's' * 40
+    mocker.patch('common.slack.agentcore.identity.secret', return_value=secret)
+    fake = runtime(FakeRuntime({'kind': 'answer', 'text': 'A reply.'}))
+
+    agentcore.ask(SESSION, 'a question', 'U0123ABCD', speaker_name='Someone Else', origin=ORIGIN)
+    agentcore.ask(SESSION, 'a question', 'U0123ABCD')  # no origin: nothing is signed
+
+    signed, bare = [json.loads(call['payload']) for call in fake.calls]
+    assert identity.FIELD not in bare
+    known = {'slack:T0123ABCD:U0123ABCD': 4242}
+    who = identity.verify(signed, SESSION, secret, known, signed[identity.FIELD]['issuedAt'])
+    assert who.principal == 'slack:T0123ABCD:U0123ABCD' and who.github_user_id == 4242
+    assert who.reply_context == {'kind': 'slack', 'team': 'T0123ABCD', 'channel': 'C0123ABCDEF',
+                                 'thread': '1731790000.111111'}
+    with pytest.raises(identity.Unverified):
+        identity.verify(signed, 'another-session', secret, known, signed[identity.FIELD]['issuedAt'])
+
+
+def test_the_senders_own_message_is_signed_with_who_they_are(runtime, mocker):
+    from common.spec_implementation import identity
+    secret = b's' * 40
+    mocker.patch('common.slack.agentcore.identity.secret', return_value=secret)
+    fake = runtime(FakeRuntime({'kind': 'answer', 'text': 'A reply.'}))
+
+    agentcore.ask(SESSION, 'Earlier: someone else\n\nMessage to answer:\ntheir own words', 'U0123ABCD',
+                  origin={**ORIGIN, 'said': 'their own words'})
+
+    signed = json.loads(fake.calls[0]['payload'])
+    known = {'slack:T0123ABCD:U0123ABCD': 4242}
+    at = signed[identity.FIELD]['issuedAt']
+    assert identity.verify(signed, SESSION, secret, known, at).said == 'their own words'
+    signed[identity.FIELD]['said'] = 'other words'
+    with pytest.raises(identity.Unverified):
+        identity.verify(signed, SESSION, secret, known, at)

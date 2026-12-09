@@ -925,3 +925,36 @@ def test_no_document_reaches_a_log(mock_fn, mock_event, mock_context, agent, cap
     mock_fn.handler(mention(mock_event), mock_context)
     logged = everything_logged(caplog, capsys)
     assert 'kingfisher' not in logged and 'review-shop' not in logged
+
+
+### What the writer wrote, for the signed assertion (spec 002)
+def test_the_agent_call_carries_where_the_message_came_from_and_the_writers_own_words(
+    mock_fn, mock_event, mock_context, slack, agent, thread
+):
+    slack.names = {'U1': 'Uma One'}
+    thread.return_value = ThreadRead(
+        mentioned=True, answered_before=False,
+        earlier=[('<@U1>', 'sdd-implement ExampleOrg/shop:specs/another')],
+    )
+    event = thread_reply(mock_event, text=f'<@{BOT}> sdd-implement ExampleOrg/shop:specs/checkout-flow')
+    data = queued(event)
+
+    mock_fn.handler(event, mock_context)
+
+    asked = agent.asked[0]
+    # The prompt holds what others wrote before. What is signed is this message alone.
+    assert 'specs/another' in asked['prompt']
+    assert asked['origin'] == {'team': 'T0123ABCD', 'channel': CHANNEL, 'thread': data['threadTs'],
+                               'said': 'sdd-implement ExampleOrg/shop:specs/checkout-flow'}
+
+
+def test_the_writers_own_words_are_taken_before_anyone_in_them_is_named(mock_fn, mock_event, mock_context, agent):
+    mock_fn.handler(mention(mock_event, text=f'<@{BOT}> ask <@U0SOMEONE> about *this*'), mock_context)
+    assert agent.asked[0]['prompt'] == 'ask Robin Example about *this*'
+    assert agent.asked[0]['origin']['said'] == 'ask <@U0SOMEONE> about *this*'
+
+
+def test_a_direct_message_outside_a_thread_is_answered_outside_one(mock_fn, mock_event, mock_context, agent):
+    mock_fn.handler(direct_message(mock_event), mock_context)
+    assert agent.asked[0]['origin'] == {'team': 'T0123ABCD', 'channel': 'D0123ABCDEF', 'thread': None,
+                                        'said': f'tell me about the {DISTINCTIVE_WORD}'}
