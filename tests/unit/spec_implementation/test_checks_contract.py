@@ -10,43 +10,19 @@ import pytest
 
 from common.spec_implementation import BLOCKED, CLOSED, PAUSED, READY, WATCHING
 from common.spec_implementation import journal as journals
-from conftest import (BRANCH, ISSUE, ISSUE_REQUEST, RESUME, SLUG, SPEC_DIR, blocked, correction, restarted, send)
+from conftest import (BRANCH, ISSUE, ISSUE_REQUEST, RESUME, SLUG, blocked, correct, correction, head_of, kinds,
+                      marks, restarted, send, the_run)
 
 HOUR = 60 * 60
 ACTIONS = 15368  # the app that reports the repository's checks
 COMMENTS = f"/repos/{SLUG}/issues/{ISSUE}/comments"
 
 
-def the_run(workflow):
-    return workflow.store.load(1001, SPEC_DIR)
-
-
-def head(github):
-    return github.branches[BRANCH]
-
-
-def marks(github, workflow, kind):
-    """The app's comments on the issue that carry one kind of milestone, whatever commit they are for."""
-    mark = f"<!-- sdd-implement:{the_run(workflow).run_id}:{kind}"
-    return [comment for comment in github.issue_comments(ISSUE) if mark in comment["body"]]
-
-
-def kinds(github, workflow):
-    """The kinds of the app's milestone comments on the issue, in the order they were posted."""
-    run_id, found = the_run(workflow).run_id, []
-    for comment in sorted(github.issue_comments(ISSUE), key=lambda comment: comment["id"]):
-        found.append(comment["body"].rsplit(f"sdd-implement:{run_id}:", 1)[1].split(" -->")[0].split(":")[0])
-    return found
+head = head_of
 
 
 def corrections(runner):
     return [started for started in runner.invoked if started["mode"] != "implementation"]
-
-
-def correct(runner, **more):
-    """Have the runner of the job in hand start the command and hand over one correction."""
-    assert runner.invoke()[0] == 200
-    return send(runner, correction(**more))[0]
 
 
 # --- pending, passing, and ready -----------------------------------------------------

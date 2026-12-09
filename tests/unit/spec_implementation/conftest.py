@@ -21,6 +21,7 @@ import io
 import json
 import re
 import tarfile
+import time
 import urllib.parse
 
 import pytest
@@ -56,6 +57,11 @@ TASKS = """# Tasks: Checkout flow
 TASKS_MD = f"{SPEC_DIR}/tasks.md"
 SKILL_PATH = ".claude/skills/specify-implement/SKILL.md"
 SKILL = "---\nname: specify-implement\ndescription: Implement the tasks.\n---\nDo the tasks.\n"
+
+
+def stamp(seconds):
+    """A time as GitHub writes one."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
 
 
 def sha(*parts):
@@ -155,13 +161,13 @@ class FakeGitHub:
         comment = {"id": self._id(), "number": number, "body": body, "kind": kind,
                    "user": {"login": user["login"], "id": user["id"],
                             "type": "Bot" if user["login"].endswith("[bot]") else "User"},
-                   "updated_at": f"t{self.clock():.0f}"}
+                   "created_at": stamp(self.clock()), "updated_at": stamp(self.clock())}
         self.comments[comment["id"]] = comment
         return comment
 
     def edit_comment(self, comment_id, body):
         self.clock.advance(1)
-        self.comments[comment_id].update(body=body, updated_at=f"t{self.clock():.0f}")
+        self.comments[comment_id].update(body=body, updated_at=stamp(self.clock()))
 
     def delete_comment(self, comment_id):
         del self.comments[comment_id]
@@ -491,7 +497,7 @@ class FakeGitHub:
     def _comment_json(self, comment):
         anchor = "issuecomment-" if comment["kind"] == "issue" else "discussion_r"
         return {"id": comment["id"], "body": comment["body"], "user": dict(comment["user"]),
-                "updated_at": comment["updated_at"],
+                "created_at": comment["created_at"], "updated_at": comment["updated_at"],
                 "issue_url": f"{API}/repos/{self.org}/{self.name}/issues/{comment['number']}",
                 "html_url": f"https://github.com/{self.org}/{self.name}/issues/{comment['number']}"
                             f"#{anchor}{comment['id']}"}
@@ -841,6 +847,35 @@ def restarted(workflow):
     again.broker = brokers.Broker(again)
     again.runner = workflow.runner
     return again
+
+
+def the_run(workflow):
+    """The run of the repository's one spec, as it is stored now."""
+    return workflow.store.load(1001, SPEC_DIR)
+
+
+def head_of(github):
+    return github.branches[BRANCH]
+
+
+def marks(github, workflow, kind):
+    """The app's comments on the issue that carry one kind of milestone, whatever commit they are for."""
+    mark = f"<!-- sdd-implement:{the_run(workflow).run_id}:{kind}"
+    return [comment for comment in github.issue_comments(ISSUE) if mark in comment["body"]]
+
+
+def kinds(github, workflow):
+    """The kinds of the app's milestone comments on the issue, in the order they were posted."""
+    run_id, found = the_run(workflow).run_id, []
+    for comment in sorted(github.issue_comments(ISSUE), key=lambda comment: comment["id"]):
+        found.append(comment["body"].rsplit(f"sdd-implement:{run_id}:", 1)[1].split(" -->")[0].split(":")[0])
+    return found
+
+
+def correct(runner, **more):
+    """Have the runner of the job in hand start the command and hand over one correction."""
+    assert runner.invoke()[0] == 200
+    return send(runner, correction(**more))[0]
 
 
 def correction(changes=None, **more):
