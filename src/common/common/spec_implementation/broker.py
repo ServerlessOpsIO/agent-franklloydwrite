@@ -29,6 +29,9 @@ from common.spec_implementation.github import Unavailable
 from common.spec_implementation.state import RUN, Conflict, Run, Stale
 
 
+PATHS = ("/job", "/artifact", "/invoked", "/result")
+
+
 class Denied(Exception):
     """A request the broker will not serve: the HTTP status and one fixed word."""
 

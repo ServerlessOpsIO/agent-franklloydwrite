@@ -37,7 +37,7 @@ from common.spec_implementation import branch as branches
 from common.spec_implementation import broker as brokers
 from common.spec_implementation import evidence as evidences
 from common.spec_implementation import github as transport
-from common.spec_implementation import jobs, resolve, wording
+from common.spec_implementation import jobs, logs, resolve, wording
 from common.spec_implementation import journal as journals
 from common.spec_implementation.github import Unavailable
 from common.spec_implementation.state import OVERRIDE, RESUME, Conflict, Run, consume, grant, granted
@@ -114,21 +114,25 @@ class Workflow:
 
     def handle(self, text, requester):
         """Answer a message that is for the workflow. Return None for any other message."""
+        kind, answer = "request", None
         if resolve.is_request(text):
             try:
                 request = resolve.parse(text)
             except resolve.Invalid:
-                return Outcome("invalid_request", wording.invalid_request())
-            if not self.approved(request):
-                return Outcome("not_approved", wording.not_approved(request.slug))
-            return self.request(request, requester)
-        found = resolve.confirmation(text)
-        if found is None:
-            return None
-        kind, request = found
-        if not self.approved(request):
-            return Outcome("not_approved", wording.not_approved(request.slug))
-        return self.confirm(kind, request, requester)
+                answer = Outcome("invalid_request", wording.invalid_request())
+            else:
+                answer = self.request(request, requester) if self.approved(request) else \
+                    Outcome("not_approved", wording.not_approved(request.slug))
+        else:
+            found = resolve.confirmation(text)
+            if found is None:
+                return None
+            kind, request = found
+            answer = self.confirm(kind, request, requester) if self.approved(request) else \
+                Outcome("not_approved", wording.not_approved(request.slug))
+        # What was asked and who asked are not logged: only what it came to.
+        logs.outcome("asked", kind=kind, code=answer.code)
+        return answer
 
     def _look(self, hub, request):
         """Return (target, Plan evidence, what exists under the branch name, the branch name).
@@ -320,6 +324,8 @@ class Workflow:
         run.blocker = {"step": blocked.step, "reason": blocked.reason, "detail": dict(blocked.detail),
                        "source": source, "at": self.clock(), "told": False}
         self.store.save(run)
+        logs.outcome("run_blocked", run, step=blocked.step, reason=blocked.reason, source=source,
+                     commits=len(run.commits), pull=(run.pr or {}).get("number"))
         confirmed = self.confirmed(run)
         if self.tell(run, "blocked", step=blocked.step, reason=blocked.reason, source=source, confirmed=confirmed,
                      commits=len(run.commits), pull=(run.pr or {}).get("url")):
@@ -330,6 +336,7 @@ class Workflow:
 
     def invoked(self, run, job):
         """The runner proved the command was started. That, and nothing earlier, is reported as the start."""
+        logs.outcome("command_started", run, mode=job["mode"], job_id=job["job_id"], sha=job["checkout_sha"])
         if job["mode"] == MODE_IMPLEMENTATION:
             self.tell(run, "started", command=job["command"], mode=job["mode"])
 
@@ -394,6 +401,7 @@ def begin(workflow, run):
     workflow.store.save(run)  # the job is the run's before a runner can ask for it
     if not workflow.launch(job, brokers.token(workflow.secret, run, job)):
         raise Blocked("launch", "runner_unavailable")
+    logs.outcome("runner_started", run, mode=job["mode"], job_id=job["job_id"], sha=sha)
 
 
 def overdue(workflow, run):

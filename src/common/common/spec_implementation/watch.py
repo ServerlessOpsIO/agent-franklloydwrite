@@ -47,7 +47,7 @@ from common.spec_implementation import (CLOSED, MODE_CI_CORRECTION, MODE_IMPLEME
                                         PAUSED, READY, WATCHING, Blocked, jobs)
 from common.spec_implementation import branch as branches
 from common.spec_implementation import broker as brokers
-from common.spec_implementation import checkpoints, checks, publisher, pull_requests, review, start
+from common.spec_implementation import checkpoints, checks, logs, publisher, pull_requests, review, start
 from common.spec_implementation import journal as journals
 
 WATCH_SECONDS = 5 * 60
@@ -124,6 +124,8 @@ def _ready(workflow, run, hub, head, snapshot):
         said.append(step)
     watch["ready_head"], run.state = head, READY
     workflow.store.save(run)
+    logs.outcome("ready_for_review", run, head=head, pull=run.pr["number"], required=len(detail["required"]),
+                 optional=len(detail["optional_failures"]))
     if watch.get("ready_told") != step and workflow.tell(
             run, "ready", pull=_url(run), optional_failures=list(snapshot["optional_failures"])):
         watch["ready_told"] = step
@@ -139,6 +141,8 @@ def _unresolved(workflow, run, hub, head, check):
     run.watch["ready_head"] = None  # whatever was said of this head no longer holds
     posted = _blocker(workflow, run, hub, head, UNRESOLVED, check,
                       failure=(attempt.get("failure") or {}).get("reason"))
+    logs.outcome("check_unresolved", run, check=check, head=head, pull=run.pr["number"],
+                 reason=(attempt.get("failure") or {}).get("reason"))
     if workflow.tell(run, "check_unresolved", check=check, pull=_url(run), reported=posted):
         reported.append(head)
         workflow.store.save(run)
@@ -166,6 +170,8 @@ def _dispatch(workflow, run, hub, mode, head, scope, issued):
     if not workflow.launch(job, brokers.token(workflow.secret, run, job)):
         job["finished"] = True
         raise Blocked("launch", "runner_unavailable")
+    logs.outcome("correction_started", run, mode=mode, job_id=job["job_id"], head=head,
+                 check=scope.get("check"), comment=(scope.get("reference") or {}).get("comment"))
     return job
 
 
@@ -193,6 +199,7 @@ def _carry_out(workflow, run, hub, head):
             _, proof = review.verify(run, hub, record, now)
         except review.Discarded as discarded:
             review.discard(run, record, discarded.reason)
+            logs.outcome("request_discarded", run, comment=record["comment_id"], reason=discarded.reason)
             continue
         record.update(eligibility_proof=proof, eligibility_observed_at=now)
         try:
@@ -237,6 +244,8 @@ def authorize(workflow, run, unit, hub):
     except review.Discarded as discarded:
         review.discard(run, record, discarded.reason)
         workflow.store.save(run)
+        logs.outcome("request_discarded", run, comment=record["comment_id"], reason=discarded.reason,
+                     job_id=job["job_id"])
         raise
     record.update(eligibility_proof=proof, eligibility_observed_at=now)
 
@@ -255,6 +264,8 @@ def failed(workflow, run, job, reason, step=checkpoints.CORRECTION):
             review.discard(run, record, reason, state=review.FAILED)
     run.due_at, run.backoff = workflow.clock(), 0  # what follows from it is decided on the next look
     workflow.store.save(run)
+    logs.outcome("correction_failed", run, mode=job["mode"], job_id=job["job_id"], step=step, reason=reason,
+                 check=_check_of(job), comment=((job.get("scope") or {}).get("reference") or {}).get("comment"))
     if record is not None:
         workflow.tell(run, "directive_failed", comment=record["comment_id"], reason=reason, pull=_url(run))
 
@@ -274,6 +285,8 @@ def corrected(workflow, run, hub):
             record.update(application_state=review.APPLIED, correction_commit=head, reason=None)
     run.state, run.due_at, run.backoff = WATCHING, workflow.clock(), 0
     workflow.store.save(run)
+    logs.outcome("correction_published", run, mode=job["mode"], job_id=job["job_id"], sha=head,
+                 pull=run.pr["number"])
     if watch.get("ready_steps"):
         # Readiness was reported, for a head that is no longer the head. The issue is told before anything else.
         pull_requests.report(workflow, run, hub, journals.READINESS_PENDING, head, {"head": head})
@@ -309,6 +322,7 @@ def _closed(workflow, run, pull):
     run.pr["state"] = "merged" if merged else "closed"
     run.state, run.due_at = CLOSED, None
     workflow.store.save(run)
+    logs.outcome("pull_request_closed", run, pull=run.pr["number"], merged=merged)
     if not run.watch.get("closed_told") and workflow.tell(run, "closed", pull=_url(run), merged=merged):
         run.watch["closed_told"] = True
         workflow.store.save(run)
@@ -319,6 +333,7 @@ def _pause(workflow, run, head):
     run.watch["paused"] = {"head": head, "at": workflow.clock()}
     run.state, run.due_at = PAUSED, None
     workflow.store.save(run)
+    logs.outcome("paused", run, head=head, pull=run.pr["number"], reason="checks_pending")
     workflow.tell(run, "checks_pending", pull=_url(run), hours=PENDING_SECONDS // 3600)
 
 
@@ -341,6 +356,7 @@ def follow(workflow, run):
     if theirs.get("sha") != head or theirs.get("ref") != run.branch["name"] \
             or (pull.get("base") or {}).get("ref") != pull_requests.BASE:
         # Somebody else's commit is not this run's work: it is reported, and not taken over.
+        logs.outcome("pull_request_changed", run, pull=run.pr["number"], head=head, reason=branches.DIVERGED)
         _blocker(workflow, run, hub, head, branches.DIVERGED)
         raise Blocked(pull_requests.STEP, branches.DIVERGED, pull=run.pr["number"])
     run.pr["observed_head_sha"], run.last_observed_head = head, head
@@ -359,6 +375,7 @@ def follow(workflow, run):
         snapshot = checks.observe(hub, pull, head, now)
     except checks.Unobservable as unobservable:
         workflow.store.save(run)
+        logs.outcome("checks_unobservable", run, pull=run.pr["number"], head=head, why=unobservable.reason)
         _blocker(workflow, run, hub, head, UNOBSERVABLE)
         raise Blocked(STEP, UNOBSERVABLE, why=unobservable.reason) from None
     watch["snapshot"], run.pr["test_merge_sha"] = snapshot, snapshot["test_merge_sha"]
@@ -395,6 +412,8 @@ def follow(workflow, run):
         _ready(workflow, run, hub, head, snapshot)
     _schedule(workflow, run)
     workflow.store.save(run)
+    logs.outcome("pull_request_looked_at", run, pull=run.pr["number"], head=head, checks=snapshot["state"],
+                 required=len(snapshot["required_contexts"]), optional=len(snapshot["optional_failures"]))
 
 
 def resume(workflow, run):
@@ -402,3 +421,4 @@ def resume(workflow, run):
     run.watch["pending_since"], run.watch["paused"] = None, None
     run.state, run.due_at, run.backoff = WATCHING, workflow.clock(), 0
     workflow.store.save(run)
+    logs.outcome("resumed", run, pull=(run.pr or {}).get("number"))

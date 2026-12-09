@@ -25,7 +25,7 @@ being open is never reported as the work being complete.
 from common.spec_implementation import WATCHING, Blocked
 from common.spec_implementation import branch as branches
 from common.spec_implementation import journal as journals
-from common.spec_implementation import wording
+from common.spec_implementation import logs, wording
 from common.spec_implementation.state import Conflict
 
 STEP = "pull_request"
@@ -133,6 +133,7 @@ def report(workflow, run, hub, kind, head=None, detail=None):
         return True
     if failed.reason == LEASE_LOST:
         raise Conflict()
+    logs.outcome("milestone_unreported", run, milestone=kind, reason=failed.reason)
     held = next((held for held in run.unreported if held.get("step") == step), None)
     if held is None:
         held = {"kind": kind, "head": head, "step": step, "reason": failed.reason, "at": workflow.clock(),

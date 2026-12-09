@@ -31,10 +31,21 @@ from aws_lambda_powertools.logging import Logger
 
 from common import spec_implementation as si
 from common.spec_implementation import broker as brokers
+from common.spec_implementation import logs
 from common.spec_implementation.github import Unavailable
 from common.spec_implementation.state import Conflict
 
 LOGGER = Logger(utc=True)
+
+
+def _log(event: str, facts: Dict[str, Any]) -> None:
+    '''Send one of the workflow's outcome lines through this function's logger.'''
+    (LOGGER.error if facts.get('error') else LOGGER.info)(event, extra=facts)
+
+
+# Every part of the workflow reports through common.spec_implementation.logs, which
+# passes on only named facts: IDs, states, fixed words and counts.
+logs.use(_log)
 
 ENV_RULE = 'SPEC_IMPLEMENTATION_TICK_RULE_ARN'
 ENV_PROTECTED = 'SPEC_IMPLEMENTATION_PROTECTED_PATHS'  # paths no commit may touch, comma-separated
@@ -132,14 +143,12 @@ def tick(workflow: Any, limit: int = TICK_RUNS, seconds: float = TICK_SECONDS) -
             outcome = advance(workflow, run)
         except Exception as error:  # pylint: disable=broad-except
             # Its text may quote what GitHub or a repository said, so only its kind is kept.
-            LOGGER.error('run failed', extra={'run_id': run.run_id, 'state': run.state,
-                                              'error': type(error).__name__})
+            logs.outcome('run_failed', run, error=type(error).__name__)
             defer(workflow, run)
         finally:
             store.release(run)
         counts[outcome] += 1
-        LOGGER.info('run looked at', extra={'run_id': run.run_id, 'generation': run.generation,
-                                            'state': run.state, 'outcome': outcome})
+        logs.outcome('run_looked_at', run, outcome=outcome)
     store.set_cursor(after)
     return counts
 
@@ -256,8 +265,9 @@ def http(workflow: Any, event: Dict[str, Any], send: Callable = send_to_model) -
         except ValueError:
             return _answer(400, {'error': 'bad_request'})
     status, answer = workflow.broker.handle(method, path, held, body)
-    LOGGER.info('runner request', extra={'method': method, 'path': path, 'status': status,
-                                         'error': answer.get('error') if isinstance(answer, dict) else None})
+    refused = answer.get('error') if isinstance(answer, dict) else None
+    logs.outcome('runner_request', method=method, path=path if path in brokers.PATHS else 'other',
+                 status=status, reason=refused)
     return _answer(status, answer)
 
 
@@ -356,10 +366,10 @@ def handler(event: Dict[str, Any], _context: Any) -> Dict[str, Any]:
         return {'statusCode': 404, 'body': json.dumps({'error': 'disabled'})}
     if is_tick(event):
         counts = tick(build())
-        LOGGER.info('tick', extra=counts)
+        logs.outcome('tick', **counts)
         return counts
     if is_http(event):
         return http(build(), event)
     # Anything else is not this function's to act on: no target is ever taken from an event.
-    LOGGER.warning('event refused')
+    logs.outcome('event_refused')
     return {'statusCode': 400, 'body': json.dumps({'error': 'unknown_event'})}

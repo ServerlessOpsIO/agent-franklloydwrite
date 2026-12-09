@@ -35,7 +35,7 @@ branch that moved, a push GitHub refused) stops the run.
 """
 
 from common.spec_implementation import MODE_IMPLEMENTATION, WATCHING, Blocked, jobs
-from common.spec_implementation import checkpoints, publisher, pull_requests, watch
+from common.spec_implementation import checkpoints, logs, publisher, pull_requests, watch
 from common.spec_implementation.github import Unavailable
 
 
@@ -59,6 +59,8 @@ def _acknowledge(workflow, run, record):
     ack = checkpoints.acknowledgement(job, record)
     job["acks"].append(ack)
     workflow.store.save(run)
+    logs.outcome("unit_published", run, mode=record["mode"], job_id=job["job_id"], order=record["order"],
+                 sha=record["created_sha"], tasks=len(record["task_ids"]))
     return ack
 
 
@@ -87,10 +89,17 @@ def _complete(workflow, run, hub):
     job["finished"] = True
     run.due_at, run.backoff = now, 0
     workflow.store.save(run)
+    logs.outcome("work_complete", run, job_id=job["job_id"], commits=len(run.commits), head=head)
     try:
-        pull_requests.open_pull(workflow, run, hub)
+        _open(workflow, run, hub)
     except Unavailable:
         _reload(workflow, run)  # all of it is pushed; the scheduled function opens the pull request
+
+
+def _open(workflow, run, hub):
+    pull = pull_requests.open_pull(workflow, run, hub)
+    logs.outcome("pull_request_opened", run, pull=pull["number"], head=pull["observed_head_sha"],
+                 commits=len(run.commits))
 
 
 def _accepted(workflow, run, hub, result, before):
@@ -107,6 +116,8 @@ def _accepted(workflow, run, hub, result, before):
         if job["mode"] == MODE_IMPLEMENTATION:
             raise
         watch.failed(workflow, run, job, refused.reason, step=refused.step)
+        logs.outcome("correction_refused", run, mode=job["mode"], job_id=job["job_id"], step=refused.step,
+                     reason=refused.reason)
         raise NotPublished(refused.step, refused.reason, **refused.detail) from None
 
 
@@ -145,8 +156,9 @@ def result(workflow, run, job, result):
         if result["status"] == jobs.COMPLETE:
             _complete(workflow, run, hub)
         return ack
-    except Unavailable:
+    except Unavailable as unavailable:
         _reload(workflow, run)
+        logs.outcome("result_held", run, job_id=job["job_id"], reason=unavailable.reason)
         return None
     except Blocked as blocked:
         if not isinstance(blocked, NotPublished):
@@ -165,7 +177,7 @@ def follow(workflow, run):
     """
     from common.spec_implementation import start
     if run.completion and run.pr is None:
-        pull_requests.open_pull(workflow, run, workflow.hub(run.repository))
+        _open(workflow, run, workflow.hub(run.repository))
         return
     start.overdue(workflow, run)
 
@@ -184,7 +196,7 @@ def resume(workflow, run, hub):
         workflow.store.save(run)
         return True
     if run.completion and run.completion.get("head") == run.branch["recorded_head"]:
-        pull_requests.open_pull(workflow, run, hub)
+        _open(workflow, run, hub)
         return True
     run.completion = None
     return False
