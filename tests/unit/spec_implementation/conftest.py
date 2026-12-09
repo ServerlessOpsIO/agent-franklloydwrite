@@ -413,9 +413,15 @@ class FakeGitHub:
             ref = query.get("ref") or self.default
             if ref not in self.commits and ref not in self.branches:
                 return self._error(404, "No commit found for the ref")
-            text = self.files(ref).get(urllib.parse.unquote(found.group(1)))
+            wanted = urllib.parse.unquote(found.group(1))
+            text = self.files(ref).get(wanted)
             if text is None:
-                return self._error(404, "Not Found")
+                below = {path[len(wanted) + 1:].split("/")[0]: "/" in path[len(wanted) + 1:]
+                         for path in self.files(ref) if path.startswith(wanted + "/")}
+                if not below:
+                    return self._error(404, "Not Found")
+                return 200, [{"name": name, "path": f"{wanted}/{name}", "type": "dir" if is_dir else "file"}
+                             for name, is_dir in sorted(below.items())]
             return 200, {"type": "file", "encoding": "base64",
                          "content": base64.encodebytes(text.encode()).decode()}
         if (found := match(r"/tarball/([0-9a-f]+)")) and get:
@@ -765,6 +771,14 @@ def workflow(github, app, clock, table, artifacts, notices):
     wired.broker = brokers.Broker(wired)
     wired.runner = runner
     return wired
+
+
+@pytest.fixture
+def tick(workflow):
+    """One firing of the scheduled rule: the dispatcher advances the runs that are due."""
+    from src.handlers.FollowSpecImplementation import function as fn
+    fn.connect()
+    return lambda: fn.tick(workflow)
 
 
 @pytest.fixture
