@@ -97,6 +97,7 @@ class Run:
     # --- work in hand ---
     job: Optional[Dict[str, Any]] = None        # the runner job the run is waiting on
     invocations: List[Dict[str, Any]] = field(default_factory=list)  # evidence that the skill was started
+    completion: Optional[Dict[str, Any]] = None  # the accepted, validated end of the planned work
     watch: Dict[str, Any] = field(default_factory=dict)       # what following the checks has seen
     directives: Dict[str, Any] = field(default_factory=dict)  # review comments, by ID, without their text
     blocker: Optional[Dict[str, Any]] = None
