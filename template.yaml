@@ -140,6 +140,54 @@ Parameters:
     Description: "The Slack app's bot token. Only used by the stack deployed from main."
 
 
+  # --- Spec Kit implementation (sdd-implement) --------------------------------
+  # Off unless SpecImplementationEnabled is true and the four settings after it
+  # are given. See src/common/common/spec_implementation/README.md.
+  SpecImplementationEnabled:
+    Type: String
+    Description: "Whether the agent takes sdd-implement requests. Turn it on only after the staging checks pass."
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Default: 'false'
+
+  SpecImplementationRepositories:
+    Type: String
+    Description: "The repositories the workflow may work in, as owner/name separated by commas. Empty: none"
+    AllowedPattern: '^([A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}(,[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100})*)?$'
+    Default: ''
+
+  # The workflow's own GitHub App, apart from the one that publishes documents.
+  # Its manifest is apps/github/implementation-manifest.json.
+  SpecImplementationAppClientId:
+    Type: String
+    Description: "The client ID of the implementation GitHub App. Not a secret."
+    AllowedPattern: '^[A-Za-z0-9._-]{0,64}$'
+    Default: ''
+
+  SpecImplementationAppPrivateKey:
+    Type: String
+    NoEcho: true
+    Description: "The private key of the implementation GitHub App, base64 on one line."
+    Default: ''
+
+  # Who may ask: a JSON object from principal to GitHub user ID, for example
+  # {"slack:T0123ABCD:U0123ABCD": 583231}. The ID is GitHub's number for the
+  # account, which does not change, and not a login.
+  SpecImplementationPrincipals:
+    Type: String
+    Description: "JSON object mapping each approved principal to its GitHub user ID."
+    Default: '{}'
+
+  # The runner's image is the repository <ContainerOrg>/<ContainerImage>-spec-runner
+  # in the registry at ContainerRepo. It is built from src/spec_runner/Dockerfile.
+  SpecRunnerTag:
+    Type: String
+    Description: "Tag of the spec runner image. Empty: the workflow is off."
+    AllowedPattern: '^[A-Za-z0-9._-]{0,128}$'
+    Default: ''
+
+
 Conditions:
   # The agent can publish only when it has been given both the app's client ID
   # and its key. See docs/handbook/11-github.md.
@@ -154,6 +202,19 @@ Conditions:
     - !Equals [!Ref CodeBranch, main]
     - !Not [!Equals [!Ref SlackSigningSecret, ""]]
     - !Not [!Equals [!Ref SlackBotToken, ""]]
+
+  # The spec implementation workflow exists only where it has been turned on and
+  # given everything it needs. Otherwise none of its resources are made and the
+  # agent does not route sdd-implement.
+  ImplementSpecs: !And
+    - !Equals [!Ref SpecImplementationEnabled, 'true']
+    - !Not [!Equals [!Ref SpecImplementationRepositories, '']]
+    - !Not [!Equals [!Ref SpecImplementationAppClientId, '']]
+    - !Not [!Equals [!Ref SpecImplementationAppPrivateKey, '']]
+    - !Not [!Equals [!Ref SpecRunnerTag, '']]
+  ImplementSpecsFromSlack: !And
+    - !Condition ImplementSpecs
+    - !Condition ConnectSlack
 
 
 Globals:
@@ -267,6 +328,29 @@ Resources:
                   Action: secretsmanager:GetSecretValue
                   Resource: !Ref GitHubAppKeyStore
                 - !Ref AWS::NoValue
+              # For sdd-implement the agent reads and writes the workflow's
+              # records, reads GitHub as the implementation app, and checks who
+              # is asking. It starts no runner and holds no model key for one.
+              - !If
+                - ImplementSpecs
+                - Sid: SpecImplementationRecords
+                  Effect: Allow
+                  Action:
+                    - dynamodb:GetItem
+                    - dynamodb:PutItem
+                    - dynamodb:DeleteItem
+                    - dynamodb:Query
+                  Resource: !GetAtt SpecImplementationTable.Arn
+                - !Ref AWS::NoValue
+              - !If
+                - ImplementSpecs
+                - Sid: SpecImplementationSecrets
+                  Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource:
+                    - !Ref SpecImplementationAppKeyStore
+                    - !Ref SpecImplementationIngressSecret
+                - !Ref AWS::NoValue
 
   # Runtime and memory names allow only letters, digits and underscores, with a
   # 48 character limit, so hyphens in the component and branch slugs become
@@ -298,6 +382,14 @@ Resources:
         # Both are absent where publishing is off, and the agent then offers none.
         GITHUB_APP_CLIENT_ID: !If [PublishToGitHub, !Ref GitHubAppClientId, !Ref AWS::NoValue]
         GITHUB_APP_KEY_SECRET_ARN: !If [PublishToGitHub, !Ref GitHubAppKeyStore, !Ref AWS::NoValue]
+        # All absent where the spec implementation workflow is off.
+        SPEC_IMPLEMENTATION_ENABLED: !If [ImplementSpecs, 'true', !Ref AWS::NoValue]
+        SPEC_IMPLEMENTATION_TABLE: !If [ImplementSpecs, !Ref SpecImplementationTable, !Ref AWS::NoValue]
+        SPEC_IMPLEMENTATION_REPOSITORIES: !If [ImplementSpecs, !Ref SpecImplementationRepositories, !Ref AWS::NoValue]
+        SPEC_IMPLEMENTATION_PRINCIPALS: !If [ImplementSpecs, !Ref SpecImplementationPrincipals, !Ref AWS::NoValue]
+        SPEC_IMPLEMENTATION_APP_CLIENT_ID: !If [ImplementSpecs, !Ref SpecImplementationAppClientId, !Ref AWS::NoValue]
+        SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationAppKeyStore, !Ref AWS::NoValue]
+        SPEC_IMPLEMENTATION_INGRESS_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationIngressSecret, !Ref AWS::NoValue]
 
   # Short-term conversation memory: the events of each session are kept for
   # MemoryEventExpiryDays. The agent keeps two kinds of event in it: its state,
@@ -444,6 +536,9 @@ Resources:
           AGENT_RUNTIME_ARN: !GetAtt AgentRuntime.AgentRuntimeArn
           MAX_PROMPT_CHARS: !Ref MaxPromptChars
           MEMORY_EXPIRY_DAYS: !Ref MemoryEventExpiryDays
+          # With it, the worker signs who Slack said wrote each message. Absent
+          # where the spec implementation workflow is off, and nothing is signed.
+          SPEC_IMPLEMENTATION_INGRESS_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationIngressSecret, !Ref AWS::NoValue]
       Events:
         SlackMessageQueue:
           Type: SQS
@@ -469,6 +564,13 @@ Resources:
               Resource:
                 - !GetAtt AgentRuntime.AgentRuntimeArn
                 - !Sub '${AgentRuntime.AgentRuntimeArn}/runtime-endpoint/*'
+            - !If
+              - ImplementSpecs
+              - Sid: IngressSecret
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SpecImplementationIngressSecret
+              - !Ref AWS::NoValue
 
   AnswerSlackMessageFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -566,6 +668,630 @@ Resources:
           Name: "AWS::Include"
           Parameters:
             Location: "openapi.yaml"
+
+
+  # --- Spec Kit implementation (sdd-implement) --------------------------------
+  # See src/common/common/spec_implementation/README.md. Everything below is
+  # made only where the workflow is turned on (ImplementSpecs).
+  #
+  # Three parts, each with only what it needs:
+  # - the coordinator (two functions and, in a conversation, the agent) holds
+  #   the GitHub App's key and the workflow's records, and is the only part
+  #   that writes to GitHub;
+  # - the runner (a Fargate task) runs a repository's own code, in a network
+  #   with no way out, with a role that allows nothing;
+  # - the broker (a private API) is the runner's one door to the coordinator.
+
+  # The key of the implementation GitHub App. Its value is whatever the last
+  # deployment was given.
+  SpecImplementationAppKeyStore:
+    Type: AWS::SecretsManager::Secret
+    Condition: ImplementSpecs
+    Properties:
+      Description: "Private key of the implementation GitHub App. Set by deployment."
+      SecretString: !Ref SpecImplementationAppPrivateKey
+
+  # What the Slack worker signs a sender with and the agent checks. Made here;
+  # no person is given it.
+  SpecImplementationIngressSecret:
+    Type: AWS::SecretsManager::Secret
+    Condition: ImplementSpecs
+    Properties:
+      Description: "Signs who Slack said wrote a message, for sdd-implement."
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+
+  # What a runner job's token is signed with. The runner is given a token and
+  # never this.
+  SpecImplementationBrokerSecret:
+    Type: AWS::SecretsManager::Secret
+    Condition: ImplementSpecs
+    Properties:
+      Description: "Signs the token of a spec runner job."
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+
+  # The workflow's records: runs and the writes they intend. No credential, no
+  # source and no text of an issue or comment is kept in it. A record with a
+  # due time is in the index the scheduled function reads; others are not.
+  SpecImplementationTable:
+    Type: AWS::DynamoDB::Table
+    Condition: ImplementSpecs
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: due
+          AttributeType: S
+        - AttributeName: due_at
+          AttributeType: N
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: due
+          KeySchema:
+            - AttributeName: due
+              KeyType: HASH
+            - AttributeName: due_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: KEYS_ONLY
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  # What passes between the coordinator and a runner: the checkout a job works
+  # on and the changes it proposes. Nothing is kept for more than two days.
+  SpecImplementationArtifacts:
+    Type: AWS::S3::Bucket
+    Condition: ImplementSpecs
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireJobArtifacts
+            Status: Enabled
+            ExpirationInDays: 2
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  SpecImplementationArtifactsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: ImplementSpecs
+    Properties:
+      Bucket: !Ref SpecImplementationArtifacts
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt SpecImplementationArtifacts.Arn
+              - !Sub '${SpecImplementationArtifacts.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  # The runner's network. It has no internet gateway and no NAT: the only
+  # things a task in it can reach are the endpoints below, which are the image
+  # registry, the log service, the artifact bucket and the broker.
+  SpecRunnerVpc:
+    Type: AWS::EC2::VPC
+    Condition: ImplementSpecs
+    Properties:
+      CidrBlock: 10.255.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${AWS::StackName}-spec-runner'
+
+  SpecRunnerSubnetA:
+    Type: AWS::EC2::Subnet
+    Condition: ImplementSpecs
+    Properties:
+      VpcId: !Ref SpecRunnerVpc
+      CidrBlock: 10.255.0.0/26
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: false
+
+  SpecRunnerSubnetB:
+    Type: AWS::EC2::Subnet
+    Condition: ImplementSpecs
+    Properties:
+      VpcId: !Ref SpecRunnerVpc
+      CidrBlock: 10.255.0.64/26
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: false
+
+  SpecRunnerRouteTable:
+    Type: AWS::EC2::RouteTable
+    Condition: ImplementSpecs
+    Properties:
+      VpcId: !Ref SpecRunnerVpc
+
+  SpecRunnerSubnetARoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: ImplementSpecs
+    Properties:
+      SubnetId: !Ref SpecRunnerSubnetA
+      RouteTableId: !Ref SpecRunnerRouteTable
+
+  SpecRunnerSubnetBRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: ImplementSpecs
+    Properties:
+      SubnetId: !Ref SpecRunnerSubnetB
+      RouteTableId: !Ref SpecRunnerRouteTable
+
+  # A task may open HTTPS connections, and with no route out of the network
+  # they can only reach the endpoints. Nothing may connect to a task.
+  SpecRunnerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: ImplementSpecs
+    Properties:
+      GroupDescription: Spec runner tasks. HTTPS out, nothing in.
+      VpcId: !Ref SpecRunnerVpc
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: HTTPS to the endpoints. The network has no route beyond them.
+
+  SpecRunnerEndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: ImplementSpecs
+    Properties:
+      GroupDescription: Endpoints of the spec runner network. HTTPS from runner tasks.
+      VpcId: !Ref SpecRunnerVpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref SpecRunnerSecurityGroup
+          Description: HTTPS from runner tasks
+      SecurityGroupEgress:
+        - IpProtocol: '-1'
+          CidrIp: 127.0.0.1/32
+          Description: Nothing out
+
+  # Through this a task reads its checkout and writes its proposed changes, by
+  # addresses the broker gives it, and pulls the layers of its image.
+  SpecRunnerS3Endpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: ImplementSpecs
+    Properties:
+      VpcId: !Ref SpecRunnerVpc
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.s3'
+      VpcEndpointType: Gateway
+      RouteTableIds:
+        - !Ref SpecRunnerRouteTable
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: JobArtifacts
+            Effect: Allow
+            Principal: '*'
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+            Resource: !Sub '${SpecImplementationArtifacts.Arn}/jobs/*'
+          - Sid: ImageLayers
+            Effect: Allow
+            Principal: '*'
+            Action: s3:GetObject
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::prod-${AWS::Region}-starport-layer-bucket/*'
+
+  SpecRunnerEcrApiEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: ImplementSpecs
+    Properties:
+      VpcId: !Ref SpecRunnerVpc
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.ecr.api'
+      VpcEndpointType: Interface
+      PrivateDnsEnabled: true
+      SubnetIds:
+        - !Ref SpecRunnerSubnetA
+        - !Ref SpecRunnerSubnetB
+      SecurityGroupIds:
+        - !Ref SpecRunnerEndpointSecurityGroup
+
+  SpecRunnerEcrDkrEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: ImplementSpecs
+    Properties:
+      VpcId: !Ref SpecRunnerVpc
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.ecr.dkr'
+      VpcEndpointType: Interface
+      PrivateDnsEnabled: true
+      SubnetIds:
+        - !Ref SpecRunnerSubnetA
+        - !Ref SpecRunnerSubnetB
+      SecurityGroupIds:
+        - !Ref SpecRunnerEndpointSecurityGroup
+
+  SpecRunnerLogsEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: ImplementSpecs
+    Properties:
+      VpcId: !Ref SpecRunnerVpc
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.logs'
+      VpcEndpointType: Interface
+      PrivateDnsEnabled: true
+      SubnetIds:
+        - !Ref SpecRunnerSubnetA
+        - !Ref SpecRunnerSubnetB
+      SecurityGroupIds:
+        - !Ref SpecRunnerEndpointSecurityGroup
+
+  # The way to the broker. The broker's API answers only calls that come
+  # through this endpoint.
+  SpecRunnerApiEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: ImplementSpecs
+    Properties:
+      VpcId: !Ref SpecRunnerVpc
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.execute-api'
+      VpcEndpointType: Interface
+      PrivateDnsEnabled: true
+      SubnetIds:
+        - !Ref SpecRunnerSubnetA
+        - !Ref SpecRunnerSubnetB
+      SecurityGroupIds:
+        - !Ref SpecRunnerEndpointSecurityGroup
+
+  SpecRunnerCluster:
+    Type: AWS::ECS::Cluster
+    Condition: ImplementSpecs
+    Properties:
+      ClusterSettings:
+        - Name: containerInsights
+          Value: disabled
+
+  SpecRunnerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: ImplementSpecs
+    Properties:
+      LogGroupName: !Sub '/aws/ecs/${AWS::StackName}-spec-runner'
+      RetentionInDays: 30
+
+  # What ECS needs to start a task: to pull the image and to write its log.
+  SpecRunnerExecutionRole:
+    Type: AWS::IAM::Role
+    Condition: ImplementSpecs
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: StartRunner
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # ecr:GetAuthorizationToken does not support resource-level permissions.
+              - Sid: EcrToken
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Sid: EcrImage
+                Effect: Allow
+                Action:
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchCheckLayerAvailability
+                Resource: !Sub
+                  - 'arn:${AWS::Partition}:ecr:${RepoRegion}:${RepoAccountId}:repository/${ContainerOrg}/${ContainerImage}-spec-runner'
+                  - RepoAccountId: !Select [0, !Split ['.', !Ref ContainerRepo]]
+                    RepoRegion: !Select [3, !Split ['.', !Ref ContainerRepo]]
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub '${SpecRunnerLogGroup.Arn}:*'
+
+  # The role of the code a task runs. It allows nothing: a repository's own
+  # code runs under it, and has no AWS credential that can do anything.
+  SpecRunnerTaskRole:
+    Type: AWS::IAM::Role
+    Condition: ImplementSpecs
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  SpecRunnerTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Condition: ImplementSpecs
+    Properties:
+      Family: !Sub '${AWS::StackName}-spec-runner'
+      RequiresCompatibilities:
+        - FARGATE
+      NetworkMode: awsvpc
+      Cpu: '1024'
+      Memory: '4096'
+      EphemeralStorage:
+        SizeInGiB: 30
+      RuntimePlatform:
+        CpuArchitecture: ARM64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !GetAtt SpecRunnerExecutionRole.Arn
+      TaskRoleArn: !GetAtt SpecRunnerTaskRole.Arn
+      ContainerDefinitions:
+        - Name: runner
+          Image: !Sub '${ContainerRepo}/${ContainerOrg}/${ContainerImage}-spec-runner:${SpecRunnerTag}'
+          Essential: true
+          # The job's token and the broker's address are given when a task is started.
+          LinuxParameters:
+            InitProcessEnabled: true
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref SpecRunnerLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: job
+
+  # The broker's address. It is private: it answers only calls that come
+  # through the runner network's endpoint, and each call must carry a job's token.
+  SpecRunnerApi:
+    Type: AWS::Serverless::Api
+    Condition: ImplementSpecs
+    Properties:
+      StageName: runner
+      EndpointConfiguration:
+        Type: PRIVATE
+        VPCEndpointIds:
+          - !Ref SpecRunnerApiEndpoint
+      Auth:
+        ResourcePolicy:
+          IntrinsicVpceWhitelist:
+            - !Ref SpecRunnerApiEndpoint
+      # Execution logging is off: request bodies hold proposed changes and model calls.
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          LoggingLevel: "OFF"
+          MetricsEnabled: true
+          DataTraceEnabled: false
+          ThrottlingRateLimit: 20
+          ThrottlingBurstLimit: 40
+
+  # The broker. It answers a runner's requests, publishes what the coordinator
+  # accepts, and passes a runner's model calls on with the model key. It starts
+  # no runner.
+  ServeSpecRunnerFunction:
+    Type: AWS::Serverless::Function
+    Condition: ImplementSpecs
+    Properties:
+      CodeUri: ./src/handlers/FollowSpecImplementation
+      Handler: function.handler
+      # A publication is paced a write a second. The API gives up after 29
+      # seconds; the function finishes, and the runner's next ask finds it done.
+      Timeout: 290
+      MemorySize: 1024
+      LoggingConfig:
+        LogGroup: !Ref ServeSpecRunnerFunctionLogGroup
+      Environment:
+        Variables:
+          SPEC_IMPLEMENTATION_ENABLED: 'true'
+          SPEC_IMPLEMENTATION_TABLE: !Ref SpecImplementationTable
+          SPEC_IMPLEMENTATION_ARTIFACT_BUCKET: !Ref SpecImplementationArtifacts
+          SPEC_IMPLEMENTATION_REPOSITORIES: !Ref SpecImplementationRepositories
+          SPEC_IMPLEMENTATION_APP_CLIENT_ID: !Ref SpecImplementationAppClientId
+          SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN: !Ref SpecImplementationAppKeyStore
+          SPEC_IMPLEMENTATION_BROKER_SECRET_ARN: !Ref SpecImplementationBrokerSecret
+          GITHUB_ORG: !Ref GitHubOrg
+          MODEL_ID: !Ref ModelId
+          ANTHROPIC_API_KEY_SECRET_ARN: !Ref AnthropicApiKeyStore
+          SLACK_BOT_TOKEN_SECRET_ARN: !If [ImplementSpecsFromSlack, !Ref SlackBotTokenStore, !Ref AWS::NoValue]
+      Events:
+        Runner:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SpecRunnerApi
+            Path: /{proxy+}
+            Method: ANY
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: Records
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:DeleteItem
+                - dynamodb:Query
+              Resource:
+                - !GetAtt SpecImplementationTable.Arn
+                - !Sub '${SpecImplementationTable.Arn}/index/due'
+            - Sid: Artifacts
+              Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+              Resource: !Sub '${SpecImplementationArtifacts.Arn}/jobs/*'
+            - Sid: ArtifactSizes
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt SpecImplementationArtifacts.Arn
+            - Sid: Secrets
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource:
+                - !Ref SpecImplementationAppKeyStore
+                - !Ref SpecImplementationBrokerSecret
+                - !Ref AnthropicApiKeyStore
+            - !If
+              - ImplementSpecsFromSlack
+              - Sid: BotToken
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SlackBotTokenStore
+              - !Ref AWS::NoValue
+
+  ServeSpecRunnerFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: ImplementSpecs
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-ServeSpecRunner'
+      RetentionInDays: 30
+
+  # The scheduled dispatcher. Every five minutes it takes the runs that are due
+  # a step further: it starts a queued run, follows a pull request's checks and
+  # its review comments. It is the only part that starts a runner. It holds no
+  # model key.
+  FollowSpecImplementationFunction:
+    Type: AWS::Serverless::Function
+    Condition: ImplementSpecs
+    Properties:
+      CodeUri: ./src/handlers/FollowSpecImplementation
+      Handler: function.handler
+      Timeout: 290
+      MemorySize: 1024
+      LoggingConfig:
+        LogGroup: !Ref FollowSpecImplementationFunctionLogGroup
+      Environment:
+        Variables:
+          SPEC_IMPLEMENTATION_ENABLED: 'true'
+          # The one rule whose events this function acts on. Written out, not
+          # referred to, because the rule refers to the function.
+          SPEC_IMPLEMENTATION_TICK_RULE_ARN: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${AWS::StackName}-spec-tick'
+          SPEC_IMPLEMENTATION_TABLE: !Ref SpecImplementationTable
+          SPEC_IMPLEMENTATION_ARTIFACT_BUCKET: !Ref SpecImplementationArtifacts
+          SPEC_IMPLEMENTATION_REPOSITORIES: !Ref SpecImplementationRepositories
+          SPEC_IMPLEMENTATION_APP_CLIENT_ID: !Ref SpecImplementationAppClientId
+          SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN: !Ref SpecImplementationAppKeyStore
+          SPEC_IMPLEMENTATION_BROKER_SECRET_ARN: !Ref SpecImplementationBrokerSecret
+          GITHUB_ORG: !Ref GitHubOrg
+          MODEL_ID: !Ref ModelId
+          SLACK_BOT_TOKEN_SECRET_ARN: !If [ImplementSpecsFromSlack, !Ref SlackBotTokenStore, !Ref AWS::NoValue]
+          SPEC_RUNNER_CLUSTER: !GetAtt SpecRunnerCluster.Arn
+          SPEC_RUNNER_TASK_DEFINITION: !Ref SpecRunnerTaskDefinition
+          SPEC_RUNNER_SUBNETS: !Join [',', [!Ref SpecRunnerSubnetA, !Ref SpecRunnerSubnetB]]
+          SPEC_RUNNER_SECURITY_GROUP: !Ref SpecRunnerSecurityGroup
+          SPEC_RUNNER_BROKER_URL: !Sub 'https://${SpecRunnerApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/runner'
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: Records
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:DeleteItem
+                - dynamodb:Query
+              Resource:
+                - !GetAtt SpecImplementationTable.Arn
+                - !Sub '${SpecImplementationTable.Arn}/index/due'
+            - Sid: Artifacts
+              Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+              Resource: !Sub '${SpecImplementationArtifacts.Arn}/jobs/*'
+            - Sid: ArtifactSizes
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt SpecImplementationArtifacts.Arn
+            - Sid: Secrets
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource:
+                - !Ref SpecImplementationAppKeyStore
+                - !Ref SpecImplementationBrokerSecret
+            - !If
+              - ImplementSpecsFromSlack
+              - Sid: BotToken
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref SlackBotTokenStore
+              - !Ref AWS::NoValue
+            # It may start this stack's runner task, in this stack's cluster,
+            # and hand the task its two roles, and nothing else of ECS.
+            - Sid: StartRunner
+              Effect: Allow
+              Action: ecs:RunTask
+              Resource: !Ref SpecRunnerTaskDefinition
+              Condition:
+                ArnEquals:
+                  ecs:cluster: !GetAtt SpecRunnerCluster.Arn
+            - Sid: PassRunnerRoles
+              Effect: Allow
+              Action: iam:PassRole
+              Resource:
+                - !GetAtt SpecRunnerExecutionRole.Arn
+                - !GetAtt SpecRunnerTaskRole.Arn
+              Condition:
+                StringEquals:
+                  iam:PassedToService: ecs-tasks.amazonaws.com
+
+  FollowSpecImplementationFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: ImplementSpecs
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-FollowSpecImplementation'
+      RetentionInDays: 30
+
+  # The tick. It carries nothing: the function finds its work in the table.
+  SpecImplementationTickRule:
+    Type: AWS::Events::Rule
+    Condition: ImplementSpecs
+    Properties:
+      Name: !Sub '${AWS::StackName}-spec-tick'
+      Description: Follows spec implementations that are under way.
+      ScheduleExpression: rate(5 minutes)
+      State: ENABLED
+      Targets:
+        - Id: FollowSpecImplementation
+          Arn: !GetAtt FollowSpecImplementationFunction.Arn
+
+  SpecImplementationTickPermission:
+    Type: AWS::Lambda::Permission
+    Condition: ImplementSpecs
+    Properties:
+      FunctionName: !GetAtt FollowSpecImplementationFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt SpecImplementationTickRule.Arn
 
 
 Outputs:
