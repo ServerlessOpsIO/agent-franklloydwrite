@@ -29,7 +29,7 @@
 - [x] CHK011 - Do the spec, plan, and contract agree that each push must be confirmed before the next commit is created, and define what evidence permits a PR to open against `main` from the owned implementation branch? [Consistency, Spec §FR-007, Spec §FR-008, Plan §Phase 1, Contract §GitHub delivery and follow-up]
 - [x] CHK012 - Are recovery requirements defined for failed or uncertain pushes and PR creation, including how to distinguish known progress from an unconfirmed write without duplicating delivery or claiming success? [Recovery, Spec §FR-012, Plan §Phase 1]
 - [x] CHK013 - Are the trigger, required content, and order specified for the start, PR-opened, and ready-for-review issue updates, including how queued work differs from started work? [Completeness, Spec §FR-006, Spec §FR-008, Spec §FR-010, Spec §SC-003, Contract §Entry and confirmation]
-- [ ] CHK014 - Are requirements explicit about which milestones block further progress if their issue comment fails, who receives the fallback report, and how a retry avoids duplicate comments? [Recovery, Gap, Spec §FR-006, Spec §FR-008, Spec §FR-010, Spec §FR-012, Contract §GitHub delivery and follow-up]
+- [x] CHK014 - Are requirements explicit about which milestones block further progress if their issue comment fails, who receives the fallback report, and how a retry avoids duplicate comments? [Recovery, Gap, Spec §FR-006, Spec §FR-008, Spec §FR-010, Spec §FR-012, Contract §GitHub delivery and follow-up]
 
 ## Authorized PR Feedback
 

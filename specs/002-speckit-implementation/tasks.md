@@ -89,6 +89,8 @@ description: "Dependency-ordered implementation tasks for Spec Kit Implementatio
 - **Phase graph**: Setup (T001–T002) → foundation (T003–T008) → US1 start → US2 delivery → US3 watch → polish/release gate.
 - **US1** can be exercised without publication using a runner paused at first checkpoint or returning a prerequisite blocker. **US2** consumes the started-run/branch and runner checkpoints from US1. **US3** consumes the tracked PR and guarded correction publication from US2. Downstream acceptance tests can seed those boundary records; production integration must follow the graph.
 - **US1 parallel example**: T009 and T010 first; then T011–T014 in separate files using shared contract types. Join at T015; integrate ingress and the dispatcher at T016.
+- **Milestone recovery coverage (T006, T020, T028)**: Cover an unconfirmed start comment blocking implementation; unconfirmed PR-opened and ready-for-review comments notifying the original requester without pausing CI monitoring; reconciliation before retry without duplicate comments; and withholding completion until all three comments are confirmed.
+
 - **US2 parallel example**: T017 and T018 first; then T019 and T020 against checkpoint and push-receipt interfaces respectively. T021 follows T019; join checkpoint, publisher and PR paths at T022.
 - **US3 parallel example**: T023 and T024 first; then T025 for check discovery and T026 for comment authorization. Join at T027; add completion/reporting at T028.
 - **Shared parallel work**: T003–T005 can start together after setup; T006 and T007 can overlap once their prerequisites are met (journal vs. broker). T029 and T030 can overlap after US3. Avoid concurrent edits to the shared dispatcher, runner checkpoint adapter or persona across phases.
