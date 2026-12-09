@@ -32,7 +32,7 @@ description: "Dependency-ordered implementation tasks for Spec Kit Implementatio
 ### Tests
 
 - [X] T009 [P] [US1] Specify ingress and consent contract tests in `tests/unit/spec_implementation/test_entry_contract.py` for canonical forms, exact reply/issue milestones, verified identity, explicit override versus resume, a unique owned branch/PR resuming at the next unfinished step after explicit consent and reconciliation without duplicate commits, PRs or issue updates, mismatch stop with explanation, stale or wrong-target consent, changed evidence, single-writer starts and blocker reporting (FR-001–FR-006, FR-012–FR-013).
-- [ ] T010 [P] [US1] Specify resolution/evidence and runner boundary tests in `tests/unit/spec_implementation/test_start_scenarios.py` for both reference directions, partial discovery, conflicts, invalid native type, all four Plan combinations, unavailable reads, wrong linked PR/repo/ref, off-main tasks, unrelated branch, missing command, accepted job with no actual invocation, prerequisite rejection and stale job result (SC-001–SC-002).
+- [X] T010 [P] [US1] Specify resolution/evidence and runner boundary tests in `tests/unit/spec_implementation/test_start_scenarios.py` for both reference directions, partial discovery, conflicts, invalid native type, all four Plan combinations, unavailable reads, wrong linked PR/repo/ref, off-main tasks, unrelated branch, missing command, accepted job with no actual invocation, prerequisite rejection and stale job result (SC-001–SC-002).
 
 ### Implementation
 
