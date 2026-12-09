@@ -53,6 +53,7 @@ TASKS = """# Tasks: Checkout flow
 - [ ] T002 [P] Add the receipt in `src/receipt.py`
 - [ ] T003 Document both in `README.md`
 """
+TASKS_MD = f"{SPEC_DIR}/tasks.md"
 SKILL_PATH = ".claude/skills/specify-implement/SKILL.md"
 SKILL = "---\nname: specify-implement\ndescription: Implement the tasks.\n---\nDo the tasks.\n"
 
@@ -801,6 +802,38 @@ def other_requester():
     from common.spec_implementation.identity import Requester
     return Requester(principal="slack:T1:U2", github_user_id=STRANGER["id"],
                      reply_context={"kind": "slack", "channel": "C1", "thread": "111.333"})
+
+
+@pytest.fixture
+def begun(workflow, requester, tick):
+    """A run whose runner has started the repository's command and published nothing yet."""
+    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    tick()
+    assert workflow.runner.invoke()[0] == 200
+    return workflow.runner
+
+
+def send(runner, *steps):
+    """Have the runner report each step in turn. Return the broker's answers."""
+    runner.will(*steps)
+    return [runner.step() for _ in steps]
+
+
+def marked(*done, text=TASKS):
+    """The spec's tasks, with some of them marked as done."""
+    for task in done:
+        text = text.replace(f"- [ ] {task} ", f"- [X] {task} ")
+    return text
+
+
+def first_group(**more):
+    """The first task group as the command reports it: its change, and the task marked done."""
+    return checkpoint(["T001"], {"src/cart.py": "TOTAL = 1\n", TASKS_MD: marked("T001")}, **more)
+
+
+def second_group(**more):
+    return checkpoint(["T002", "T003"], {"src/receipt.py": "RECEIPT = True\n", "README.md": "# A shop, documented\n",
+                                         TASKS_MD: marked("T001", "T002", "T003")}, **more)
 
 
 ISSUE_REQUEST = f"sdd-implement https://github.com/{SLUG}/issues/{ISSUE}"

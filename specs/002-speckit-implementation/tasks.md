@@ -51,7 +51,7 @@ description: "Dependency-ordered implementation tasks for Spec Kit Implementatio
 ### Tests
 
 - [X] T017 [P] [US2] Specify ordered publication and PR contract tests in `tests/unit/spec_implementation/test_delivery_contract.py` with multi-group traces, incomplete/contradictory task evidence, validation failure, rejected push and failed PR creation; check PR base/head and issue comment order (FR-007–FR-008, FR-012, SC-003 delivery portion).
-- [ ] T018 [P] [US2] Specify recovery and isolation tests in `tests/unit/spec_implementation/test_delivery_replay.py` for accepted commit/ref/PR/comment timeouts, duplicate results, missing acknowledgements, stale leases, external branch divergence and proposed paths outside deployment policy.
+- [X] T018 [P] [US2] Specify recovery and isolation tests in `tests/unit/spec_implementation/test_delivery_replay.py` for accepted commit/ref/PR/comment timeouts, duplicate results, missing acknowledgements, stale leases, external branch divergence and proposed paths outside deployment policy.
 
 ### Implementation
 

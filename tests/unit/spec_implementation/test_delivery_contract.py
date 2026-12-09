@@ -8,47 +8,18 @@ import pytest
 
 from common.spec_implementation import BLOCKED, IMPLEMENTING, WATCHING
 from common.spec_implementation import journal as journals
-from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, SLUG, SPEC_DIR, TASKS, blocked, checkpoint, complete)
+from conftest import (BOT, BRANCH, ISSUE, SLUG, SPEC_DIR, TASKS_MD, blocked, checkpoint, complete, first_group,
+                      marked, second_group, send)
 
-TASKS_MD = f"{SPEC_DIR}/tasks.md"
 REFS = f"/repos/{SLUG}/git/refs"
 PULLS = f"/repos/{SLUG}/pulls"
 COMMENTS = f"/repos/{SLUG}/issues/{ISSUE}/comments"
 
-
-def tasks(*done, text=TASKS):
-    """The spec's tasks, with some of them marked as done."""
-    for task in done:
-        text = text.replace(f"- [ ] {task} ", f"- [X] {task} ")
-    return text
-
-
-def one():
-    return checkpoint(["T001"], {"src/cart.py": "TOTAL = 1\n", TASKS_MD: tasks("T001")})
-
-
-def two():
-    return checkpoint(["T002", "T003"], {"src/receipt.py": "RECEIPT = True\n", "README.md": "# A shop, documented\n",
-                                         TASKS_MD: tasks("T001", "T002", "T003")})
+tasks, one, two = marked, first_group, second_group
 
 
 def the_run(workflow):
     return workflow.store.load(1001, SPEC_DIR)
-
-
-@pytest.fixture
-def begun(workflow, requester, tick):
-    """A run whose runner has started the repository's command and published nothing yet."""
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
-    tick()
-    assert workflow.runner.invoke()[0] == 200
-    return workflow.runner
-
-
-def send(runner, *steps):
-    """Have the runner report each step in turn. Return the broker's answers."""
-    runner.will(*steps)
-    return [runner.step() for _ in steps]
 
 
 def published(github):
