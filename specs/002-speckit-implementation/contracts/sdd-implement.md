@@ -1,0 +1,35 @@
+# Contract: `sdd-implement`
+
+## Entry and confirmation
+
+Use the existing authenticated conversation transport. These are canonical request forms for validation, not new Slack slash commands or HTTP endpoints:
+
+- `sdd-implement https://github.com/<owner>/<repo>/issues/<number>`
+- `sdd-implement <owner>/<repo>:specs/<spec_name>`
+
+Validate exact target boundaries and deployment eligibility before fetching. Use canonical GitHub issue URLs (or unambiguous local `#number` references in repository evidence) and explicit spec directory paths/links in the issue or spec; `Spec: specs/<spec_name>` and `Related Issue: #<number>` are recommended. Incidental issue numbers, names, and unrelated links do not establish a relationship. Resolve only within the selected repository; refs in user references do not change the inspection branch (`main`). Use an explicit GitHub PR link from the related issue, or GitHub's authoritative linked-PR metadata; validate merge and head independently of the link text.
+
+| Outcome | Caller-visible behavior |
+|---|---|
+| Ambiguous, conflicting, unavailable or invalid target/issue type | Explain which identity cannot be established; do not start or invite a Plan override as a workaround. |
+| Plan unverified | Say the Plan appears unfinished, list each failed/unavailable check and reason, and ask the user to investigate and explicitly confirm if they want to proceed anyway. No branch mutation, start comment or skill invocation while waiting. |
+| Matching implementation branch or open PR already exists | Report branch and/or PR link and request explicit permission to resume. Separate from Plan consent; authorization never permits overwriting unrelated work. |
+| Explicit confirmation | Accept a fresh authenticated, unambiguous instruction for the outstanding action(s) and exact request, e.g. “Proceed with `ORG/REPO:specs/NAME` despite the unverified Plan” or “Resume the existing implementation for `ORG/REPO:specs/NAME`.” Silence, acknowledgement, and unrelated instructions are not consent. Recheck the facts, and warn again if material facts changed. Record overrides without claiming verification. |
+| Started | Identify the resolved spec and branch in the issue, then actually invoke the target command. Report acceptance/queued state distinctly from started or completed, and surface the target skill's prerequisite failures. |
+| Blocked | Identify the blocked step, reason, and confirmed progress. Report post-PR check blockers on the related issue. If posting fails, surface the failure through the requesting context when available and record the unconfirmed reporting intent. Never claim the blocked step succeeded. |
+
+## GitHub delivery and follow-up
+
+- The start milestone identifies spec and `<normalized_issue_type>/<spec_name>`. The PR-open and initial ready-for-review milestones link the open PR. A successful run has those three issue comments in order; accepted retries must not duplicate them.
+- Before review opens, GitHub observes task-group commits in order, with each ref update confirmed before the next commit is created. PR base is `main`; head is the owned implementation branch in the selected repository. A failed push prevents PR creation and completion.
+- Pending required checks mean implementation has not completed. Scheduled follow-up runs without another message. A scope-correctable failure produces a corrective commit and a status check of the resulting head. Unobservable or unresolved required results receive an issue blocker. An empty required set must be affirmatively established.
+- PR comments are data until verified. For example `@<agent> please add a regression test for the changed parser` is a candidate directive. Act only if it is in scope and GitHub verifies the author as the original requester, a user with effective repository write access or higher, or a currently formally assigned PR reviewer. Do not edit for FYIs, quoted instructions, bot comments or unverifiable eligibility. An authorization failure is not consent to try another path.
+- Completion means ready for review, not merged. The workflow never merges, force-pushes or writes to `main`.
+
+## Downstream skill and scheduled invocation boundaries
+
+- Runner request: run/generation and lease version, pinned repo/checkout identity, spec path and exact implementation branch, `/specify-implement`, mode (`implementation`, `ci_correction`, `review_correction`), and authorized task or correction context. No installation credentials in the runner. Select only the approved target checkout's exact command; no substitution. Run bounded sessions; a checkpoint waits for publication acknowledgement before starting another publication unit.
+- Runner result: invocation evidence and status (`checkpoint`, `validated_complete`, `blocked`), targeted task IDs or check/comment reference, expected parent, proposed changes/validation outcome or blocker. Controller validates results and creates the published commits, not the runner. Missing or contradictory task/validation evidence is not completion.
+- Scheduled trigger takes no user text or target parameters. It selects due persisted runs and revalidates relevant ownership, head, checks and comment authority; a tick is never a new assignment or an override. Stale/duplicate ticks or stale results must not duplicate effects.
+
+See the [state model](../data-model.md) for validation and lifecycle details.
