@@ -258,10 +258,68 @@ def _names(names):
     return ", ".join(f"`{_one_line(name)}`" for name in names)
 
 
+def _short(sha):
+    return f"`{str(sha or '')[:7]}`"
+
+
+def ready_comment(spec_dir, branch_name, url, detail):
+    """Return the issue comment that says the pull request is ready for review. It does not say merged."""
+    required = detail.get("required") or []
+    checks = (f"Its required checks passed at {_short(detail.get('head'))}: {_names(required)}." if required else
+              f"No checks are required for `main`, as read at {_short(detail.get('head'))}.")
+    lines = [f"The implementation of `{spec_dir}` is ready for review: {url}", "",
+             f"All planned tasks are pushed to `{branch_name}`. {checks}"]
+    if detail.get("optional_failures"):
+        lines += ["", "Checks that are not required failed. They were left as they are and are not in the way: "
+                      f"{_names(detail['optional_failures'])}."]
+    lines += ["", "Nothing is merged: that is for a person to do."]
+    return "\n".join(lines)
+
+
+def readiness_pending_comment(spec_dir, url, detail):
+    """Return the issue comment that takes readiness back for a new head."""
+    return "\n".join([
+        f"The pull request for `{spec_dir}` changed after it was reported ready for review: {url}", "",
+        f"A correction was pushed, and its head is now {_short(detail.get('head'))}. It is not ready for review "
+        "until the required checks have passed for that commit. I will say here when they have."])
+
+
+def blocker_comment(spec_dir, branch_name, url, detail):
+    """Return the issue comment that says what stands in the way of readiness."""
+    reason, head = detail.get("reason"), _short(detail.get("head"))
+    if reason == "unresolved":
+        check = _names([detail.get("check")])
+        how = ("after one automatic correction" if not detail.get("failure") else
+               "and the one automatic correction could not be made")
+        return "\n".join([
+            f"The required check {check} fails on the pull request for `{spec_dir}` at {head}, {how}: {url}", "",
+            "I will not try to correct it again by myself, and the pull request is not ready for review. When the "
+            "check has passed, I will say so here."])
+    if reason == "unobservable":
+        return "\n".join([
+            f"I cannot read the required checks of `main`, or their results at {head}, for the pull request for "
+            f"`{spec_dir}`: {url}", "",
+            "So I do not know whether it is ready for review, and I have not reported it ready. I have stopped "
+            f"following it. When that is put right, ask again with `{COMMAND} "
+            f"<owner>/<repo>:{spec_dir}`."])
+    return "\n".join([
+        f"The branch `{branch_name}` or the pull request for `{spec_dir}` is no longer as this workflow left it at "
+        f"{head}: {url}", "",
+        "Someone else changed it. I have not taken that change over, I have not reported the pull request ready, "
+        "and I have stopped following it."])
+
+
 def milestone_comment(kind, run, detail=None):
     """Return the text of one milestone on the run's issue."""
+    detail = detail or {}
     if kind == "pr_opened":
         return pr_opened_comment(run.spec_dir, run.branch["name"], run.pr["url"], len(run.commits))
+    if kind == "ready_for_review":
+        return ready_comment(run.spec_dir, run.branch["name"], run.pr["url"], detail)
+    if kind == "readiness_pending":
+        return readiness_pending_comment(run.spec_dir, run.pr["url"], detail)
+    if kind == "blocker":
+        return blocker_comment(run.spec_dir, run.branch["name"], run.pr["url"], detail)
     raise ValueError(kind)
 
 

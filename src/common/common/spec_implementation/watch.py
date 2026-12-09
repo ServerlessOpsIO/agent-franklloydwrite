@@ -10,7 +10,8 @@ believes only what GitHub says then:
 2. Its comments are read for requests to the app (`review`). A request that
    changed or was taken back loses the work in hand for it.
 3. The required checks are read at that head (`checks`). What cannot be read
-   stops the run; it is never taken for "no checks" or for a pass.
+   is reported on the issue and stops the run; it is never taken for "no
+   checks" or for a pass.
 
 Then, one thing at a time:
 
@@ -20,20 +21,27 @@ Then, one thing at a time:
   implementation. One attempt per failing check is kept on the run
   (`watch["attempts"]`), across looks, restarts and the corrective commit. If
   the check still fails afterwards, or the correction could not be made,
-  that is reported to the requester, and it is not tried again. Only a pass, and then a later failure, allows another attempt;
+  that is reported on the issue and to the requester, and it is not tried
+  again. Only a pass, and then a later failure, allows another attempt;
 - a request waits and its author may still make it: the command is started
   for it, in its own mode, traceable to the comment;
 - checks are pending: wait. Six hours pending on one head, and the requester
   is told and the run pauses until they say to resume;
-- every required check passed, or it was read that none is required: the
-  pull request may be reported ready for review.
+- every required check passed, or it was read that none is required, and
+  every earlier milestone is on the issue: the issue is told that the pull
+  request is ready for review, once. A correction pushed after that makes the
+  issue say readiness is pending for the new head, and ready again when that
+  head has passed.
 
-The workflow merges nothing. An open pull request goes on being looked at,
-for requests and for checks that are run again.
+Ready for review is where the workflow's own work ends. It merges nothing.
+An open pull request goes on being looked at, for requests and for checks
+that are run again, without the readiness comment being repeated.
 
 A failed check that is not required is named in what is reported. It is not
 corrected and it is in nobody's way.
 """
+
+import hashlib
 
 from common.spec_implementation import (CLOSED, MODE_CI_CORRECTION, MODE_IMPLEMENTATION, MODE_REVIEW_CORRECTION,
                                         PAUSED, READY, WATCHING, Blocked, jobs)
@@ -68,13 +76,24 @@ def _url(run):
     return (run.pr or {}).get("url")
 
 
-# --- what is said to the requester, and tried again on the issue ---------------------
+# --- what is said on the issue -------------------------------------------------------
+
+
+def _blocker(workflow, run, hub, head, reason, check=None, **more):
+    """Say on the issue what stands in the way of readiness, once for this head and this reason."""
+    of = f"{head}:{reason}"
+    if check is not None:
+        # A check's name can hold anything. What marks the comment is a digest of it.
+        of += f":{hashlib.sha256(check.encode('utf-8')).hexdigest()[:12]}"
+    return pull_requests.report(workflow, run, hub, journals.BLOCKER, of,
+                                dict(more, reason=reason, check=check, head=head))
 
 
 def _retry(workflow, run, hub, head):
     """Try again each milestone that is not confirmed on the issue, except readiness.
 
-    One that was meant for a head that is no longer the head is dropped.
+    Readiness is said by `_ready`, and only while it holds. One that was
+    meant for a head that is no longer the head is dropped.
     """
     for held in list(run.unreported):
         kind, of = held.get("kind"), held.get("head")
@@ -84,6 +103,33 @@ def _retry(workflow, run, hub, head):
             pull_requests.report(workflow, run, hub, kind, of, held.get("detail"))
 
 
+def _ready(workflow, run, hub, head, snapshot):
+    """Say that the pull request is ready for review, once for this head, when everything before is confirmed."""
+    watch = run.watch
+    if watch.get("ready_head") == head:
+        run.state = READY
+        return
+    if journals.PR_OPENED not in run.milestones or any(held.get("kind") != journals.READY
+                                                       for held in run.unreported):
+        return  # the issue does not yet show what came before: nothing is called complete
+    said = watch.setdefault("ready_steps", [])
+    # The first is the run's completion. One after a correction is of that correction's head.
+    of = head if said else None
+    step = journals.step_of(journals.READY, of)
+    detail = {"head": head, "required": list(snapshot["required_contexts"]),
+              "optional_failures": list(snapshot["optional_failures"])}
+    if not pull_requests.report(workflow, run, hub, journals.READY, of, detail):
+        return
+    if step not in said:
+        said.append(step)
+    watch["ready_head"], run.state = head, READY
+    workflow.store.save(run)
+    if watch.get("ready_told") != step and workflow.tell(
+            run, "ready", pull=_url(run), optional_failures=list(snapshot["optional_failures"])):
+        watch["ready_told"] = step
+        workflow.store.save(run)
+
+
 def _unresolved(workflow, run, hub, head, check):
     """Report a required check that fails and will not be corrected again, once for this head."""
     attempt = run.watch["attempts"][check]
@@ -91,7 +137,9 @@ def _unresolved(workflow, run, hub, head, check):
     if head in reported:
         return
     run.watch["ready_head"] = None  # whatever was said of this head no longer holds
-    if workflow.tell(run, "check_unresolved", check=check, pull=_url(run), reported=False):
+    posted = _blocker(workflow, run, hub, head, UNRESOLVED, check,
+                      failure=(attempt.get("failure") or {}).get("reason"))
+    if workflow.tell(run, "check_unresolved", check=check, pull=_url(run), reported=posted):
         reported.append(head)
         workflow.store.save(run)
 
@@ -226,6 +274,9 @@ def corrected(workflow, run, hub):
             record.update(application_state=review.APPLIED, correction_commit=head, reason=None)
     run.state, run.due_at, run.backoff = WATCHING, workflow.clock(), 0
     workflow.store.save(run)
+    if watch.get("ready_steps"):
+        # Readiness was reported, for a head that is no longer the head. The issue is told before anything else.
+        pull_requests.report(workflow, run, hub, journals.READINESS_PENDING, head, {"head": head})
 
 
 # --- the scheduled look -----------------------------------------------------------------
@@ -274,7 +325,7 @@ def _pause(workflow, run, head):
 def follow(workflow, run):
     """Look at a run whose pull request is open. The caller holds the run.
 
-    Raises Blocked when the run must stop, and
+    Raises Blocked when the run must stop, having said why on the issue, and
     Unavailable when GitHub could not be asked just now.
     """
     hub, now, watch = workflow.hub(run.repository), workflow.clock(), run.watch
@@ -289,7 +340,8 @@ def follow(workflow, run):
     head, theirs = run.branch["recorded_head"], pull.get("head") or {}
     if theirs.get("sha") != head or theirs.get("ref") != run.branch["name"] \
             or (pull.get("base") or {}).get("ref") != pull_requests.BASE:
-        # Somebody else's commit is not this run's work: it is not taken over.
+        # Somebody else's commit is not this run's work: it is reported, and not taken over.
+        _blocker(workflow, run, hub, head, branches.DIVERGED)
         raise Blocked(pull_requests.STEP, branches.DIVERGED, pull=run.pr["number"])
     run.pr["observed_head_sha"], run.last_observed_head = head, head
     _retry(workflow, run, hub, head)
@@ -306,6 +358,8 @@ def follow(workflow, run):
     try:
         snapshot = checks.observe(hub, pull, head, now)
     except checks.Unobservable as unobservable:
+        workflow.store.save(run)
+        _blocker(workflow, run, hub, head, UNOBSERVABLE)
         raise Blocked(STEP, UNOBSERVABLE, why=unobservable.reason) from None
     watch["snapshot"], run.pr["test_merge_sha"] = snapshot, snapshot["test_merge_sha"]
     attempts = watch.setdefault("attempts", {})
@@ -338,6 +392,7 @@ def follow(workflow, run):
             return
     elif checks.satisfied(snapshot):
         watch["pending_since"] = None
+        _ready(workflow, run, hub, head, snapshot)
     _schedule(workflow, run)
     workflow.store.save(run)
 
