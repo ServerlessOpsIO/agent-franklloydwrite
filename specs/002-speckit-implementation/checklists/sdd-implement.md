@@ -35,7 +35,7 @@
 
 - [x] CHK015 - Are the three eligible author roles, the evidence required for each role, and the separate requirement for an explicit in-scope directive stated consistently across the spec and contract? [Consistency, Spec §FR-011, Contract §GitHub delivery and follow-up]
 - [x] CHK016 - Are negative cases specified for informational, quoted, or automated comments, out-of-scope directives, and unknown or revoked authority? [Coverage, Spec §FR-011, Spec §SC-004, Contract §GitHub delivery and follow-up]
-- [ ] CHK017 - Is it clear when a previously seen directive is no longer actionable, such as after it is edited, withdrawn, or overtaken by a newer request before follow-up? [Edge Case, Gap, Spec §FR-011, Contract §Downstream skill and scheduled invocation boundaries]
+- [x] CHK017 - Is it clear when a previously seen directive is no longer actionable, such as after it is edited, withdrawn, or overtaken by a newer request before follow-up? [Edge Case, Gap, Spec §FR-011, Contract §Downstream skill and scheduled invocation boundaries]
 - [ ] CHK018 - Are the requirements clear about whether an authorized feedback change after the ready-for-review update invalidates that status and calls for a fresh issue update? [Clarity, Gap, Spec §FR-009, Spec §FR-010, Spec §FR-011, Contract §GitHub delivery and follow-up]
 
 ## Scheduled CI Follow-up and Completion
