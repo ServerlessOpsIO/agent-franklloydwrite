@@ -114,7 +114,7 @@ def test_a_target_that_is_not_there_is_named(hub, text, reason):
 
 
 @pytest.mark.parametrize("failing", [
-    f"/repos/{SLUG}/issues?", f"/repos/{SLUG}/issues/comments", f"/repos/{SLUG}/issues/{ISSUE}/comments",
+    f"/repos/{SLUG}/issues?", f"/repos/{SLUG}/issues/comments", f"/contents/specs?",
     f"/repos/{SLUG}/git/ref/heads/main", f"/contents/{SPEC_DIR}/spec.md", f"/repos/{SLUG}/issues/{ISSUE}/timeline",
     "page=2",
 ])
