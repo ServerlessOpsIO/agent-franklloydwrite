@@ -330,9 +330,13 @@ class GitHub:
         self._write("POST", "/git/refs", {"ref": f"refs/heads/{branch}", "sha": sha}, (201,))
 
     def advance_branch(self, branch, sha):
-        """Move a branch forward to a commit that follows the one it is at. Never by force."""
+        """Move a branch forward to a commit that follows the one it is at. Never by force.
+
+        Return the commit GitHub says the branch is at afterwards.
+        """
         self._not_default(branch)
-        self._write("PATCH", f"/git/refs/heads/{self._quote(branch)}", {"sha": sha, "force": False}, (200,))
+        moved = self._write("PATCH", f"/git/refs/heads/{self._quote(branch)}", {"sha": sha, "force": False}, (200,))
+        return (moved.get("object") or {}).get("sha")
 
     def open_pull(self, title, head, base, body):
         """Open a pull request and return it."""

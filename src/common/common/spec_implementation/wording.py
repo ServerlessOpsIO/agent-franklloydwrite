@@ -221,6 +221,34 @@ def milestone_comment(kind, run, head=None):
     raise ValueError(kind)
 
 
+# --- on the branch ---------------------------------------------------------------
+
+SUBJECT_TASKS = 4
+
+
+def _one_line(value, limit=100):
+    return " ".join(str(value).split())[:limit]
+
+
+def commit_message(spec_dir, issue_number, task_ids, reference=None, follow_up=False):
+    """Return the message of one published commit: the tasks, or the check or comment, it is for."""
+    tasks = ", ".join(task_ids)
+    shown = tasks if len(task_ids) <= SUBJECT_TASKS else \
+        f"{', '.join(task_ids[:SUBJECT_TASKS])} and {len(task_ids) - SUBJECT_TASKS} more"
+    if reference:
+        (kind, value), = reference.items()
+        value = _one_line(value)
+        if kind == "check":
+            subject, trailer = f"Correct {spec_dir} for the check {value}", f"Check: {value}"
+        else:
+            subject, trailer = f"Apply review comment {value} to {spec_dir}", f"Review-Comment: {value}"
+    elif follow_up:
+        subject, trailer = f"Follow up {shown} of {spec_dir}", f"Tasks: {tasks}"
+    else:
+        subject, trailer = f"Implement {shown} of {spec_dir}", f"Tasks: {tasks}"
+    return f"{subject}\n\n{trailer}\nSpec: {spec_dir}\nRefs #{issue_number}"
+
+
 # --- on the pull request ---------------------------------------------------------
 
 
