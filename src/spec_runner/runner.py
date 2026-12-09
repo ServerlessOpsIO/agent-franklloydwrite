@@ -300,7 +300,10 @@ class Work:
             if code == 400:
                 raise Stop("checkpoint", _code(answer.get("error"), "rejected"))
             raise Stop()  # The coordinator stopped the run, or the job is no longer this runner's.
-        self.parent = ack.get("sha") or self.parent
+        published = checkpoint.acknowledged(ack, self.job["job_id"], self.parent, status)
+        if published is None:
+            raise Stop("publish", "wrong_acknowledgement")  # not this unit's: nothing is built on it
+        self.parent = published
         self.base = now
         self.reported.extend(task_ids)
         log(status, job_id=self.job["job_id"], tasks=list(task_ids), files=len(changes))

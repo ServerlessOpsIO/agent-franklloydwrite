@@ -189,6 +189,15 @@ Parameters:
     Description: "JSON object mapping each approved principal to its GitHub user ID."
     Default: '{}'
 
+  # Paths no commit of the workflow may touch, on top of .git and the workflow
+  # files, which it never writes: directories or files, separated by commas,
+  # for example "infra/,CODEOWNERS". A unit of work that touches one is refused whole.
+  SpecImplementationProtectedPaths:
+    Type: String
+    Description: "Paths the workflow must not change, separated by commas. Empty: only what it never writes."
+    AllowedPattern: '^[A-Za-z0-9._/,-]{0,1024}$'
+    Default: ''
+
   # The runner's image is the repository <ContainerOrg>/<ContainerImage>-spec-runner
   # in the registry at ContainerRepo. It is built from src/spec_runner/Dockerfile.
   SpecRunnerTag:
@@ -1131,6 +1140,7 @@ Resources:
           SPEC_IMPLEMENTATION_APP_CLIENT_ID: !Ref SpecImplementationAppClientId
           SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN: !Ref SpecImplementationAppKeyStore
           SPEC_IMPLEMENTATION_BROKER_SECRET_ARN: !Ref SpecImplementationBrokerSecret
+          SPEC_IMPLEMENTATION_PROTECTED_PATHS: !Ref SpecImplementationProtectedPaths
           GITHUB_ORG: !Ref GitHubOrg
           MODEL_ID: !Ref ModelId
           ANTHROPIC_API_KEY_SECRET_ARN: !Ref AnthropicApiKeyStore
@@ -1213,6 +1223,7 @@ Resources:
           SPEC_IMPLEMENTATION_APP_CLIENT_ID: !Ref SpecImplementationAppClientId
           SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN: !Ref SpecImplementationAppKeyStore
           SPEC_IMPLEMENTATION_BROKER_SECRET_ARN: !Ref SpecImplementationBrokerSecret
+          SPEC_IMPLEMENTATION_PROTECTED_PATHS: !Ref SpecImplementationProtectedPaths
           GITHUB_ORG: !Ref GitHubOrg
           MODEL_ID: !Ref ModelId
           SLACK_BOT_TOKEN_SECRET_ARN: !If [ImplementSpecsFromSlack, !Ref SlackBotTokenStore, !Ref AWS::NoValue]

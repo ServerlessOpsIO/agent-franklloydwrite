@@ -182,3 +182,24 @@ def tasks(root, spec_dir):
         return None, None
     text = held.read_text(encoding="utf-8", errors="replace")
     return _ids(TASK_ANY, text), _ids(TASK_DONE, text)
+
+
+# --- acknowledgements ---------------------------------------------------------------
+
+SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def acknowledged(ack, job_id, parent, status):
+    """Return the commit a unit was published as, or None when the answer is not that unit's acknowledgement.
+
+    The next unit is built on that commit. An acknowledgement for another
+    job, another parent or another kind of result is not taken for this one.
+    """
+    if not isinstance(ack, dict) or ack.get("job_id") != job_id or ack.get("blocked"):
+        return None
+    sha = ack.get("sha")
+    if not isinstance(sha, str) or not SHA.match(sha):
+        return None
+    if ack.get("parent") != parent or ack.get("status") != status:
+        return None
+    return sha

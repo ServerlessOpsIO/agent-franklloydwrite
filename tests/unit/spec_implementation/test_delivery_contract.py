@@ -293,3 +293,20 @@ def test_an_open_pull_request_whose_issue_comment_fails_is_still_followed_and_th
               if journals.marker(run.run_id, journals.PR_OPENED) in comment["body"]]
     assert len(marked) == 1 and run.pr["url"] in marked[0]["body"]
     assert len(github.open_pulls()) == 1
+
+
+# --- the acknowledgement is what the runner builds on -----------------------------------
+
+
+def test_the_runner_takes_the_coordinator_s_acknowledgement_for_the_unit_it_sent(workflow, begun, github):
+    from src.spec_runner import checkpoint as runner_side
+    main, job_id = github.branches["main"], the_run(workflow).job["job_id"]
+    (_, a), (_, b), (_, c) = send(begun, one(), two(), complete())
+
+    first = runner_side.acknowledged(a["ack"], job_id, main, "checkpoint")
+    second = runner_side.acknowledged(b["ack"], job_id, first, "checkpoint")
+    assert second == github.branches[BRANCH] and first == github.commits[second]["parents"][0]
+    # A completion that changes nothing more is acknowledged at the head it found.
+    assert runner_side.acknowledged(c["ack"], job_id, second, "validated_complete") == second
+    # And one unit's acknowledgement is not another's.
+    assert runner_side.acknowledged(a["ack"], job_id, first, "checkpoint") is None

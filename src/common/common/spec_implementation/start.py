@@ -71,6 +71,9 @@ class Workflow:
         self.broker = None            # set by whoever wires the workflow
         self.model_id = None
         self.model_key = lambda: None
+        self.protected = ()           # paths this deployment adds to what is never written
+        self.authorize = None         # authorize(run, unit, hub): raises Blocked unless a correction may be published
+        self.corrected = None         # corrected(run, hub): a correction was published
         self._hubs = {}
 
     # --- parts ----------------------------------------------------------------
@@ -88,7 +91,14 @@ class Workflow:
     def confirmed(self, run):
         """Return the steps of the run that GitHub is known to have, by name and in order."""
         done, _ = self.journal.progress(run)
-        return [name for key, name in STEPS if key in done]
+        names = [name for key, name in STEPS if key in done]
+        if run.commits:
+            names.append("commits")
+        if run.pr:
+            names.append("pull_request")
+        if journals.PR_OPENED in run.milestones:
+            names.append("pr_opened_comment")
+        return names
 
     def tell(self, run, code, **detail):
         """Tell the requester something where they asked. Return whether they were told."""
@@ -293,7 +303,8 @@ class Workflow:
                        "source": source, "at": self.clock(), "told": False}
         self.store.save(run)
         confirmed = self.confirmed(run)
-        if self.tell(run, "blocked", step=blocked.step, reason=blocked.reason, source=source, confirmed=confirmed):
+        if self.tell(run, "blocked", step=blocked.step, reason=blocked.reason, source=source, confirmed=confirmed,
+                     commits=len(run.commits), pull=(run.pr or {}).get("url")):
             run.blocker["told"] = True
             self.store.save(run)
 
@@ -306,14 +317,8 @@ class Workflow:
 
     def result(self, run, job, result):
         """Take a runner's result for a held run. Return the acknowledgement, or None while it is held."""
-        if result["status"] == jobs.BLOCKED:
-            blocker = result["blocker"]
-            # A blocker met after the command was started is the command's own; before, the runner's.
-            self.stop(run, Blocked(blocker["step"], blocker["reason"]),
-                      source="skill" if job.get("invoked") else "runner")
-            return {"job_id": job["job_id"], "blocked": True}
-        # Nothing publishes a unit yet, so it is not acknowledged and the runner holds the skill.
-        return None
+        from common.spec_implementation import delivery
+        return delivery.result(self, run, job, result)
 
 
 # --- what the scheduled function does with a run -----------------------------------
@@ -344,7 +349,10 @@ def begin(workflow, run):
         # The run's own branch, as it stands. Nothing is made or posted twice.
         if run.branch is None:
             branches.prepare(journal, hub, run, name)
-        sha = branches.reconcile(run, hub, intents)
+        from common.spec_implementation import delivery
+        if delivery.resume(workflow, run, hub):
+            return  # all of its work is pushed: it needs its pull request, not a runner
+        sha = branches.reconcile(run, hub, workflow.store.intents(run))
     else:
         sha = run.main_sha
     skill = _command(hub, sha)

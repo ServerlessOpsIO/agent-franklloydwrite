@@ -37,6 +37,7 @@ from common.spec_implementation.state import Conflict
 LOGGER = Logger(utc=True)
 
 ENV_RULE = 'SPEC_IMPLEMENTATION_TICK_RULE_ARN'
+ENV_PROTECTED = 'SPEC_IMPLEMENTATION_PROTECTED_PATHS'  # paths no commit may touch, comma-separated
 
 TICK_RUNS = 10          # runs looked at in one tick
 TICK_SECONDS = 200      # no further run is begun after this long
@@ -58,10 +59,11 @@ def connect() -> None:
     '''Connect each state to the part of the workflow that advances it.'''
     if HANDLERS:
         return
-    from common.spec_implementation import start
+    from common.spec_implementation import delivery, start
     HANDLERS.update({
         si.QUEUED: start.begin,
-        si.IMPLEMENTING: start.overdue,
+        si.IMPLEMENTING: delivery.follow,
+        si.WATCHING: delivery.tracked,
     })
 
 
@@ -339,6 +341,7 @@ def build() -> Any:
             launch=Fargate(), notify=notify, clock=time.time,
             repositories=transport.approved(), secret=secret.encode('utf-8'))
         made.broker = brokers.Broker(made)
+        made.protected = tuple(part.strip() for part in os.environ.get(ENV_PROTECTED, '').split(',') if part.strip())
         made.model_id = os.environ.get('MODEL_ID')
         made.model_key = lambda: _secret('ANTHROPIC_API_KEY_SECRET_ARN')
         _workflow = made

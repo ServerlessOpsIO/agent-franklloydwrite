@@ -135,3 +135,17 @@ def test_changes_larger_than_the_coordinator_takes_are_refused(root):
     with pytest.raises(checkpoint.Unusable) as refused:
         checkpoint.changed(before, root, limit=1000)
     assert refused.value.reason == "too_large"
+
+
+# --- acknowledgements -------------------------------------------------------------
+
+
+def test_an_acknowledgement_is_taken_only_for_the_unit_it_answers():
+    parent, sha = "a" * 40, "b" * 40
+    ack = {"job_id": "job-1", "sha": sha, "parent": parent, "status": "checkpoint", "task_ids": ["T001"], "order": 1}
+    assert checkpoint.acknowledged(ack, "job-1", parent, "checkpoint") == sha
+    for change in ({"job_id": "job-2"}, {"parent": "c" * 40}, {"status": "validated_complete"},
+                   {"sha": "feature/x"}, {"sha": None}, {"blocked": True}):
+        assert checkpoint.acknowledged({**ack, **change}, "job-1", parent, "checkpoint") is None
+    for held in (None, "ok", [], {}):
+        assert checkpoint.acknowledged(held, "job-1", parent, "checkpoint") is None

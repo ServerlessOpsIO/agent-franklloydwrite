@@ -90,7 +90,9 @@ class Coordinator:
                 changes = {entry["path"]: None if entry.get("delete") else base64.b64decode(entry["content"]).decode()
                            for entry in json.loads(data)["changes"]}
             self.published.append((asked["task_ids"], changes))
-            return 200, {"ack": {"job_id": "job-1", "sha": f"{len(self.published):040x}", "task_ids": asked["task_ids"]}}
+            return 200, {"ack": {"job_id": "job-1", "sha": f"{len(self.published):040x}", "task_ids": asked["task_ids"],
+                                 "parent": asked["expected_parent"], "status": asked["status"],
+                                 "order": len(self.published)}}
         return 404, {"error": "not_found"}
 
 
@@ -217,6 +219,22 @@ def test_a_unit_that_is_not_acknowledged_holds_the_skill_and_ends_the_job(coordi
     assert {tuple(result["task_ids"]) for result in coordinator.results[:-1]} == {("T001",)}  # never the second task
     assert coordinator.results[-1]["blocker"] == {"step": "publish", "reason": "no_acknowledgement"}
     assert coordinator.published == []
+
+
+@pytest.mark.parametrize("change", [
+    {"job_id": "another-job"}, {"parent": "f" * 40}, {"status": "validated_complete"}, {"sha": "main"}, {"sha": None},
+])
+def test_an_acknowledgement_that_is_not_this_unit_s_is_not_built_on(coordinator_factory, clock, tmp_path, change):
+    coordinator = coordinator_factory()
+    ack = {"job_id": "job-1", "sha": "1" * 40, "task_ids": ["T001"], "parent": coordinator.job["expected_parent"],
+           "status": "checkpoint", "order": 1, **change}
+    coordinator.answers = [(200, {"ack": ack})]
+    session = skill(total, receipt)
+    assert go(coordinator, clock, session, tmp_path) == 2
+    assert session.held
+    first, last = coordinator.results
+    assert first["task_ids"] == ["T001"]  # and the second task was never handed over
+    assert last["blocker"] == {"step": "publish", "reason": "wrong_acknowledgement"}
 
 
 def test_a_broker_that_is_busy_is_asked_again(coordinator_factory, clock, tmp_path):
