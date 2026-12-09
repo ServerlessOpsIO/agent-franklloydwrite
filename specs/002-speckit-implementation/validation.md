@@ -97,4 +97,47 @@ unaffected. It does not show the workflow's own resources deploying.
 
 ## Staging verification
 
-Not run. What stands in its way is recorded with T032.
+**Not run.** T032 stays open in [`tasks.md`](tasks.md). None of the five steps of the quickstart's staging
+checklist was carried out, so there is no evidence from a real repository, a real runner or a real
+deployment, and the release gate has not passed.
+
+### Why it was not run
+
+The implementation was written in a session that could reach this repository and nothing else. Each of
+the following is needed for the checklist and was not available to it. None was worked around.
+
+| Needed | State |
+|---|---|
+| A deployment with the workflow on | No AWS access from the session. The stacks the pipeline deploys have the workflow off. |
+| The implementation GitHub App | Not created. Creating it from `apps/github/implementation-manifest.json`, installing it and holding its private key are a person's actions. |
+| A disposable, approved target repository | None exists. It needs a typed `Feature` issue, a spec with two harmless tasks, a merged `plan/<spec_name>` pull request, the `/specify-implement` command and a required check that can be held pending and made to fail. |
+| The runner image in ECR | Not built: the pipeline does not build it, and the session cannot push to the registry. |
+| A mapped requester, and authorized and unauthorized commenters | Need real GitHub accounts, and a Slack workspace or another trusted ingress on the staging stack. |
+
+### What the checklist has to prove, and what stands for it until then
+
+| To prove in staging | Evidence so far |
+|---|---|
+| The native issue type is read as GitHub gives it | Stand-in only |
+| The current required checks are read from rules and branch protection | Stand-in only |
+| A requested reviewer and a person with write access are detected | Stand-in only |
+| The exact `/specify-implement` command is started for the initial implementation | Stand-in runner and SDK only |
+| The same, recorded separately, for a correction of a required check | Stand-in only |
+| The same, recorded separately, for a review correction | Stand-in only |
+| Artifacts are isolated to their job and expire | Template assertions only |
+| Delivery with least privilege: no write to `main`, to a protected path or to a workflow file, no forced update, no merge | Tests against the stand-in; the App's manifest has no `workflows` permission |
+| No token, comment text, model text or repository content in logs | `test_logs.py` against the logging module; no real log group inspected |
+
+### To run it
+
+1. Create the App from the manifest and install it on the disposable repository only.
+2. Build and push the runner image (see the
+   [operator's page](../../src/common/common/spec_implementation/README.md#the-runner-image)).
+3. Deploy a staging stack from the branch pipeline with the `SpecImplementation*` parameters and
+   `SpecRunnerTag` set for that stack only. Do not add them to `cfn-parameters.json` for every stack.
+4. Follow steps 1–5 of the quickstart's staging checklist and record the evidence here, sanitized: IDs,
+   SHAs, states, check names and links. No tokens, comment text or source.
+5. Mark T032 done only when every row of the table above has evidence from that run.
+
+Until then the workflow stays off: `SpecImplementationEnabled` defaults to `false`, and nothing in this
+change turns it on anywhere.
