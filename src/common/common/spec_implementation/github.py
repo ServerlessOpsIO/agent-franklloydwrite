@@ -80,6 +80,13 @@ class ImplementationApp(github_app.App):
             **more)
 
 
+class ReadingApp(ImplementationApp):
+    """The same app, asking only to read. It is what answers a person in a conversation:
+    nothing is written to GitHub there, so its token cannot write."""
+
+    permissions = {name: "read" for name in PERMISSIONS}
+
+
 def approved(text=None):
     """Return the repositories this deployment lets the workflow work in, as lower-case owner/name."""
     text = os.environ.get(ENV_REPOSITORIES, "") if text is None else text

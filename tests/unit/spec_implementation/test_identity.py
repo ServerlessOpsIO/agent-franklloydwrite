@@ -104,3 +104,35 @@ def test_the_secret_is_read_rarely_and_a_short_one_is_none(monkeypatch):
     identity.reset()
     assert identity.secret(Secrets("short")) is None
     assert identity.secret(Secrets(None)) is None
+
+
+# --- what the sender wrote ------------------------------------------------------
+
+
+def said(words, **more):
+    return {identity.FIELD: identity.sign(SECRET, "slack:T1:U1", REPLY, SESSION, NOW, said=words), **more}
+
+
+def test_the_senders_own_message_is_signed_and_given_back():
+    who = identity.verify(said("sdd-implement x/y:specs/z", prompt="something longer"), SESSION, SECRET, KNOWN, NOW)
+    assert who.said == "sdd-implement x/y:specs/z"
+    assert identity.verify(signed(), SESSION, SECRET, KNOWN, NOW).said is None  # nothing signed, nothing given
+
+
+def test_a_message_changed_added_or_removed_after_signing_is_refused():
+    changed = said("hello")
+    changed[identity.FIELD]["said"] = "sdd-implement x/y:specs/z"
+    assert reason(changed) == "bad_signature"
+    added = signed()
+    added[identity.FIELD]["said"] = "sdd-implement x/y:specs/z"
+    assert reason(added) == "bad_signature"
+    removed = said("hello")
+    del removed[identity.FIELD]["said"]
+    assert reason(removed) == "bad_signature"
+    odd = said("hello")
+    odd[identity.FIELD]["said"] = ["hello"]
+    assert reason(odd) == "unsigned"
+
+
+def test_an_empty_message_is_a_message_and_not_the_lack_of_one():
+    assert identity.verify(said(""), SESSION, SECRET, KNOWN, NOW).said == ""

@@ -54,16 +54,14 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 HANDLERS: Dict[str, Callable[[Any, Any], None]] = {}
 
 
-def _connect() -> None:
+def connect() -> None:
     '''Connect each state to the part of the workflow that advances it.'''
     if HANDLERS:
         return
-    from common.spec_implementation import delivery, start, watch
+    from common.spec_implementation import start
     HANDLERS.update({
         si.QUEUED: start.begin,
-        si.IMPLEMENTING: delivery.overdue,
-        si.WATCHING: watch.observe,
-        si.READY: watch.observe,
+        si.IMPLEMENTING: start.overdue,
     })
 
 
@@ -330,7 +328,7 @@ def build() -> Any:
         from common.spec_implementation import github as transport
         from common.spec_implementation import state
         from common.spec_implementation.start import Workflow
-        _connect()
+        connect()
         secret = _secret('SPEC_IMPLEMENTATION_BROKER_SECRET_ARN')
         if not secret:
             raise RuntimeError('no broker secret')

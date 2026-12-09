@@ -39,6 +39,7 @@ from claude_agent_sdk import (
 )
 from starlette.responses import JSONResponse
 
+import implementation
 import loader
 import memory
 import prompt as prompts
@@ -511,7 +512,14 @@ async def invoke(payload, context):
     record["modelId"] = MODEL_ID
     try:
         now = datetime.datetime.now(datetime.timezone.utc)
-        kind, text, documents = await _handle(session_id, actor_id, payload, prompt, record, now)
+        # A request for the spec implementation workflow, or a confirmation it
+        # asked for, is answered by the workflow and is never put to the model.
+        routed = await asyncio.to_thread(implementation.route, payload, session_id)
+        if routed is not None:
+            record["route"], record["outcome"] = implementation.ROUTE, routed[0]
+            kind, text, documents = "answer", routed[1], None
+        else:
+            kind, text, documents = await _handle(session_id, actor_id, payload, prompt, record, now)
     except Exception as error:  # Any failure becomes a generic reply; detail goes to the log.
         record["kind"] = "error"
         record["errorType"] = type(error).__name__

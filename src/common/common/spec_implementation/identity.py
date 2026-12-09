@@ -46,11 +46,17 @@ class Unverified(Exception):
 
 @dataclass(frozen=True)
 class Requester:
-    """A verified caller: their principal, their GitHub user ID, and where a reply reaches them."""
+    """A verified caller: their principal, their GitHub user ID, and where a reply reaches them.
+
+    said is the message as they wrote it, when the ingress signed that too. A
+    request or a confirmation is read from it and from nothing else: the
+    prompt the model is given also holds what other people wrote before.
+    """
 
     principal: str
     github_user_id: int
     reply_context: Dict[str, Any] = field(default_factory=dict)
+    said: Optional[str] = None
 
 
 def slack_principal(team_id, user_id):
@@ -61,16 +67,25 @@ def slack_reply(team_id, channel, thread):
     return {"kind": "slack", "team": team_id, "channel": channel, "thread": thread}
 
 
-def _signed(principal, reply, session_id, issued_at):
-    return json.dumps({"principal": principal, "reply": reply, "session": session_id, "issuedAt": issued_at},
-                      sort_keys=True, separators=(",", ":")).encode("utf-8")
+def _signed(principal, reply, session_id, issued_at, said=None):
+    fields = {"principal": principal, "reply": reply, "session": session_id, "issuedAt": issued_at}
+    if said is not None:
+        fields["said"] = hashlib.sha256(said.encode("utf-8")).hexdigest()
+    return json.dumps(fields, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-def sign(secret, principal, reply, session_id, now=None):
-    """Return the assertion the ingress sends with a request it verified."""
+def sign(secret, principal, reply, session_id, now=None, said=None):
+    """Return the assertion the ingress sends with a request it verified.
+
+    said is the sender's own message. When it is given it is signed with the
+    rest, so that what the workflow acts on is what that person wrote.
+    """
     issued_at = int(time.time() if now is None else now)
-    signature = hmac.new(secret, _signed(principal, reply, session_id, issued_at), hashlib.sha256).hexdigest()
-    return {"principal": principal, "reply": reply, "issuedAt": issued_at, "signature": signature}
+    signature = hmac.new(secret, _signed(principal, reply, session_id, issued_at, said), hashlib.sha256).hexdigest()
+    assertion = {"principal": principal, "reply": reply, "issuedAt": issued_at, "signature": signature}
+    if said is not None:
+        assertion["said"] = said
+    return assertion
 
 
 def principals(text=None):
@@ -98,11 +113,12 @@ def verify(payload, session_id, secret, known, now):
     if not isinstance(held, dict):
         raise Unverified("unsigned")
     principal, reply = held.get("principal"), held.get("reply")
-    issued_at, signature = held.get("issuedAt"), held.get("signature")
+    issued_at, signature, said = held.get("issuedAt"), held.get("signature"), held.get("said")
     if not (isinstance(principal, str) and principal and isinstance(reply, dict)
-            and type(issued_at) is int and isinstance(signature, str)):
+            and type(issued_at) is int and isinstance(signature, str)
+            and (said is None or isinstance(said, str))):
         raise Unverified("unsigned")
-    expected = hmac.new(secret, _signed(principal, reply, session_id, issued_at), hashlib.sha256).hexdigest()
+    expected = hmac.new(secret, _signed(principal, reply, session_id, issued_at, said), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, signature):
         raise Unverified("bad_signature")
     if not -60 <= now - issued_at <= ASSERTION_SECONDS:
@@ -110,7 +126,7 @@ def verify(payload, session_id, secret, known, now):
     github_user_id = known.get(principal)
     if github_user_id is None:
         raise Unverified("unmapped")
-    return Requester(principal=principal, github_user_id=github_user_id, reply_context=reply)
+    return Requester(principal=principal, github_user_id=github_user_id, reply_context=reply, said=said)
 
 
 # --- the shared secret --------------------------------------------------------

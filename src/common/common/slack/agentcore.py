@@ -100,9 +100,10 @@ def ask(
     the agent ignores it today.
 
     origin is where Slack said the message came from: its team, channel and
-    thread. Where the deployment has an ingress secret, it is sent as a signed
-    assertion of who wrote the message, which is the only identity the spec
-    implementation workflow accepts. Without the secret, or without an origin,
+    thread, and optionally `said`, the writer's own message without the app's
+    mention. Where the deployment has an ingress secret, it is sent as a signed
+    assertion of who wrote the message and what they wrote, which is the only
+    identity and the only text the spec implementation workflow accepts. Without the secret, or without an origin,
     nothing is added and the payload is what it always was.
 
     Raises AgentFailed for anything but an answer or an input rejection.
@@ -124,6 +125,7 @@ def ask(
             identity.slack_principal(origin['team'], slack_user_id),
             identity.slack_reply(origin['team'], origin['channel'], origin['thread']),
             session_id,
+            said=origin.get('said'),
         )
     payload = json.dumps(sent)
     try:

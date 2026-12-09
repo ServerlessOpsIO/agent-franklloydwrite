@@ -92,12 +92,14 @@ def _thread_ends_at(message: QueuedMessage) -> Optional[str]:
 
 
 def _ask_agent(
-    message: QueuedMessage, prompt: str, speaker_name: str, mentioned: bool, record: Dict[str, Any]
+    message: QueuedMessage, prompt: str, speaker_name: str, mentioned: bool, record: Dict[str, Any],
+    said: Optional[str] = None,
 ) -> Optional[agentcore.AgentReply]:
     '''Ask the agent, and once more if it fails. Return its reply, or None.
 
     Both attempts carry the same message ID, so that whatever the first led the
-    agent to record is recorded once.
+    agent to record is recorded once. said is the writer's own message, without
+    the app's mention and before anyone in it was named.
     '''
     session_id = message.session_id()
     record['sessionId'] = session_id
@@ -114,7 +116,8 @@ def _ask_agent(
                 addressed=mentioned,
                 message_id=message.deduplication_id(),
                 thread_ends_at=_thread_ends_at(message),
-                origin={'team': message.teamId, 'channel': message.channel, 'thread': message.threadTs},
+                origin={'team': message.teamId, 'channel': message.channel,
+                        'thread': message.reply_thread_ts(), 'said': said},
             )
             record['agentRequestId'] = reply.request_id
             return reply
@@ -155,6 +158,7 @@ def _answer(
     def named(said: str) -> str:
         return text.name_people(said, name_of, mentioned_people, known)
 
+    own_words = asked
     asked = named(asked)
     earlier = [(named(writer), named(said)) for writer, said in earlier]
     record['namesLookedUp'] = 1 + len(mentioned_people)
@@ -167,7 +171,7 @@ def _answer(
     record['contextMessages'] = len(earlier) - dropped
     record['contextDropped'] = dropped
 
-    reply = _ask_agent(message, prompt, speaker_name, mentioned, record)
+    reply = _ask_agent(message, prompt, speaker_name, mentioned, record, own_words)
     if reply is None:
         post(text.APOLOGY)
         return OUTCOME_FAILED, REASON_AGENT_FAILED

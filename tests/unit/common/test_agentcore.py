@@ -173,3 +173,21 @@ def test_with_the_secret_the_sender_slack_verified_is_signed_for_this_conversati
                                  'thread': '1731790000.111111'}
     with pytest.raises(identity.Unverified):
         identity.verify(signed, 'another-session', secret, known, signed[identity.FIELD]['issuedAt'])
+
+
+def test_the_senders_own_message_is_signed_with_who_they_are(runtime, mocker):
+    from common.spec_implementation import identity
+    secret = b's' * 40
+    mocker.patch('common.slack.agentcore.identity.secret', return_value=secret)
+    fake = runtime(FakeRuntime({'kind': 'answer', 'text': 'A reply.'}))
+
+    agentcore.ask(SESSION, 'Earlier: someone else\n\nMessage to answer:\ntheir own words', 'U0123ABCD',
+                  origin={**ORIGIN, 'said': 'their own words'})
+
+    signed = json.loads(fake.calls[0]['payload'])
+    known = {'slack:T0123ABCD:U0123ABCD': 4242}
+    at = signed[identity.FIELD]['issuedAt']
+    assert identity.verify(signed, SESSION, secret, known, at).said == 'their own words'
+    signed[identity.FIELD]['said'] = 'other words'
+    with pytest.raises(identity.Unverified):
+        identity.verify(signed, SESSION, secret, known, at)
