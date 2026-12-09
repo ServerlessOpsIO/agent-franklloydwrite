@@ -235,6 +235,17 @@ class GitHub:
         except (ValueError, KeyError):
             raise Unavailable("unreadable") from None
 
+    def directory(self, path, ref):
+        """Return the names of the directories in a directory at a commit, or None when it is not there."""
+        found = self._read(f"/contents/{self._quote(path)}?ref={urllib.parse.quote(ref, safe='')}")
+        if found is None:
+            return None
+        if not isinstance(found, list):
+            raise Unavailable("unreadable")
+        if len(found) >= 1000:
+            raise Unavailable("incomplete")  # GitHub lists a thousand entries and no more
+        return sorted(entry["name"] for entry in found if entry.get("type") == "dir")
+
     def check_runs(self, sha):
         return self._walk(f"/commits/{sha}/check-runs", items="check_runs")
 
