@@ -114,6 +114,7 @@ def _ask_agent(
                 addressed=mentioned,
                 message_id=message.deduplication_id(),
                 thread_ends_at=_thread_ends_at(message),
+                origin={'team': message.teamId, 'channel': message.channel, 'thread': message.threadTs},
             )
             record['agentRequestId'] = reply.request_id
             return reply
