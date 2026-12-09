@@ -23,6 +23,16 @@ Parameters:
     Type: String
     Description: "Name of GitHub Branch"
 
+  # The agent runtime and its memory allow a name of 48 characters. The
+  # workflows work one out from the component and the branch and shorten it
+  # when the branch name is long: see cfn-parameters.json.
+  AgentName:
+    Type: String
+    Description: "Name of the agent runtime and its memory. Empty: the component and the branch, which must fit in 48 characters"
+    AllowedPattern: '^([a-zA-Z][a-zA-Z0-9_]{0,47})?$'
+    ConstraintDescription: 'must start with a letter and hold at most 48 letters, digits and underscores.'
+    Default: ''
+
   ContainerRepo:
     Type: String
     Description: "ECR registry host that holds the agent image; ex. 123456789012.dkr.ecr.us-east-1.amazonaws.com"
@@ -189,6 +199,7 @@ Parameters:
 
 
 Conditions:
+  NameAgentAfterBranch: !Equals [!Ref AgentName, '']
   # The agent can publish only when it has been given both the app's client ID
   # and its key. See docs/handbook/11-github.md.
   PublishToGitHub: !And
@@ -354,11 +365,12 @@ Resources:
 
   # Runtime and memory names allow only letters, digits and underscores, with a
   # 48 character limit, so hyphens in the component and branch slugs become
-  # underscores. A name change replaces the resource.
+  # underscores. A name change replaces the resource. AgentName, when given,
+  # is that name already made to fit.
   AgentRuntime:
     Type: AWS::BedrockAgentCore::Runtime
     Properties:
-      AgentRuntimeName: !Join ['_', !Split ['-', !Sub '${Component}_${CodeBranch}']]
+      AgentRuntimeName: !If [NameAgentAfterBranch, !Join ['_', !Split ['-', !Sub '${Component}_${CodeBranch}']], !Ref AgentName]
       RoleArn: !GetAtt AgentExecutionRole.Arn
       ProtocolConfiguration: HTTP
       NetworkConfiguration:
@@ -399,7 +411,7 @@ Resources:
   AgentMemory:
     Type: AWS::BedrockAgentCore::Memory
     Properties:
-      Name: !Join ['_', !Split ['-', !Sub '${Component}_${CodeBranch}']]
+      Name: !If [NameAgentAfterBranch, !Join ['_', !Split ['-', !Sub '${Component}_${CodeBranch}']], !Ref AgentName]
       Description: 'Conversation memory for agent-test-claude'
       EventExpiryDuration: !Ref MemoryEventExpiryDays
 

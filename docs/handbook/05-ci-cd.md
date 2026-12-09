@@ -89,8 +89,10 @@ the CI/CD account. Keep that difference when taking changes from there.
 
 A branch deployment creates a separate runtime and memory named after the branch.
 
-- The runtime name `<component>_<branch>` must be 48 characters or fewer. A longer branch name
-  fails the deployment.
+- The runtime and the memory are named `<component>_<branch>`, which may hold 48 characters.
+  Where the branch name makes it longer, `cfn-parameters.json` keeps the first 41 characters
+  and adds a number worked out from the whole name, so two long branch names still get
+  different names. The name is passed as the `AgentName` parameter.
 - Nothing deletes a branch's stack when the branch is deleted. Remove it yourself:
 
   ```bash

@@ -45,5 +45,6 @@ which checks the app definition and then fails with `app_not_recorded` until the
 
 The component name becomes the repository name, the stack name prefix and the start of the
 runtime name. The runtime is named `<component>_<branch>` with hyphens turned into underscores.
-That name must begin with a letter and be 48 characters or fewer, so a long component name
-leaves little room for branch names.
+That name must begin with a letter and be 48 characters or fewer. The workflows shorten a
+longer one (see [CI/CD](05-ci-cd.md#branch-stacks)), so a long component name leaves little of
+the branch name readable in it.

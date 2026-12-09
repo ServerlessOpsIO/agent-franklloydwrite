@@ -3,6 +3,14 @@
     "System": "slack-ai-agent",
     "Component": $env.GITHUB_REPOSITORY_NAME_PART_SLUG_CS,
     "CodeBranch": $env.GITHUB_REF_SLUG_CS,
+    "AgentName": (
+        ($env.GITHUB_REPOSITORY_NAME_PART_SLUG_CS + "_" + $env.GITHUB_REF_SLUG_CS)
+        | gsub("-"; "_")
+        | if length > 48
+          then .[0:41] + "_" + (explode | reduce .[] as $c (0; (. * 31 + $c) % 1000000) | tostring)
+          else .
+          end
+    ),
     "ContainerRepo": $secrets.AWS_ECR_REPO,
     "ContainerOrg": $env.GITHUB_REPOSITORY_OWNER_PART_SLUG,
     "ContainerImage": $env.GITHUB_REPOSITORY_NAME_PART_SLUG,
