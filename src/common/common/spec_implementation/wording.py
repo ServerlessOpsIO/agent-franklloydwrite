@@ -149,6 +149,8 @@ def not_requester():
 
 STEPS = {
     "branch": "making the branch", "start_comment": "recording the start on the issue",
+    "commits": "pushing task commits", "pull_request": "opening the pull request",
+    "pr_opened_comment": "recording the pull request on the issue",
     "skill": "finding the repository's command", "checkout": "fetching the repository",
     "launch": "starting the runner", "invoke": "starting the command", "implement": "the command's work",
 }
@@ -177,6 +179,14 @@ def notice(code, detail):
         return (f"The implementation of `{spec}` has stopped at {STEPS.get(step, f'`{step}`')}: "
                 f"{REASONS.get(reason, f'`{reason}`')}.{source}{_confirmed(detail.get('confirmed') or [])} "
                 f"To go on after it is put right, ask again with `{COMMAND} {spec}`.")
+    if code == "pr_opened":
+        unreported = "" if detail.get("reported") else " I could not record that on the issue yet; I will try again."
+        return (f"A pull request is open for `{spec}`: {detail.get('pull')}. I am following its required checks, "
+                f"and it is not yet ready for review.{unreported}")
+    if code == "milestone_unreported":
+        return (f"I could not record `{detail.get('milestone')}` on the issue for `{spec}` "
+                f"({REASONS.get(detail.get('reason'), detail.get('reason'))}). The work itself goes on, and I will "
+                "try the issue again.")
     return f"`{spec}`: `{code}`."
 
 
@@ -192,4 +202,50 @@ def start_comment(spec_dir, branch_name, failures, issue_number):
     if failures:
         lines += ["", "The Plan phase is unverified, and the person who asked chose to proceed:"]
         lines += [f"- {reason}" for reason in plan_reasons(failures, spec_dir, issue_number)]
+    return "\n".join(lines)
+
+
+def pr_opened_comment(spec_dir, branch_name, url, commits):
+    """Return the issue comment that links the open pull request. It does not say the work is finished."""
+    return "\n".join([
+        f"A pull request is open for `{spec_dir}`: {url}",
+        "",
+        f"All planned tasks are pushed to `{branch_name}`, in {commits} commit{'' if commits == 1 else 's'}. "
+        "Its required checks are being followed, and I will say here when they have passed. Nothing is merged."])
+
+
+def milestone_comment(kind, run, head=None):
+    """Return the text of one milestone on the run's issue."""
+    if kind == "pr_opened":
+        return pr_opened_comment(run.spec_dir, run.branch["name"], run.pr["url"], len(run.commits))
+    raise ValueError(kind)
+
+
+# --- on the pull request ---------------------------------------------------------
+
+
+def pull_title(spec_dir, issue_number):
+    return f"Implement {spec_dir} (#{issue_number})"
+
+
+def pull_body(run):
+    """Return the pull request's description: what it implements, for which issue, and its commits' tasks."""
+    lines = [f"Implements `{run.spec_dir}` for #{run.issue_number}.",
+             "",
+             "| Commit | For |",
+             "|---|---|"]
+    for held in run.commits:
+        reference = held.get("correction_reference") or {}
+        what = ", ".join(held.get("task_ids") or []) or ", ".join(f"{kind} {value}" for kind, value in reference.items())
+        lines.append(f"| `{held['created_sha'][:7]}` | {what}{' (follow-up)' if held.get('follow_up') else ''} |")
+    evidence = run.plan_evidence or {}
+    lines += ["",
+              f"The repository's `{TARGET_SKILL}` did the work on `{run.branch['name']}`, one commit for each task "
+              "group."]
+    if not (evidence.get("merge_result") == "pass" and evidence.get("tasks_result") == "pass"):
+        lines.append("The Plan phase was unverified when this began, and the person who asked chose to proceed.")
+    lines += ["",
+              f"Opened by the `{COMMAND}` workflow, which follows the required checks and does not merge.",
+              "",
+              f"Refs #{run.issue_number}"]
     return "\n".join(lines)
