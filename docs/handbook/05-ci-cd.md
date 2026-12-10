@@ -52,7 +52,8 @@ this builds one without emulation.
 
 Needs both build jobs and uses the GitHub environment `production`.
 `ServerlessOpsIO/gha-deploy-aws-sam@v1` deploys the stack `<repository>-<branch slug>` to the
-account in `DEPLOYMENT_ACCOUNT_ID`, resolving `cfn-parameters.json` and `cfn-tags.json`.
+account in `DEPLOYMENT_ACCOUNT_ID`, resolving `cfn-parameters.json` and `cfn-tags.json`. From
+`main` that is the stack `agent-franklloydwrite-main`.
 
 The deployment always uses the **full commit SHA** tag. A new tag per commit is what makes
 CloudFormation see a change and publish a new runtime version, so every deploying commit

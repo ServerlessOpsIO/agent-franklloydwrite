@@ -1,6 +1,6 @@
 # Guided sessions
 
-With a skill, TESTr-Claude leads people through a session, stage by stage, and gives them a
+With a skill, FrankLloydWrite leads people through a session, stage by stage, and gives them a
 written document at the end. The people do the work. The agent asks, explains and records.
 
 **The project starts with no skills.** Until you add one, the agent holds a conversation as

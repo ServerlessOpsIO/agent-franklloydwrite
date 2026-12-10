@@ -1,10 +1,10 @@
 {
-    "name": "TESTr-Claude Implementer",
+    "name": "FrankLloydWrite Builder",
     "description": "Publishes Spec Kit implementation work for review: task commits on an implementation branch, a pull request and issue comments. It cannot merge, change workflows or write to a protected branch.",
-    "url": "https://github.com/ServerlessOpsIO/agent-testr-claude",
+    "url": "https://github.com/ServerlessOpsIO/agent-franklloydwrite",
     "public": false,
     "hook_attributes": {
-        "url": "https://github.com/ServerlessOpsIO/agent-testr-claude",
+        "url": "https://github.com/ServerlessOpsIO/agent-franklloydwrite",
         "active": false
     },
     "default_events": [],

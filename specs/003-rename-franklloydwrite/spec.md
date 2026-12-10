@@ -26,6 +26,14 @@
 
 - Tom will delete the existing Slack and GitHub apps. FrankLloydWrite will be deployed as a new agent with new app registrations and installations. The replacement apps must carry forward the existing roles, permissions, and access; retaining the old app or installation IDs is not required.
 
+### Adopted decision — Supporting app qualifier
+
+- The tracked supporting GitHub app is named `FrankLloydWrite Builder`. Its qualifier changes from `Implementer` to `Builder`; its role, permissions, and access do not. Any other supporting app keeps its existing qualifier.
+
+### Adopted decision — Events hostname
+
+- The agent's hostname is `franklloydwrite.agents.platform.serverlessops.io`, so Slack's events go to `https://franklloydwrite.agents.platform.serverlessops.io/slack/events`. This replaces the earlier plan to keep the `sandbox.serverlessops.io` suffix. The path stays `/slack/events`.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Recognize the agent in documentation and the catalog (Priority: P1)
@@ -64,7 +72,7 @@ As a GitHub workspace member, I want to recognize the agent and its supporting a
 
 **Acceptance Scenarios**:
 
-1. **Given** the replacement agent-related GitHub app installations, **When** a workspace member opens their listings and checks any project links, **Then** the primary app is shown as `FrankLloydWrite`, every supporting app uses the new name with its role qualifier (for example, `FrankLloydWrite Implementer`), no agent app remains listed under the old name, and project links go directly to the renamed repository.
+1. **Given** the replacement agent-related GitHub app installations, **When** a workspace member opens their listings and checks any project links, **Then** the primary app is shown as `FrankLloydWrite`, every supporting app uses the new name with its role qualifier (for example, `FrankLloydWrite Builder`), no agent app remains listed under the old name, and project links go directly to the renamed repository.
 2. **Given** the pre-rename app access and roles, **When** a workspace member compares the new installations against that baseline, **Then** they find the same roles, permissions, and repository access.
 
 ### Edge Cases

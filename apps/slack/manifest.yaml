@@ -1,4 +1,4 @@
-# The TESTr-Claude Slack app. This file is the single source of truth for the app:
+# The FrankLloydWrite Slack app. This file is the single source of truth for the app:
 # the pipeline makes the app in Slack match it. Do not change the app in the
 # Slack console; a change made there is undone within a day.
 #
@@ -12,12 +12,12 @@
 # stops answering. See docs/handbook/09-slack-messaging.md.
 
 display_information:
-  name: "TESTr-Claude"
+  name: "FrankLloydWrite"
   description: "Testing claude refactor work"
 
 features:
   bot_user:
-    display_name: "TESTr-Claude"
+    display_name: "FrankLloydWrite"
     always_online: true
   app_home:
     home_tab_enabled: false

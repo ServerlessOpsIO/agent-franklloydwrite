@@ -1,7 +1,7 @@
 ---
 openapi: 3.0.3
 info:
-  title: agent-test-claude
+  title: agent-franklloydwrite
   description: |
     Receives events from Slack for the project's Slack app. Slack is the only
     caller. See docs/handbook/09-slack-messaging.md.

@@ -2,13 +2,18 @@
 apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
-  name: agent-test-claude
+  name: agent-franklloydwrite
+  title: FrankLloydWrite
   description: agent for understanding refactoring from AWS Strands to Claude SDK
   annotations:
-    github.com/project-slug: ServerlessOpsIO/agent-test-claude
+    github.com/project-slug: ServerlessOpsIO/agent-franklloydwrite
     backstage.io/techdocs-ref: dir:.
+  links:
+    - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite
+      title: Repository
+      icon: github
 spec:
   type: ai-agent
   lifecycle: production
   owner: group:00gjdgxs1ur6lsu
-  system: system:slack-ai-agent
+  system: system:default/engineering-agents

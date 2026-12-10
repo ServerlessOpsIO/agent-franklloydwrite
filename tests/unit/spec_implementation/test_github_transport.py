@@ -31,6 +31,11 @@ def test_the_manifest_asks_for_exactly_what_the_workflow_uses():
     assert manifest["public"] is False and manifest["default_events"] == []
     for never in ("workflows", "administration", "actions"):
         assert never not in manifest["default_permissions"]
+    # The supporting app carries the agent's name with its role, and links straight to the project.
+    assert manifest["name"] == "FrankLloydWrite Builder"
+    assert manifest["hook_attributes"]["active"] is False
+    assert manifest["url"] == manifest["hook_attributes"]["url"] == (
+        "https://github.com/ServerlessOpsIO/agent-franklloydwrite")
 
 
 def test_there_is_no_way_to_merge_close_delete_or_force(hub):

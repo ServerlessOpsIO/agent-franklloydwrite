@@ -27,6 +27,6 @@ metadata:
 spec:
   type: doc-spec
   owner: group:00gjdgxs1ur6lsu
-  system: slack-ai-agent
+  system: engineering-agents
   dependsOn:
-  - component:default/agent-test-claude
+  - component:default/agent-franklloydwrite

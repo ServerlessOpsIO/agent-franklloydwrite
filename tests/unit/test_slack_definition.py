@@ -49,7 +49,7 @@ def problems(root):
 
 def test_the_committed_definition_passes():
     built = definition.check(REPO_ROOT)
-    assert built["display_information"]["name"] == "TESTr-Claude"
+    assert built["display_information"]["name"] == "FrankLloydWrite"
 
 
 def test_the_committed_definition_asks_for_the_planned_scopes_and_events():
@@ -66,7 +66,7 @@ def test_the_committed_definition_asks_for_the_planned_scopes_and_events():
 def test_the_committed_definition_sends_the_events_to_the_committed_address():
     subscriptions = definition.check(REPO_ROOT)["settings"]["event_subscriptions"]
     assert subscriptions["request_url"] == (
-        "https://agent-test-claude.sandbox.serverlessops.io/slack/events"
+        "https://franklloydwrite.agents.platform.serverlessops.io/slack/events"
     )
     assert subscriptions["bot_events"] == [
         "app_mention", "message.im", "message.channels", "message.groups",

@@ -18,7 +18,7 @@ Do these once before the first deployment.
    It holds the CI/CD account's registry host, for example
    `123456789012.dkr.ecr.us-east-1.amazonaws.com`.
 5. **The hosted zone.** The Parameter Store parameter `/org/dns/ZoneId` must hold the ID of
-   the Route 53 hosted zone that `agent-test-claude.sandbox.serverlessops.io` belongs to, in the deployment account.
+   the Route 53 hosted zone that `franklloydwrite.agents.platform.serverlessops.io` belongs to, in the deployment account.
 6. **Slack secrets.** The GitHub secrets `SLACK_SIGNING_SECRET` and `SLACK_BOT_TOKEN` must
    exist before the Slack receiving service is deployed. The Slack app's setup stores both;
    see [The Slack app](08-slack-app.md#first-time-setup). Without them `Main` deploys the
@@ -34,7 +34,7 @@ was set on this repository when it was created.
 
 | Parameter | Value | Purpose |
 | --- | --- | --- |
-| `Domain`, `System` | Fixed at creation | Organization identity |
+| `Domain`, `System` | `platform`, `engineering-agents` | Where the agent belongs in the organization's catalog |
 | `Component` | Repository name slug | Start of the runtime name |
 | `CodeBranch` | Branch slug | Rest of the runtime name |
 | `ContainerRepo` | `AWS_ECR_REPO` secret | Registry host of the agent image |
@@ -45,7 +45,7 @@ was set on this repository when it was created.
 | `AnthropicApiKey` | `ANTHROPIC_API_KEY` secret | The key the agent calls the Anthropic API with |
 | `ReasoningEffort` | `default` | How much the model reasons before answering |
 | `MaxPromptChars` | `16000` | Longest prompt the agent accepts. Raised from the default so a Slack thread's earlier messages fit. It applies to every caller of the agent. |
-| `Hostname` | `agent-test-claude.sandbox.serverlessops.io` | Hostname Slack sends events to |
+| `Hostname` | `franklloydwrite.agents.platform.serverlessops.io` | Hostname Slack sends events to |
 | `DnsZoneId` | `/org/dns/ZoneId` | Name of the Parameter Store parameter holding the hosted zone's ID |
 | `SlackSigningSecret` | `SLACK_SIGNING_SECRET` secret | The Slack signing secret. Hidden; kept in Secrets Manager by the stack. |
 | `SlackBotToken` | `SLACK_BOT_TOKEN` secret | The Slack bot token. Hidden; kept in Secrets Manager by the stack. |
@@ -57,7 +57,7 @@ override one:
 | --- | --- | --- |
 | `MaxPromptChars` | `4000` | Longest prompt accepted |
 | `LogLevel` | `INFO` | Agent log level |
-| `MemoryEventExpiryDays` | `14` | Days a conversation's messages and its session record are kept, and so how long a session can be picked up again. Also how old a Slack thread may be before TESTr-Claude asks for a new one, and so how long a session in a thread has to finish. |
+| `MemoryEventExpiryDays` | `14` | Days a conversation's messages and its session record are kept, and so how long a session can be picked up again. Also how old a Slack thread may be before FrankLloydWrite asks for a new one, and so how long a session in a thread has to finish. |
 | `GitHubOrg` | `ServerlessOpsIO` | The GitHub organisation whose public repositories the agent may read. It reads no other. Set it to an empty string and the agent reads none. |
 | `GitHubAppClientId` | from the variable `X_GITHUB_APP_CLIENT_ID` | The client ID of the agent's GitHub App. Empty turns publishing off. |
 | `GitHubAppPrivateKey` | from the secret `X_GITHUB_APP_PRIVATE_KEY_B64` | The app's private key, base64 on one line. Empty turns publishing off. See [GitHub](11-github.md). |
@@ -133,5 +133,6 @@ app definition service.
 
 ## Tags
 
-`cfn-tags.json` sets `org:domain`, `org:system` and `org:component` on the stack's resources.
+`cfn-tags.json` sets `org:domain` to `platform`, `org:system` to `engineering-agents` and
+`org:component` to the repository's name on the stack's resources.
 The deploy action adds `org:repo`, `org:branch` and `org:stackName`.

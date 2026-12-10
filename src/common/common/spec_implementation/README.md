@@ -44,7 +44,8 @@ deployed from `main`). Elsewhere the workflow runs and reports on the issue only
 
 ## The GitHub App
 
-The workflow has its own GitHub App, apart from the one that publishes documents. Its manifest is
+The workflow has its own GitHub App, `FrankLloydWrite Builder`, apart from `FrankLloydWrite`, the one
+that publishes documents. Its manifest is
 [`apps/github/implementation-manifest.json`](../../../../apps/github/implementation-manifest.json).
 
 | Permission | Access | Used for |
@@ -203,5 +204,5 @@ by the workflow, and removing them is a person's job.
 ## Follow-up
 
 Following pull requests from GitHub events, in place of or beside the scheduled rule, is tracked as
-research in [#10](https://github.com/ServerlessOpsIO/agent-testr-claude/issues/10). It is not part of
+research in [#10](https://github.com/ServerlessOpsIO/agent-franklloydwrite/issues/10). It is not part of
 this workflow and nothing here depends on it.
