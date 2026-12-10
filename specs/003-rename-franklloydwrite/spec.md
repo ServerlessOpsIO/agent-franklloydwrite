@@ -8,6 +8,12 @@
 
 **Input**: The repository and deployment account have already been updated, but the old agent identity still appears elsewhere. Rename the agent to `FrankLloydWrite`, set its domain to `platform` and its system to `engineering-agents`, and verify the result in GitHub documentation, Backstage, Slack, and GitHub apps.
 
+## Clarifications
+
+### Session 2026-09-04
+
+- Q: If the deployed Slack event hostname or CloudFormation stack name still contains the old agent name, must it be renamed for this feature to pass? → A: Rename both the Slack events hostname and the CloudFormation stack name. The old deployed instance was deleted and was in a different account from the new deployment.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Recognize the agent in documentation and the catalog (Priority: P1)
@@ -65,6 +71,7 @@ As a GitHub workspace member, I want to recognize the agent and its supporting a
 - **FR-003**: The existing Slack installation MUST display `FrankLloydWrite` for both the app and its bot and continue to respond as `FrankLloydWrite` when asked its name.
 - **FR-004**: All agent-related GitHub apps in the workspace MUST use the new agent name, retaining role qualifiers on supporting apps, and MUST refer directly to the renamed repository wherever they display a project link.
 - **FR-005**: The rename MUST preserve the existing Slack and GitHub app installations, permissions, and access, and MUST NOT repeat the completed repository rename or deployment-account change.
+- **FR-006**: The new deployment MUST use the new agent identity in both the Slack events hostname and the CloudFormation stack name.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -80,9 +87,10 @@ As a GitHub workspace member, I want to recognize the agent and its supporting a
 - **SC-002**: Review finds zero references that present the former name as the agent's current identity across maintained repository content and active agent surfaces, and zero current project links that rely on old-name redirects.
 - **SC-003**: Catalog review finds exactly one current entry for the agent, with the requested domain and system and working project and documentation links.
 - **SC-004**: An existing Slack user receives a reply identifying the agent as `FrankLloydWrite`, and the app review finds zero changes to existing installations, permissions, or repository access.
+- **SC-005**: The configured Slack events hostname and the deployed CloudFormation stack name both use the new agent identifier.
 
 ## Assumptions
 
-- No new dependencies. Verification uses the existing repository, deployment account, catalog, and workspace installations.
+- No new dependencies. Verification uses the existing repository, the designated deployment account, the catalog, and the existing workspace installations. The old deployed instance in the previous account has been deleted.
 - This is a rename and catalog classification change, not a change to agent capabilities. Existing role qualifiers distinguish supporting apps from the primary agent.
 - Current references include identity-bearing examples and test expectations; historical records and unrelated uses of the old strings are not renamed.
