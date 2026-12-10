@@ -13,7 +13,7 @@ description: "Dependency-ordered implementation and rollout tasks for the FrankL
 
 ## Phase 1: Setup
 
-- [ ] T001 Prepare the existing Python 3.14/Pipenv, Git, AWS CLI, and SAM CLI environment from `Pipfile`, `Pipfile.lock`, and [quickstart.md](quickstart.md) §1; retain existing dependencies.
+- [X] T001 Prepare the existing Python 3.14/Pipenv, Git, AWS CLI, and SAM CLI environment from `Pipfile`, `Pipfile.lock`, and [quickstart.md](quickstart.md) §1; retain existing dependencies.
 - [ ] T002 Coordinate authorized operators and restricted non-secret evidence storage using [quickstart.md](quickstart.md), `.github/workflows/main.yml`, and `.github/workflows/slack-app.yml`. Plan one implementation merge to `main` with the renamed AWS configuration and app definitions; do not pause Slack apply. Apply may run before the new receiver is ready (F1 remains open).
 
 ## Phase 2: Foundational (Blocking Prerequisites)
