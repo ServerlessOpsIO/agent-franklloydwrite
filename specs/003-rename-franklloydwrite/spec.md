@@ -18,6 +18,10 @@
 
 - Q: Should earlier specifications in Backstage still link to the agent after its catalog name changes? → A: Leave their catalog relationships unchanged as historical links, even if they no longer resolve.
 
+### Session 2026-12-20
+
+- Q: Should GitHub acceptance require a new action by each agent app to show FrankLloydWrite with the appropriate role qualifier, or is checking the app listings enough? → A: Verify GitHub app listings, project links, roles, permissions, and repository access without generating new activity.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Recognize the agent in documentation and the catalog (Priority: P1)
@@ -52,7 +56,7 @@ As a GitHub workspace member, I want to recognize the agent and its supporting a
 
 **Why this priority**: Users check app identities when reviewing repository access and app activity.
 
-**Independent Test**: Inspect the agent-related app installations in the GitHub workspace and compare their display names, roles, and repository access with the existing installations.
+**Independent Test**: Inspect the agent-related GitHub app listings and project links. Verify display names and compare roles, permissions, and repository access with the pre-rename installations without generating new GitHub activity.
 
 **Acceptance Scenarios**:
 
