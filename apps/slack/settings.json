@@ -1,3 +1,3 @@
 {
-  "event_request_url": "https://agent-franklloydwrite.sandbox.serverlessops.io/slack/events"
+  "event_request_url": "https://franklloydwrite.agents.platform.serverlessops.io/slack/events"
 }

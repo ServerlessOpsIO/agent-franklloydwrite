@@ -284,7 +284,7 @@ To stop FrankLloydWrite answering without removing anything:
 
 To connect it again, put the address back and merge, then verify the address in Slack
 again as in step 2 of the first-time setup. The address does not change when the stack is
-rebuilt: it is `https://agent-franklloydwrite.sandbox.serverlessops.io/slack/events`.
+rebuilt: it is `https://franklloydwrite.agents.platform.serverlessops.io/slack/events`.
 
 ## Limits
 

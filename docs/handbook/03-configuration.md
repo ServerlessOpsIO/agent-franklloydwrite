@@ -18,7 +18,7 @@ Do these once before the first deployment.
    It holds the CI/CD account's registry host, for example
    `123456789012.dkr.ecr.us-east-1.amazonaws.com`.
 5. **The hosted zone.** The Parameter Store parameter `/org/dns/ZoneId` must hold the ID of
-   the Route 53 hosted zone that `agent-franklloydwrite.sandbox.serverlessops.io` belongs to, in the deployment account.
+   the Route 53 hosted zone that `franklloydwrite.agents.platform.serverlessops.io` belongs to, in the deployment account.
 6. **Slack secrets.** The GitHub secrets `SLACK_SIGNING_SECRET` and `SLACK_BOT_TOKEN` must
    exist before the Slack receiving service is deployed. The Slack app's setup stores both;
    see [The Slack app](08-slack-app.md#first-time-setup). Without them `Main` deploys the
@@ -45,7 +45,7 @@ was set on this repository when it was created.
 | `AnthropicApiKey` | `ANTHROPIC_API_KEY` secret | The key the agent calls the Anthropic API with |
 | `ReasoningEffort` | `default` | How much the model reasons before answering |
 | `MaxPromptChars` | `16000` | Longest prompt the agent accepts. Raised from the default so a Slack thread's earlier messages fit. It applies to every caller of the agent. |
-| `Hostname` | `agent-franklloydwrite.sandbox.serverlessops.io` | Hostname Slack sends events to |
+| `Hostname` | `franklloydwrite.agents.platform.serverlessops.io` | Hostname Slack sends events to |
 | `DnsZoneId` | `/org/dns/ZoneId` | Name of the Parameter Store parameter holding the hosted zone's ID |
 | `SlackSigningSecret` | `SLACK_SIGNING_SECRET` secret | The Slack signing secret. Hidden; kept in Secrets Manager by the stack. |
 | `SlackBotToken` | `SLACK_BOT_TOKEN` secret | The Slack bot token. Hidden; kept in Secrets Manager by the stack. |

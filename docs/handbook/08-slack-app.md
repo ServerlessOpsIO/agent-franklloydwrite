@@ -188,7 +188,7 @@ removed permission until it is next installed is not known.
 
 ## Supplying the event delivery address
 
-The address is set: it is the receiving service's, `https://agent-franklloydwrite.sandbox.serverlessops.io/slack/events`. These steps
+The address is set: it is the receiving service's, `https://franklloydwrite.agents.platform.serverlessops.io/slack/events`. These steps
 apply if it is ever emptied and put back, or changed.
 
 1. Set `event_request_url` in `apps/slack/settings.json` to the service's `https://` address.

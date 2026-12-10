@@ -362,7 +362,7 @@ def test_apply_does_not_call_slacks_added_defaults_a_change(run):
     assert "outside the pipeline" not in run.summary
 
 
-ADDRESS = "https://agent-franklloydwrite.sandbox.serverlessops.io/slack/events"
+ADDRESS = "https://franklloydwrite.agents.platform.serverlessops.io/slack/events"
 EVENTS = ["app_mention", "message.im", "message.channels", "message.groups"]
 
 

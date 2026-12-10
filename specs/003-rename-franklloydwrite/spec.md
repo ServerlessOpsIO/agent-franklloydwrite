@@ -30,6 +30,10 @@
 
 - The tracked supporting GitHub app is named `FrankLloydWrite Builder`. Its qualifier changes from `Implementer` to `Builder`; its role, permissions, and access do not. Any other supporting app keeps its existing qualifier.
 
+### Adopted decision — Events hostname
+
+- The agent's hostname is `franklloydwrite.agents.platform.serverlessops.io`, so Slack's events go to `https://franklloydwrite.agents.platform.serverlessops.io/slack/events`. This replaces the earlier plan to keep the `sandbox.serverlessops.io` suffix. The path stays `/slack/events`.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Recognize the agent in documentation and the catalog (Priority: P1)

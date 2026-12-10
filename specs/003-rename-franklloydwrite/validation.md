@@ -53,7 +53,15 @@ Still to confirm in Backstage: that `system:default/engineering-agents` exists a
 So `agent-franklloydwrite-main` has not been deployed yet, and a stack that holds the old hostname was
 still present in the deployment account on 2026-12-10. The new hostname does not collide with it, but the
 owner of that account should confirm what that stack is before the first deployment, and that nothing
-already holds `agent-franklloydwrite.sandbox.serverlessops.io`.
+already holds `franklloydwrite.agents.platform.serverlessops.io`.
+
+The hostname was set to `franklloydwrite.agents.platform.serverlessops.io` by the owner's decision, in
+place of the `sandbox.serverlessops.io` suffix the plan kept. The template validates the certificate and
+creates the DNS record in the hosted zone named by `/org/dns/ZoneId`. That zone has to contain the new
+hostname, for example `agents.platform.serverlessops.io` or `platform.serverlessops.io`. If it is still
+the `sandbox.serverlessops.io` zone, the first deployment will wait on the certificate and fail. This
+was not checked: it needs the deployment account. The checklist item CHK010, the research notes and
+the text of T015 still give the earlier hostname or suffix; they are records and were not edited.
 
 ### T005: Slack app (open)
 
@@ -105,7 +113,7 @@ Run at commit `90bd708`, which holds every repository change of the rename.
 | `sam validate --lint`, `cfn-lint template.yaml` | Valid, no findings |
 
 The built Slack manifest names the app and its bot `FrankLloydWrite` and sends events to
-`https://agent-franklloydwrite.sandbox.serverlessops.io/slack/events`. Its scopes and events are those in
+`https://franklloydwrite.agents.platform.serverlessops.io/slack/events`. Its scopes and events are those in
 the T005 table above, unchanged.
 
 The supporting app is named `FrankLloydWrite Builder`: by the owner's decision its qualifier changes from
@@ -118,7 +126,7 @@ table above, and both webhooks are still inactive.
 
 `cfn-parameters.json` and `cfn-tags.json`, resolved as the deploy action resolves them for `main`, give
 domain `platform`, system `engineering-agents`, component `agent-franklloydwrite`, runtime name
-`agent_franklloydwrite_main` and hostname `agent-franklloydwrite.sandbox.serverlessops.io`.
+`agent_franklloydwrite_main` and hostname `franklloydwrite.agents.platform.serverlessops.io`.
 
 The comparison T019 asks for is against the T005 inventory. That inventory is not taken yet, so the
 comparison here is against the tracked definition. It has to be repeated against what Slack shows.
