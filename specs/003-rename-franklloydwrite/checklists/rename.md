@@ -22,7 +22,7 @@
 - [x] CHK007 Are legacy-name variants defined by whether they identify this agent, with genuine Claude model/SDK references and explicitly historical records excluded? [Clarity, Spec §Edge Cases, Spec §Assumptions]
 - [x] CHK008 Is a direct project link defined by its original target (the canonical renamed repository or a valid subpath), rather than by the final destination after an old-name redirect? [Clarity, Spec §FR-001, Spec §FR-004, Spec §SC-002, Identity Surfaces Contract]
 - [x] CHK009 Do the naming requirements distinguish the unqualified primary GitHub app from supporting apps that must retain their existing role qualifiers, with `FrankLloydWrite Implementer` identified as the tracked example? [Clarity, Spec §FR-004, Spec §User Story 3, Identity Surfaces Contract]
-- [ ] CHK010 Are the production identifiers unambiguous across the spec and plan contract: stack `agent-franklloydwrite-main` and Slack events URL `https://agent-franklloydwrite.sandbox.serverlessops.io/slack/events`, with the existing event path retained? [Clarity, Spec §FR-006, Spec §SC-005, Identity Surfaces Contract]
+- [x] CHK010 Are the production identifiers unambiguous across the spec and plan contract: stack `agent-franklloydwrite-main` and Slack events URL `https://agent-franklloydwrite.sandbox.serverlessops.io/slack/events`, with the existing event path retained? [Clarity, Spec §FR-006, Spec §SC-005, Identity Surfaces Contract]
 
 ## Requirement Consistency
 
