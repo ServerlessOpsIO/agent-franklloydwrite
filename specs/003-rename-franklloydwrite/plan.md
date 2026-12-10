@@ -6,7 +6,7 @@
 
 ## Summary
 
-Update the agent's current identity in GitHub documentation, Backstage, Slack and GitHub app settings without replacing any installation, changing access, or repeating the repository or account move. Publish the catalog entry under `engineering-agents` in `platform`; deploy the renamed CloudFormation stack and Slack events hostname before switching the existing Slack installation to the new URL. Keep earlier spec catalog relationships historical. Use the existing delivery and publishing tools rather than introducing a new integration or changing agent capabilities.
+Update the agent's identity across GitHub documentation, Backstage, Slack and GitHub apps. Tom will delete the old apps; FrankLloydWrite will use new app registrations and installations with the same roles, permissions and access. Merge the rename once and deploy the renamed CloudFormation stack and Slack events hostname as a first deployment in the designated account. Keep earlier Backstage relationships historical. Do not repeat the repository rename or account move or change agent capabilities.
 
 ## Technical Context
 
@@ -16,11 +16,11 @@ Update the agent's current identity in GitHub documentation, Backstage, Slack an
 | Primary dependencies | Existing Claude Agent SDK and Bedrock AgentCore runtime, AWS SAM/CloudFormation, GitHub Actions, Backstage/TechDocs, Slack manifest tooling and GitHub App manifests/settings. No additions. |
 | Storage | Existing repository files and service-managed app/catalog metadata. No application schema or data migration. |
 | Testing | Existing pytest suite, Slack manifest offline checks, SAM lint, contextual old-name audit and live surface checks against a pre-change baseline. |
-| Target platform | GitHub repository and org, Backstage catalog, existing Slack installation, designated AWS deployment account (AgentCore, Lambda and HTTPS events endpoint). |
+| Target platform | GitHub repository and org, Backstage catalog, existing Slack workspace with a new installation, designated AWS deployment account (AgentCore, Lambda and HTTPS events endpoint). |
 | Project type | Deployed conversational agent plus operational documentation and configuration. |
-| Performance goals | No new performance targets or behavioral changes; existing Slack user must still get a reply after the cutover. |
-| Constraints | Preserve installed identities, scopes, grants and repository access; no GitHub app activity for proof; no replacement app or account move; do not rewrite historical relationships. |
-| Scale/scope | One agent, one current Backstage Component, one existing Slack installation for the workspace, two tracked GitHub app definitions plus all additional live agent apps identified at baseline, one renamed production stack and events hostname. |
+| Performance goals | No new performance targets or behavioral changes; a previously authorized Slack user must get a reply from the new app. |
+| Constraints | Carry forward existing roles, scopes, grants and repository access to the new installations; no GitHub app activity for proof; no account move; do not rewrite historical relationships. |
+| Scale/scope | One agent, one current Backstage Component, one new Slack installation for the workspace, replacement GitHub apps for both tracked definitions and all additional live agent apps identified at baseline, one renamed production stack and events hostname. |
 
 ## Constitution Check
 
@@ -68,10 +68,10 @@ See [research.md](research.md) for five decisions covering naming and audit scop
 
 ## Phase 1: Design and rollout approach
 
-1. **Baseline before edits.** Confirm the canonical repo, catalog System/Domain, designated AWS account/region and current stack/DNS ownership. Inventory existing Slack and GitHub app identities and permissions per the [data model](data-model.md); record no credentials. Missing baseline or conflicting ownership blocks rollout.
-2. **Stage repository and AWS updates (FR-001/002/006).** Update current docs, persona, metadata and identity-bearing fixtures. Align deployment parameters/tags, local SAM base name, handbook and README with the effective CI name and new DNS label. Keep the existing deploy account, branch naming derivation and DNS zone. Publish the root component and TechDocs under the new key, refresh Backstage and reconcile any stale duplicate. Update spec 003's current relationship while preserving historical specs. Deploy through `Main`, keeping Slack manifest/settings changes off `main` until the new stack and receiver are ready.
-3. **Update installations in place (FR-003/004/005).** Publish the Slack manifest/settings change through `Slack app` `apply` only after DNS/TLS and the receiver are provisioned. Verify Slack's challenge and test the existing user path. Update both tracked GitHub app manifests; app owners edit labels and project links on existing live apps through settings, not the creation script. An unavailable display name or a change requiring reinstallation or extra grants blocks acceptance; do not substitute an unapproved identity or replacement app.
-4. **Verify and record.** Follow the [surface contract](contracts/identity-surfaces.md) and [quickstart](quickstart.md) for checks against FR-001–006 and SC-001–005. Do not accept stale service listings, new GitHub app activity as evidence, or old-name redirects. If an in-place update fails, repair/reapply on the same installation and repeat verification; never restore an unverified or deleted endpoint as a fallback.
+1. **Baseline before deletion.** Confirm the canonical repo, catalog System/Domain, designated AWS account/region and stack/DNS ownership. Capture non-secret evidence of existing Slack and GitHub app roles, permissions and access before Tom deletes the old apps. Missing baseline or conflicting ownership blocks rollout.
+2. **Merge the rename once (FR-001/002/006).** Include the renamed AWS deployment configuration in the same merge as the documentation, catalog, app definitions, persona and matching fixtures. Deploy the new stack and receiver through `Main` in the designated account. Publish Backstage and TechDocs under `engineering-agents` in `platform`; reconcile any stale duplicate and update spec 003's current relationship while preserving earlier relationships.
+3. **Install new apps (FR-003/004/005).** Authorized operators create and install the new Slack app and each replacement GitHub app, including supporting apps outside the tracked manifests. Carry forward the existing roles, scopes, permissions and access. Verify the new receiver's DNS, TLS and reachability before verifying the Slack event subscription. New app and installation IDs are expected; they are not acceptance invariants.
+4. **Verify and record.** Verify the four published or installed surfaces and the new stack/receiver against FR-001–006 and SC-001–005. Do not accept stale service listings, new GitHub app activity as evidence, or old-name redirects. The deleted deployment is not a rollback target. The first-deployment failure procedure and the Slack workflow readiness dependency remain under review (CHK023 and CHK026).
 
 ## Complexity Tracking
 
