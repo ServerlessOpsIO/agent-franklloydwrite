@@ -83,3 +83,38 @@ The two tracked definitions:
 A manifest is used once, to create an app. It does not show what an app has since been granted, where it
 is installed, or whether other agent apps exist. Still to record from GitHub before deletion: every agent
 app and installation with its IDs, owner, granted permissions, repository selection and project links.
+
+## Phases 3 to 5: what changed in the repository
+
+| Phase | Done | Open, and why |
+|---|---|---|
+| 3, documentation and catalog | T007–T010 | T011–T013: refreshing Backstage, publishing TechDocs under the new key and checking the published pages come after the merge, and need the catalog's owner. |
+| 4, Slack and deployment | T014–T019 | T020–T023: the merge, the first deployment, the new Slack app and the reply to an existing user are operators' steps. |
+| 5, GitHub apps | T024–T027 | T028–T029: creating and installing the apps, and checking their listings, are the owners' steps. |
+
+### T019 and T027: the combined candidate
+
+Run at commit `90bd708`, which holds every repository change of the rename.
+
+| Command | Result |
+|---|---|
+| `pipenv run test-unit` | 1718 passed, 5 skipped, as before the change |
+| `pipenv run slack-app check` | The app definition passed the offline check |
+| `pipenv run github-app manifest` | Prints the primary manifest, named `FrankLloydWrite` |
+| `python3 -m json.tool apps/github/implementation-manifest.json` | Parses; named `FrankLloydWrite Implementer` |
+| `sam validate --lint`, `cfn-lint template.yaml` | Valid, no findings |
+
+The built Slack manifest names the app and its bot `FrankLloydWrite` and sends events to
+`https://agent-franklloydwrite.sandbox.serverlessops.io/slack/events`. Its scopes and events are those in
+the T005 table above, unchanged.
+
+Both GitHub manifests differ from `main` in the name and the two links only. Each link is
+`https://github.com/ServerlessOpsIO/agent-franklloydwrite`. Permissions and events are those in the T006
+table above, and both webhooks are still inactive.
+
+`cfn-parameters.json` and `cfn-tags.json`, resolved as the deploy action resolves them for `main`, give
+domain `platform`, system `engineering-agents`, component `agent-franklloydwrite`, runtime name
+`agent_franklloydwrite_main` and hostname `agent-franklloydwrite.sandbox.serverlessops.io`.
+
+The comparison T019 asks for is against the T005 inventory. That inventory is not taken yet, so the
+comparison here is against the tracked definition. It has to be repeated against what Slack shows.
