@@ -58,10 +58,10 @@ Missing access, incomplete inventory, a missing or misclassified System, or conf
 
 **Goal**: Install newly created apps for every inventoried role with the same permissions and repository access (FR-004/005). Use live listings and direct project links, not new app activity, as evidence.
 
-- [ ] T024 [P] Update the primary label and project URL in `apps/github/manifest.json` per [data-model.md](data-model.md): `GitHub app and installation.role qualifier`, `GitHub app and installation.display label`, and `GitHub app and installation.project URLs`. Preserve disabled webhooks, events, and default permissions.
-- [ ] T025 [P] Apply those same fields and invariants to `apps/github/implementation-manifest.json` for the supporting app.
-- [ ] T026 [P] Align identity assertions in `tests/unit/test_github_app_setup.py` with the primary manifest; retain safety assertions and do not invoke app creation as a test.
-- [ ] T027 Validate both GitHub manifests per [quickstart.md](quickstart.md) §2: print the primary, parse the supporting JSON separately, and check names, links, permissions, events, and disabled webhooks.
+- [X] T024 [P] Update the primary label and project URL in `apps/github/manifest.json` per [data-model.md](data-model.md): `GitHub app and installation.role qualifier`, `GitHub app and installation.display label`, and `GitHub app and installation.project URLs`. Preserve disabled webhooks, events, and default permissions.
+- [X] T025 [P] Apply those same fields and invariants to `apps/github/implementation-manifest.json` for the supporting app.
+- [X] T026 [P] Align identity assertions in `tests/unit/test_github_app_setup.py` with the primary manifest; retain safety assertions and do not invoke app creation as a test.
+- [X] T027 Validate both GitHub manifests per [quickstart.md](quickstart.md) §2: print the primary, parse the supporting JSON separately, and check names, links, permissions, events, and disabled webhooks.
 - [ ] T028 After T020, have authorized owners create and install the new apps for each role from T006, including apps not tracked in Git. Per [data-model.md](data-model.md), record `GitHub app and installation.Stable app ID` and `GitHub app and installation.installation IDs and owners` for the new apps; preserve `GitHub app and installation.role qualifier`, `GitHub app and installation.granted permissions`, and `GitHub app and installation.repository-selection mode and selected repositories` from the baseline. Use the new `GitHub app and installation.display label` and `GitHub app and installation.project URLs`. Block acceptance if the required label or equivalent access cannot be obtained.
 - [ ] T029 Recheck listings and original project-link targets against T006 per [quickstart.md](quickstart.md) §4. New IDs are expected; stale listings, redirecting project links, or changed roles, permissions, or repository access fail. Do not generate app activity for evidence (SC-001/002/004).
 

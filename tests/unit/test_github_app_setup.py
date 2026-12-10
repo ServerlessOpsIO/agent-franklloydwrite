@@ -12,6 +12,7 @@ import pytest
 from common.github import app as github_app
 import github_app_setup as setup
 
+PROJECT = "https://github.com/ServerlessOpsIO/agent-franklloydwrite"
 PEM = "-----BEGIN RSA PRIVATE KEY-----\nKEY-LINE-ONE\nKEY-LINE-TWO\n-----END RSA PRIVATE KEY-----\n"
 ANSWER = {
     "id": 7, "name": "Dee", "slug": "dee", "html_url": "https://github.com/apps/dee",
@@ -48,7 +49,9 @@ def test_the_manifest_asks_for_exactly_what_the_agent_uses():
     assert manifest["default_events"] == []
     assert manifest["hook_attributes"]["active"] is False
     assert "workflows" not in manifest["default_permissions"]
-    assert manifest["name"] == "TESTr-Claude" and manifest["url"].startswith("https://github.com/")
+    assert manifest["name"] == "FrankLloydWrite"
+    # The project link is the repository itself, not a former name that redirects to it.
+    assert manifest["url"] == manifest["hook_attributes"]["url"] == PROJECT
     assert "redirect_url" not in manifest  # added when it is sent, to wherever this computer listens
 
 
