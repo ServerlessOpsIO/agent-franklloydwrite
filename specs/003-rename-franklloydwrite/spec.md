@@ -14,6 +14,10 @@
 
 - Q: If the deployed Slack event hostname or CloudFormation stack name still contains the old agent name, must it be renamed for this feature to pass? → A: Rename both the Slack events hostname and the CloudFormation stack name. The old deployed instance was deleted and was in a different account from the new deployment.
 
+### Session 2026-09-12
+
+- Q: Should earlier specifications in Backstage still link to the agent after its catalog name changes? → A: Leave their catalog relationships unchanged as historical links, even if they no longer resolve.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Recognize the agent in documentation and the catalog (Priority: P1)
@@ -60,14 +64,14 @@ As a GitHub workspace member, I want to recognize the agent and its supporting a
 - A match for `TESTr-Claude`, `agent-test-claude`, `agent-testr-claude`, or a case or format variant counts when it refers to this agent. A reference to Claude as the underlying model or SDK does not count.
 - When the service requires a normalized identifier rather than a display label, the identifier represents the new name in the service's accepted format; users still see `FrankLloydWrite` as the agent name where display names are supported.
 - An old repository link that still works via redirect fails the current-link check. A stale listing after publishing also fails acceptance until users see the new identity.
-- Historical messages, commits, and records explicitly describing the former identity are not rewritten. Material that still presents it as the current identity is in scope.
+- Historical messages, commits, and records explicitly describing the former identity are not rewritten. Backstage relationships from earlier specification entries are historical and are not subject to current-link checks, even if they no longer resolve. Other material that still presents the former name as the current identity is in scope.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
 - **FR-001**: All active references to this agent's former identity MUST use `FrankLloydWrite` or its surface-appropriate identifier. This applies across maintained repository content and active service surfaces, including identity-bearing documentation, configuration, examples, and test expectations. References to the project MUST point directly to the already-renamed repository.
-- **FR-002**: Backstage MUST show a single current component for `FrankLloydWrite`, with system `engineering-agents` and domain `platform`, and working links to the renamed repository and the agent's documentation.
+- **FR-002**: Backstage MUST show a single current component for `FrankLloydWrite`, with system `engineering-agents` and domain `platform`, and working links to the renamed repository and the agent's documentation. Catalog relationships from earlier specification entries to the former component MUST remain unchanged; these historical links may no longer resolve.
 - **FR-003**: The existing Slack installation MUST display `FrankLloydWrite` for both the app and its bot and continue to respond as `FrankLloydWrite` when asked its name.
 - **FR-004**: All agent-related GitHub apps in the workspace MUST use the new agent name, retaining role qualifiers on supporting apps, and MUST refer directly to the renamed repository wherever they display a project link.
 - **FR-005**: The rename MUST preserve the existing Slack and GitHub app installations, permissions, and access, and MUST NOT repeat the completed repository rename or deployment-account change.
