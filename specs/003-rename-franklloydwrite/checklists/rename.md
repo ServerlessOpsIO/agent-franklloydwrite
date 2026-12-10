@@ -42,16 +42,16 @@
 ## Scenario and Edge Case Coverage
 
 - [x] CHK020 Are primary and alternate identity cases covered, including exact display labels, normalized identifiers, and role-qualified supporting app names? [Coverage, Spec §FR-001, Spec §FR-004, Spec §Edge Cases]
-- [ ] CHK021 Are stale published listings, duplicate Backstage components, and missing current TechDocs explicit acceptance failures, rather than acceptable consequences of publication delay? [Coverage, Spec §Edge Cases, Spec §SC-003, Quickstart §4]
+- [x] CHK021 Are stale published listings, duplicate Backstage components, and missing current TechDocs explicit acceptance failures, rather than acceptable consequences of publication delay? [Coverage, Spec §Edge Cases, Spec §SC-003, Quickstart §4]
 - [x] CHK022 Are blocking conditions defined for an unavailable required app name or a new installation that would require broader grants? [Exception Coverage, Spec §FR-005, Plan §Phase 1]
 - [x] CHK023 Do recovery requirements define when acceptance is blocked and what access must remain unchanged if the new Slack app cannot verify its event URL or deliver a reply, and exclude the deleted deployment as a rollback target? [Recovery, Plan §Phase 1]
 
 ## Dependencies, Assumptions, and Non-Functional Constraints
 
-- [ ] CHK024 Are prerequisite ownership and access requirements stated for the designated AWS account/region and its DNS and stack, the target catalog entities, and the existing Slack and GitHub installations? [Dependency, Spec §Assumptions, Plan §Phase 1, Quickstart §1]
-- [ ] CHK025 Does the plan define the baseline needed to prove identity and access invariants for every installation, including how missing or incomparable baseline evidence affects acceptance? [Completeness, Spec §FR-005, Spec §SC-004, Plan §Phase 1, Identity Surfaces Contract]
+- [x] CHK024 Are prerequisite ownership and access requirements stated for the designated AWS account/region and its DNS and stack, the target catalog entities, and the existing Slack and GitHub installations? [Dependency, Spec §Assumptions, Plan §Phase 1, Quickstart §1]
+- [x] CHK025 Does the plan define the baseline needed to prove identity and access invariants for every installation, including how missing or incomparable baseline evidence affects acceptance? [Completeness, Spec §FR-005, Spec §SC-004, Plan §Phase 1, Identity Surfaces Contract]
 - [x] CHK026 Do the requirements make DNS, TLS, and deployed receiver reachability prerequisites for sign-off on the new Slack installation? [Dependency, Spec §FR-003, Spec §FR-006, Plan §Phase 1, Quickstart §3]
-- [ ] CHK027 Are the non-functional boundaries explicit: no new capabilities or dependencies, no changes to Slack signing/authentication or event schema, and no credentials in review evidence? [Non-Functional Requirements, Spec §Assumptions, Plan §Phase 1, Identity Surfaces Contract]
+- [x] CHK027 Are the non-functional boundaries explicit: no new capabilities or dependencies, no changes to Slack signing/authentication or event schema, and no credentials in review evidence? [Non-Functional Requirements, Spec §Assumptions, Plan §Phase 1, Identity Surfaces Contract]
 
 ## Notes
 
