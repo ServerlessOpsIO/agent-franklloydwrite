@@ -10,9 +10,9 @@
 
 ## Requirement Completeness
 
-- [ ] CHK001 Are active identity-bearing references scoped beyond the named files and services, including maintained documentation, configuration, examples, and test expectations? [Completeness, Spec §FR-001, Plan §Project Structure]
-- [ ] CHK002 Are the published GitHub README and handbook both explicitly covered for the canonical display name and direct project links? [Completeness, Spec §User Story 1, Spec §FR-001]
-- [ ] CHK003 Does GitHub app scope include every live agent-related installation, including supporting apps not represented by the two tracked manifests? [Completeness, Spec §FR-004, Plan §Technical Context]
+- [x] CHK001 Are active identity-bearing references scoped beyond the named files and services, including maintained documentation, configuration, examples, and test expectations? [Completeness, Spec §FR-001, Plan §Project Structure]
+- [x] CHK002 Are the published GitHub README and handbook both explicitly covered for the canonical display name and direct project links? [Completeness, Spec §User Story 1, Spec §FR-001]
+- [x] CHK003 Does GitHub app scope include every live agent-related installation, including supporting apps not represented by the two tracked manifests? [Completeness, Spec §FR-004, Plan §Technical Context]
 - [ ] CHK004 Does the Slack requirement cover the installed app label, bot label, and the agent's self-identification as distinct identity surfaces? [Completeness, Spec §FR-003, Spec §User Story 2]
 - [ ] CHK005 Are the Slack events hostname and CloudFormation stack rename both required in the designated deployment account, without repeating the repo rename or account move? [Completeness, Spec §FR-005, Spec §FR-006, Spec §Assumptions]
 
