@@ -32,7 +32,7 @@ def test_the_manifest_asks_for_exactly_what_the_workflow_uses():
     for never in ("workflows", "administration", "actions"):
         assert never not in manifest["default_permissions"]
     # The supporting app carries the agent's name with its role, and links straight to the project.
-    assert manifest["name"] == "FrankLloydWrite Implementer"
+    assert manifest["name"] == "FrankLloydWrite Builder"
     assert manifest["hook_attributes"]["active"] is False
     assert manifest["url"] == manifest["hook_attributes"]["url"] == (
         "https://github.com/ServerlessOpsIO/agent-franklloydwrite")

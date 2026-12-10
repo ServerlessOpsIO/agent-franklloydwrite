@@ -101,12 +101,16 @@ Run at commit `90bd708`, which holds every repository change of the rename.
 | `pipenv run test-unit` | 1718 passed, 5 skipped, as before the change |
 | `pipenv run slack-app check` | The app definition passed the offline check |
 | `pipenv run github-app manifest` | Prints the primary manifest, named `FrankLloydWrite` |
-| `python3 -m json.tool apps/github/implementation-manifest.json` | Parses; named `FrankLloydWrite Implementer` |
+| `python3 -m json.tool apps/github/implementation-manifest.json` | Parses; named `FrankLloydWrite Builder` |
 | `sam validate --lint`, `cfn-lint template.yaml` | Valid, no findings |
 
 The built Slack manifest names the app and its bot `FrankLloydWrite` and sends events to
 `https://agent-franklloydwrite.sandbox.serverlessops.io/slack/events`. Its scopes and events are those in
 the T005 table above, unchanged.
+
+The supporting app is named `FrankLloydWrite Builder`: by the owner's decision its qualifier changes from
+`Implementer` to `Builder`, and nothing else about it does. The checklist item CHK009 and the research
+notes still give the earlier example name; they are records of the review and were not edited.
 
 Both GitHub manifests differ from `main` in the name and the two links only. Each link is
 `https://github.com/ServerlessOpsIO/agent-franklloydwrite`. Permissions and events are those in the T006

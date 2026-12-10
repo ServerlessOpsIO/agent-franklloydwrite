@@ -44,7 +44,7 @@ deployed from `main`). Elsewhere the workflow runs and reports on the issue only
 
 ## The GitHub App
 
-The workflow has its own GitHub App, `FrankLloydWrite Implementer`, apart from `FrankLloydWrite`, the one
+The workflow has its own GitHub App, `FrankLloydWrite Builder`, apart from `FrankLloydWrite`, the one
 that publishes documents. Its manifest is
 [`apps/github/implementation-manifest.json`](../../../../apps/github/implementation-manifest.json).
 
