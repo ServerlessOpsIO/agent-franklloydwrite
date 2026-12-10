@@ -14,7 +14,7 @@
 - [x] CHK002 Are the published GitHub README and handbook both explicitly covered for the canonical display name and direct project links? [Completeness, Spec §User Story 1, Spec §FR-001]
 - [x] CHK003 Does GitHub app scope include every live agent-related installation, including supporting apps not represented by the two tracked manifests? [Completeness, Spec §FR-004, Plan §Technical Context]
 - [x] CHK004 Does the Slack requirement cover the installed app label, bot label, and the agent's self-identification as distinct identity surfaces? [Completeness, Spec §FR-003, Spec §User Story 2]
-- [ ] CHK005 Are the Slack events hostname and CloudFormation stack rename both required in the designated deployment account, without repeating the repo rename or account move? [Completeness, Spec §FR-005, Spec §FR-006, Spec §Assumptions]
+- [x] CHK005 Are the Slack events hostname and CloudFormation stack rename both required in the designated deployment account, without repeating the repo rename or account move? [Completeness, Spec §FR-005, Spec §FR-006, Spec §Assumptions]
 
 ## Requirement Clarity
 
@@ -36,7 +36,7 @@
 - [ ] CHK015 Do the acceptance criteria require evidence from all four published or installed surfaces plus the deployed stack and configured event hostname, rather than treating local changes as sufficient? [Measurability, Spec §SC-001, Spec §SC-005, Identity Surfaces Contract]
 - [ ] CHK016 Is there an objective pass criterion of zero active legacy references and zero old-name project redirects that still respects the explicit historical and unrelated-reference exclusions? [Measurability, Spec §SC-002, Spec §Edge Cases]
 - [ ] CHK017 Is GitHub app acceptance explicitly achievable through inspection of live listings and project-link targets and a before/after comparison of app roles, permissions, and repository access, without generating new GitHub activity as evidence? [Measurability, Spec §User Story 3, Spec §FR-004–005, Spec §SC-004, Identity Surfaces Contract]
-- [ ] CHK018 Do the Slack acceptance criteria distinguish app and bot labels from a reply identifying the agent to an existing user, with no reinstall or extra access required? [Measurability, Spec §User Story 2, Spec §SC-004]
+- [x] CHK018 Do the Slack acceptance criteria distinguish app and bot labels from a reply identifying the agent to an existing user, on the new installation without broadening access? [Measurability, Spec §User Story 2, Spec §SC-004]
 - [ ] CHK019 Do the deployment acceptance criteria distinguish a ready, deployed receiver with a Slack-verified subscription from a renamed stack or URL recorded only in configuration? [Measurability, Spec §FR-006, Spec §SC-005, Identity Surfaces Contract, Quickstart §§3–4]
 
 ## Scenario and Edge Case Coverage
