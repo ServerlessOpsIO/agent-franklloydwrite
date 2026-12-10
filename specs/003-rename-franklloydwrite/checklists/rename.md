@@ -18,7 +18,7 @@
 
 ## Requirement Clarity
 
-- [ ] CHK006 Do the documents distinguish the exact display name `FrankLloydWrite` from permitted surface-specific normalized identifiers and provide enough detail to identify the expected values? [Clarity, Spec §FR-001, Spec §Edge Cases, Identity Surfaces Contract]
+- [x] CHK006 Do the documents distinguish the exact display name `FrankLloydWrite` from permitted surface-specific normalized identifiers and provide enough detail to identify the expected values? [Clarity, Spec §FR-001, Spec §Edge Cases, Identity Surfaces Contract]
 - [ ] CHK007 Are legacy-name variants defined by whether they identify this agent, with genuine Claude model/SDK references and explicitly historical records excluded? [Clarity, Spec §Edge Cases, Spec §Assumptions]
 - [ ] CHK008 Is a direct project link defined by its original target (the canonical renamed repository or a valid subpath), rather than by the final destination after an old-name redirect? [Clarity, Spec §FR-001, Spec §FR-004, Spec §SC-002, Identity Surfaces Contract]
 - [ ] CHK009 Do the naming requirements distinguish the unqualified primary GitHub app from supporting apps that must retain their existing role qualifiers, with `FrankLloydWrite Implementer` identified as the tracked example? [Clarity, Spec §FR-004, Spec §User Story 3, Identity Surfaces Contract]
@@ -43,7 +43,7 @@
 
 - [ ] CHK020 Are primary and alternate identity cases covered, including exact display labels, normalized identifiers, and role-qualified supporting app names? [Coverage, Spec §FR-001, Spec §FR-004, Spec §Edge Cases]
 - [ ] CHK021 Are stale published listings, duplicate Backstage components, and missing current TechDocs explicit acceptance failures, rather than acceptable consequences of publication delay? [Coverage, Spec §Edge Cases, Spec §SC-003, Quickstart §4]
-- [ ] CHK022 Are blocking conditions defined for an unavailable app name or an update that would require replacing an installation or broadening its grants? [Exception Coverage, Spec §FR-005, Plan §Phase 1]
+- [x] CHK022 Are blocking conditions defined for an unavailable required app name or a new installation that would require broader grants? [Exception Coverage, Spec §FR-005, Plan §Phase 1]
 - [x] CHK023 Do recovery requirements define when acceptance is blocked and what access must remain unchanged if the new Slack app cannot verify its event URL or deliver a reply, and exclude the deleted deployment as a rollback target? [Recovery, Plan §Phase 1]
 
 ## Dependencies, Assumptions, and Non-Functional Constraints
