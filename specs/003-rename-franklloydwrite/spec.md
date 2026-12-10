@@ -18,7 +18,7 @@
 
 - Q: Should earlier specifications in Backstage still link to the agent after its catalog name changes? → A: Leave their catalog relationships unchanged as historical links, even if they no longer resolve.
 
-### Session 2026-12-20
+### Adopted decision — GitHub app verification
 
 - Q: Should GitHub acceptance require a new action by each agent app to show FrankLloydWrite with the appropriate role qualifier, or is checking the app listings enough? → A: Verify GitHub app listings, project links, roles, permissions, and repository access without generating new activity.
 
