@@ -1,6 +1,8 @@
 # Research: Rename to FrankLloydWrite
 
-Repository inspection only; no AWS, Backstage, Slack, or GitHub workspace state was checked. The decisions below resolve the design questions; the live checks in the quickstart are implementation-time prerequisites and acceptance evidence.
+Repository inspection only; no AWS, Backstage, Slack, or GitHub workspace state was checked. The live checks in the quickstart are implementation-time prerequisites and acceptance evidence.
+
+> **Rollout superseded:** The staged Slack release and in-place app edits described in §§3–5 are historical research, not rollout instructions. Follow [the approved plan](plan.md) and [quickstart](quickstart.md): one implementation merge, a fresh AWS deployment, and new Slack and GitHub app installations with the same roles, permissions, and access as the pre-deletion baseline. Receiver readiness is required before Slack sign-off, not as a workflow pause. F1 remains open.
 
 ## 1. Canonical identity and search scope
 

@@ -26,14 +26,14 @@
 
 ## Requirement Consistency
 
-- [ ] CHK011 Do the Backstage requirements agree on exactly one current component titled `FrankLloydWrite`, the System → Domain relationship `engineering-agents` → `platform`, and current repository and published documentation links? [Consistency, Spec §FR-002, Spec §SC-003, Identity Surfaces Contract]
-- [ ] CHK012 Is the current spec 003 relationship distinguished from the unchanged historical relationships for specs 001 and 002, so an unresolved historical link is not treated as a current-link failure? [Consistency, Spec §FR-002, Spec §Edge Cases, Plan §Phase 1]
+- [x] CHK011 Do the Backstage requirements agree on exactly one current component titled `FrankLloydWrite`, the System → Domain relationship `engineering-agents` → `platform`, and current repository and published documentation links? [Consistency, Spec §FR-002, Spec §SC-003, Identity Surfaces Contract]
+- [x] CHK012 Is the current spec 003 relationship distinguished from the unchanged historical relationships for specs 001 and 002, so an unresolved historical link is not treated as a current-link failure? [Consistency, Spec §FR-002, Spec §Edge Cases, Plan §Phase 1]
 - [x] CHK013 Do the rename and rollout requirements specify new Slack and GitHub app installations with the same roles, permissions, and access as the old installations? [Consistency, Spec §FR-005, Spec §User Stories 2–3, Plan §Phase 1]
-- [ ] CHK014 Is the prohibition on new GitHub activity for acceptance worded consistently across the spec and plan, distinguishing actions by agent apps as proof from authorized publication or settings changes needed for the rename? [Consistency, Ambiguity, Spec §Clarifications and §User Story 3, Plan §Technical Context, Quickstart §4]
+- [x] CHK014 Is the prohibition on new GitHub activity for acceptance worded consistently across the spec and plan, distinguishing actions by agent apps as proof from authorized publication or settings changes needed for the rename? [Consistency, Ambiguity, Spec §Clarifications and §User Story 3, Plan §Technical Context, Quickstart §4]
 
 ## Acceptance Criteria Quality
 
-- [ ] CHK015 Do the acceptance criteria require evidence from all four published or installed surfaces plus the deployed stack and configured event hostname, rather than treating local changes as sufficient? [Measurability, Spec §SC-001, Spec §SC-005, Identity Surfaces Contract]
+- [x] CHK015 Do the acceptance criteria require evidence from all four published or installed surfaces plus the deployed stack and configured event hostname, rather than treating local changes as sufficient? [Measurability, Spec §SC-001, Spec §SC-005, Identity Surfaces Contract]
 - [ ] CHK016 Is there an objective pass criterion of zero active legacy references and zero old-name project redirects that still respects the explicit historical and unrelated-reference exclusions? [Measurability, Spec §SC-002, Spec §Edge Cases]
 - [ ] CHK017 Is GitHub app acceptance explicitly achievable through inspection of live listings and project-link targets and a before/after comparison of app roles, permissions, and repository access, without generating new GitHub activity as evidence? [Measurability, Spec §User Story 3, Spec §FR-004–005, Spec §SC-004, Identity Surfaces Contract]
 - [x] CHK018 Do the Slack acceptance criteria distinguish app and bot labels from a reply identifying the agent to an existing user, on the new installation without broadening access? [Measurability, Spec §User Story 2, Spec §SC-004]
