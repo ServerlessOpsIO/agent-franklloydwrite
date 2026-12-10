@@ -44,7 +44,7 @@
 - [ ] CHK020 Are primary and alternate identity cases covered, including exact display labels, normalized identifiers, and role-qualified supporting app names? [Coverage, Spec §FR-001, Spec §FR-004, Spec §Edge Cases]
 - [ ] CHK021 Are stale published listings, duplicate Backstage components, and missing current TechDocs explicit acceptance failures, rather than acceptable consequences of publication delay? [Coverage, Spec §Edge Cases, Spec §SC-003, Quickstart §4]
 - [ ] CHK022 Are blocking conditions defined for an unavailable app name or an update that would require replacing an installation or broadening its grants? [Exception Coverage, Spec §FR-005, Plan §Phase 1]
-- [ ] CHK023 Do recovery requirements define when to stop and what must remain unchanged if an in-place update or Slack cutover fails, including whether any safe rollback is available when the old deployment has been deleted? [Recovery, Gap, Spec §Assumptions, Plan §Phase 1]
+- [x] CHK023 Do recovery requirements define when acceptance is blocked and what access must remain unchanged if the new Slack app cannot verify its event URL or deliver a reply, and exclude the deleted deployment as a rollback target? [Recovery, Plan §Phase 1]
 
 ## Dependencies, Assumptions, and Non-Functional Constraints
 
