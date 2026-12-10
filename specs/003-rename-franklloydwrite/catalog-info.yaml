@@ -1,0 +1,32 @@
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: agent-franklloydwrite-spec-003
+  title: '003 - Chore: Rename the agent to FrankLloydWrite'
+  description: as a user this agent’s name is now FrankLloydWrite
+  annotations:
+    github.com/project-slug: ServerlessOpsIO/agent-franklloydwrite
+    serverlessops.io/spec-dir: specs/003-rename-franklloydwrite
+    serverlessops.io/spec-number: '003'
+    serverlessops.io/spec-issue: '12'
+    serverlessops.io/spec-type: feature
+    backstage.io/source-location: url:https://github.com/ServerlessOpsIO/agent-franklloydwrite/tree/main/specs/003-rename-franklloydwrite/
+    backstage.io/techdocs-ref: dir:.
+  tags:
+  - speckit
+  links:
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/blob/main/specs/003-rename-franklloydwrite/spec.md
+    title: Specification
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/blob/main/specs/003-rename-franklloydwrite/plan.md
+    title: Implementation plan
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/issues/12
+    title: Spec tracking issue
+    icon: github
+spec:
+  type: doc-spec
+  owner: group:00gjdgxs1ur6lsu
+  system: slack-ai-agent
+  dependsOn:
+  - component:default/agent-test-claude
