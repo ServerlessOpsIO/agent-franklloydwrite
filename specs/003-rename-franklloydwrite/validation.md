@@ -118,3 +118,56 @@ domain `platform`, system `engineering-agents`, component `agent-franklloydwrite
 
 The comparison T019 asks for is against the T005 inventory. That inventory is not taken yet, so the
 comparison here is against the tracked definition. It has to be repeated against what Slack shows.
+
+## Phase 6: Acceptance
+
+**T030, T031 and T032 are all open.** Acceptance is decided on the four live surfaces and the deployment,
+after the merge. None of that has been looked at.
+
+### T030: the repository part of the audit
+
+The search from the quickstart, over every tracked file at `90bd708`:
+
+```bash
+git grep -inE 'test[[:space:]_-]*r?[[:space:]_-]*claude|slack[[:space:]_-]*ai[[:space:]_-]*agent'
+```
+
+| Where it still matches | Why it is left |
+|---|---|
+| `specs/001-delegated-dev-persona/`, `specs/002-speckit-implementation/` | Records of earlier work, and their catalog entries, which are historical by decision. Both `catalog-info.yaml` files have the same Git blobs as in the T003 table: no diff. |
+| `specs/003-rename-franklloydwrite/spec.md` | It defines which old names count. |
+| This page | The baselines above record the values before the change. |
+
+Nothing else matches. Searches for other spellings of the old name, for the old classification values
+`sandbox` and `slack-ai-agent`, and for links to the repository under either former name find nothing
+outside `specs/`. References to Claude as the model and the SDK are untouched.
+
+Two descriptions were left as they are, because they describe a purpose and do not name the agent:
+"Testing claude refactor work" in the Slack and the primary GitHub app definitions, and "agent for
+understanding refactoring from AWS Strands to Claude SDK" in the README, the documentation index, the
+catalog entry and the template. They may no longer be what the owner wants shown beside the new name.
+
+### T031 and T032
+
+T031 runs the same offline checks as T019 on `main` after the merge. T032 records pass, fail or blocked
+for each live surface.
+
+## What is left, in order
+
+1. **Before the old apps are deleted:** take the Slack and GitHub inventories (T005, T006), and confirm
+   the Backstage system and domain (T003) and the deployment account, with the stack that still holds
+   the old hostname (T004). Without the inventories the new apps' access cannot be compared, and
+   acceptance stays blocked.
+2. Merge the pull request once (T020). `Main` then makes the first deployment of
+   `agent-franklloydwrite-main`. The `Slack app` workflow also runs and may fail or apply early: that is
+   expected and is not evidence either way.
+3. Check the stack, its classification, DNS, TLS and the receiver (T021).
+4. Create and install the new Slack app with the workflow's `create` action, verify its event address,
+   and ask it its name as an existing user (T022, T023).
+5. Create and install the GitHub apps from the two manifests, and any other agent app found in the
+   inventory, with the baseline's permissions and repositories (T028). Check the listings and links
+   without making the apps act (T029).
+6. Refresh Backstage, publish TechDocs under the new key and have stale registrations reconciled (T011).
+   Check the published pages and the catalog (T012, T013).
+7. Finish the audit on the live surfaces, rerun the offline checks on `main`, and record the result for
+   each surface (T030–T032).
