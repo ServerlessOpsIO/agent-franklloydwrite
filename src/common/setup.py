@@ -5,10 +5,10 @@ from setuptools import setup, find_packages
 setup(
     name='common',
     version='0.0.1',
-    description='agent-test-claude common code',
+    description='agent-franklloydwrite common code',
     license='MIT',
     packages=find_packages(exclude=['tests.*', 'tests']),
-    keywords="agent-test-claude service",
+    keywords="agent-franklloydwrite service",
     python_requires='>=3.14',
     include_package_data=True,
     # boto3 is left out on purpose. The front door uses the copy in the Lambda

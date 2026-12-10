@@ -1,6 +1,6 @@
 # Slack messaging
 
-The agent answers in Slack as **TESTr-Claude**. A person mentions it in a channel and the agent's reply appears
+The agent answers in Slack as **FrankLloydWrite**. A person mentions it in a channel and the agent's reply appears
 in a thread under their message, or sends it a direct message and the reply appears there.
 
 This page describes the receiving service: the part between Slack and the agent. The Slack
@@ -9,25 +9,25 @@ The agent is in [Architecture](04-architecture.md).
 
 ## What people in the workspace need to know
 
-- **Add TESTr-Claude to a channel first.** Slack does not tell TESTr-Claude about a mention in a
+- **Add FrankLloydWrite to a channel first.** Slack does not tell FrankLloydWrite about a mention in a
   channel it is not a member of.
-- **Mention it to start.** In a channel, `@TESTr-Claude` and a question. In a direct message no
+- **Mention it to start.** In a channel, `@FrankLloydWrite` and a question. In a direct message no
   mention is needed.
 - **In a channel the reply comes in a thread.** An eyes reaction on your message means
-  TESTr-Claude is working on it. The reaction goes when the reply is posted.
-- **A direct message is one continuous conversation.** TESTr-Claude replies in the direct
+  FrankLloydWrite is working on it. The reaction goes when the reply is posted.
+- **A direct message is one continuous conversation.** FrankLloydWrite replies in the direct
   message itself, not in a thread, and remembers what you have said there for 14 days. If
   you start a thread in the direct message, it replies in that thread.
-- **Carry on in the thread without mentioning it.** Once TESTr-Claude has been mentioned in a
+- **Carry on in the thread without mentioning it.** Once FrankLloydWrite has been mentioned in a
   thread, it answers every message there. Everyone in the thread is in the same
   conversation.
-- **In a channel each thread is its own conversation.** TESTr-Claude remembers nothing from one
+- **In a channel each thread is its own conversation.** FrankLloydWrite remembers nothing from one
   thread in another, or from your direct message.
 - **Bring it into an existing thread by mentioning it there.** It reads the thread's
   earlier messages the first time it answers.
 - **Only full members of the workspace are answered.** Guests and people from other
   organisations get no reaction and no reply.
-- **A channel thread lasts 14 days.** After that TESTr-Claude no longer remembers it and asks you
+- **A channel thread lasts 14 days.** After that FrankLloydWrite no longer remembers it and asks you
   to send a new message outside the thread.
 - **Group direct messages are not supported.**
 - **During a session the app may stay quiet** in a channel thread when people are talking
@@ -89,11 +89,11 @@ The agent is in [Architecture](04-architecture.md).
 | --- | --- |
 | `ReceiveSlackEvent`, the front door | Accepts a request only when Slack's signature proves Slack sent it within the last five minutes. Answers Slack's check of the address. Queues a mention, a direct message, or a reply in a channel thread. Ignores everything else, and anything more than four minutes old. |
 | The work queue | Holds a message, with its text, until the worker takes it. One group per Slack thread keeps a thread's messages in order. |
-| `AnswerSlackMessage`, the worker | Checks the thread is one TESTr-Claude was mentioned in, and that the writer is a full member. Adds the eyes, asks the agent, posts the reply, removes the eyes. |
+| `AnswerSlackMessage`, the worker | Checks the thread is one FrankLloydWrite was mentioned in, and that the writer is a full member. Adds the eyes, asks the agent, posts the reply, removes the eyes. |
 | The held-back queue | Receives a message the worker did not finish, because it crashed or ran out of time. |
 | `CleanUpSlackMessage` | Triggered by the held-back queue. Posts the apology if the person is still waiting, and removes the eyes. |
 
-There is no database. Whether a thread is the app's, and whether TESTr-Claude has answered in
+There is no database. Whether a thread is the app's, and whether FrankLloydWrite has answered in
 it, are read from Slack each time. The agent session for a thread is worked out from the
 thread: `slack-<team>-<channel>-<thread timestamp>`. A direct message has one session for
 the whole of it: `slack-<team>-<channel>-direct-message`.
@@ -104,7 +104,7 @@ the agent and none of this.
 
 ### What the agent is sent
 
-The text of the message with the mention of TESTr-Claude removed. The first time TESTr-Claude
+The text of the message with the mention of FrankLloydWrite removed. The first time FrankLloydWrite
 answers in a thread that already has messages, those messages go first, oldest first, each
 with who wrote it. If they do not fit in `MaxPromptChars`, the oldest are left out and the
 agent is told.
@@ -123,7 +123,7 @@ The person's Slack ID is sent as `slackUserId`, which the agent ignores today. I
 sent as `actorId`: the agent keeps memory by session and by actor, so that would give each
 person in a thread a conversation of their own.
 
-### What TESTr-Claude says when it cannot answer
+### What FrankLloydWrite says when it cannot answer
 
 These six sentences are in `src/common/common/slack/text.py`. The agent does not write
 them.
@@ -158,7 +158,7 @@ three tries, the next is still tried, and the person is told once.
 - **Text waits in a queue for at most an hour.** A queued message carries its text. Both
   queues are encrypted and delete a message after 60 minutes. In practice a message is
   answered in seconds.
-- **Replies in threads TESTr-Claude is not part of are looked at and dropped.** The front door
+- **Replies in threads FrankLloydWrite is not part of are looked at and dropped.** The front door
   cannot tell whose thread a reply is in, so the worker reads the thread to find out.
 - **Slack IDs are logged.** People, channels and threads are identified in the logs by
   their Slack IDs.
@@ -186,7 +186,7 @@ passes them to the stack, which keeps each in Secrets Manager.
 
 3. **Run the Slack app workflow by hand** with the action `apply`. It passes.
 
-4. **Add TESTr-Claude to a channel and mention it.**
+4. **Add FrankLloydWrite to a channel and mention it.**
 
 If either secret is later removed from GitHub, the next deployment removes the receiving
 service.
@@ -199,7 +199,7 @@ GitHub is the only place the secrets are kept by hand. To replace one:
    out of your shell history:
 
    ```bash
-   gh secret set SLACK_BOT_TOKEN --repo ServerlessOpsIO/agent-test-claude
+   gh secret set SLACK_BOT_TOKEN --repo ServerlessOpsIO/agent-franklloydwrite
    ```
 
    The other is `SLACK_SIGNING_SECRET`.
@@ -227,7 +227,7 @@ is in the output of the **Main** workflow's `deploy` job.
 | `outcome` | `reason` | What happened |
 | --- | --- | --- |
 | `answered` | | The reply was posted. |
-| `declined` | `not_app_thread` | A reply in a thread where TESTr-Claude was never mentioned. |
+| `declined` | `not_app_thread` | A reply in a thread where FrankLloydWrite was never mentioned. |
 | `declined` | `not_member` | The writer is not a full member. |
 | `declined` | `thread_expired` | The thread is older than the agent's memory. |
 | `declined` | `too_long`, `nothing_asked` | A fixed sentence was posted. |
@@ -274,9 +274,9 @@ events an hour, which this one does not.
 If it ever happens, Slack emails the app's owner. Turn delivery on again in the app's
 settings under **Event Subscriptions**.
 
-## Disconnecting TESTr-Claude from Slack
+## Disconnecting FrankLloydWrite from Slack
 
-To stop TESTr-Claude answering without removing anything:
+To stop FrankLloydWrite answering without removing anything:
 
 1. Set `event_request_url` to `""` in `apps/slack/settings.json`.
 2. Merge to `main`. The Slack app workflow sends the app definition without its events,
@@ -284,7 +284,7 @@ To stop TESTr-Claude answering without removing anything:
 
 To connect it again, put the address back and merge, then verify the address in Slack
 again as in step 2 of the first-time setup. The address does not change when the stack is
-rebuilt: it is `https://agent-test-claude.sandbox.serverlessops.io/slack/events`.
+rebuilt: it is `https://agent-franklloydwrite.sandbox.serverlessops.io/slack/events`.
 
 ## Limits
 

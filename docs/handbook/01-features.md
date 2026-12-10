@@ -6,7 +6,7 @@
   Code program that comes with it, which holds the conversation with the model and calls
   the agent's tools. The model is given none of that program's own tools for working on a
   machine: no shell, no files, no web.
-- A persona in `src/agent/persona.md`: who TESTr-Claude is, how it speaks, and three rules that
+- A persona in `src/agent/persona.md`: who FrankLloydWrite is, how it speaks, and three rules that
   hold in every conversation. Its name and role were set from the Backstage form.
 - Skills in `src/agent/skills/`, in the published Agent Skills format, which the SDK lists
   for the model and hands over when the model takes one up. A skill says what one kind of
@@ -29,7 +29,7 @@
 
 These apply once the agent has a skill.
 
-TESTr-Claude leads people through a session of one of its skills, stage by stage, and gives them
+FrankLloydWrite leads people through a session of one of its skills, stage by stage, and gives them
 a written document at the end. The participants do the work; the agent asks, explains and
 records. See [Guided sessions](10-guided-sessions.md).
 
@@ -78,7 +78,7 @@ records. See [Guided sessions](10-guided-sessions.md).
 
 ## The Slack app
 
-- A Slack app for the agent, named TESTr-Claude. Its definition is `apps/slack/manifest.yaml`.
+- A Slack app for the agent, named FrankLloydWrite. Its definition is `apps/slack/manifest.yaml`.
 - A workflow that checks the definition on branches, applies it to Slack when it changes on
   `main`, reapplies it once a day, and creates the app only when started by hand.
 - The app's ID, signing secret, client ID, client secret and bot token stored as GitHub
@@ -93,10 +93,10 @@ records. See [Guided sessions](10-guided-sessions.md).
   Slack sent it.
 - Three Lambda functions in `src/handlers/`: one receives and queues, one asks the agent and
   posts the reply, one cleans up after a message that was not finished.
-- Two SQS queues. No database: which threads TESTr-Claude takes part in is read from Slack.
+- Two SQS queues. No database: which threads FrankLloydWrite takes part in is read from Slack.
 - One Slack thread is one agent session, shared by everyone in the thread. A direct message
   is one continuous session, answered without threads. A thread's earlier messages are given
-  to the agent the first time TESTr-Claude answers in it.
+  to the agent the first time FrankLloydWrite answers in it.
 - Only full members of the workspace are answered.
 - What people write is never logged, and waits in a queue for at most an hour.
 - Present only in the stack deployed from `main`, once the Slack app's secrets exist.

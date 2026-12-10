@@ -1,8 +1,8 @@
-# slack-ai-agent / agent-test-claude
+# engineering-agents / agent-franklloydwrite
 
 agent for understanding refactoring from AWS Strands to Claude SDK
 
-A conversational AI agent, TESTr-Claude. It is built with the
+A conversational AI agent, FrankLloydWrite. It is built with the
 [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python), uses a Claude
 model on the Anthropic API, and is hosted on
 [Amazon Bedrock AgentCore Runtime](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/agents-tools-runtime.html).
@@ -53,7 +53,7 @@ sam validate --lint
 
 ```bash
 export AGENT_RUNTIME_ARN=$(aws cloudformation describe-stacks \
-  --stack-name agent-test-claude-main \
+  --stack-name agent-franklloydwrite-main \
   --query "Stacks[0].Outputs[?OutputKey=='AgentRuntimeArn'].OutputValue" --output text)
 
 uv run --with boto3 scripts/invoke.py "What can you do?"

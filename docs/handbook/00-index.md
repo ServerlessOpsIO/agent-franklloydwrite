@@ -1,6 +1,6 @@
 # Project handbook
 
-This handbook describes the agent generated for **agent-test-claude**. Keep it
+This handbook describes **FrankLloydWrite**, the agent in the `agent-franklloydwrite` repository. Keep it
 current as the agent, its infrastructure and its workflows change.
 
 - [Features](01-features.md): what the generated project contains.
