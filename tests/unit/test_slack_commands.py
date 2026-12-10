@@ -184,7 +184,7 @@ def test_check_passes_and_contacts_nothing(run):
 def test_check_writes_the_built_manifest(run, tmp_path):
     target = tmp_path / "manifest.json"
     assert run("check", "--output", str(target)).code == 0
-    assert json.loads(target.read_text())["display_information"]["name"] == "TESTr-Claude"
+    assert json.loads(target.read_text())["display_information"]["name"] == "FrankLloydWrite"
 
 
 def test_check_reports_each_problem_and_what_to_do(run):
@@ -322,7 +322,7 @@ def test_apply_to_an_app_that_is_not_installed_updates_and_passes(run):
 def test_apply_to_an_installed_app_in_step_updates_and_passes(run):
     assert run("apply").code == 0
     assert run.log == ["export", "update", "set_icon", "auth_test"]
-    assert run.slack.sent["manifest"]["display_information"]["name"] == "TESTr-Claude"
+    assert run.slack.sent["manifest"]["display_information"]["name"] == "FrankLloydWrite"
     assert "holds every permission" in run.summary
 
 
@@ -362,7 +362,7 @@ def test_apply_does_not_call_slacks_added_defaults_a_change(run):
     assert "outside the pipeline" not in run.summary
 
 
-ADDRESS = "https://agent-test-claude.sandbox.serverlessops.io/slack/events"
+ADDRESS = "https://agent-franklloydwrite.sandbox.serverlessops.io/slack/events"
 EVENTS = ["app_mention", "message.im", "message.channels", "message.groups"]
 
 
@@ -391,7 +391,7 @@ def test_check_writes_the_request_for_the_action(run, tmp_path):
     assert run("check", "--payload", str(target)).code == 0
     payload = json.loads(target.read_text())
     assert payload["app_id"] == "A0OLD"
-    assert json.loads(payload["manifest"])["display_information"]["name"] == "TESTr-Claude"
+    assert json.loads(payload["manifest"])["display_information"]["name"] == "FrankLloydWrite"
     assert run.log == []
 
 

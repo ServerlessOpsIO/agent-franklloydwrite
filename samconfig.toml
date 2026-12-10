@@ -4,6 +4,6 @@ version = 0.1
 [default.deploy]
 
 [default.deploy.parameters]
-stack_name = "agent-test-claude"
+stack_name = "agent-franklloydwrite"
 confirm_changeset = false
 capabilities = "CAPABILITY_NAMED_IAM"

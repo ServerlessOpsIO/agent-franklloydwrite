@@ -1,6 +1,6 @@
 {
-    "Domain": "sandbox",
-    "System": "slack-ai-agent",
+    "Domain": "platform",
+    "System": "engineering-agents",
     "Component": $env.GITHUB_REPOSITORY_NAME_PART_SLUG_CS,
     "CodeBranch": $env.GITHUB_REF_SLUG_CS,
     "AgentName": (
@@ -21,7 +21,7 @@
     "GitHubAppClientId": $vars.X_GITHUB_APP_CLIENT_ID,
     "GitHubAppPrivateKey": $secrets.X_GITHUB_APP_PRIVATE_KEY_B64,
     "MaxPromptChars": 16000,
-    "Hostname": "agent-test-claude.sandbox.serverlessops.io",
+    "Hostname": "agent-franklloydwrite.sandbox.serverlessops.io",
     "DnsZoneId": "/org/dns/ZoneId",
     "SlackSigningSecret": $secrets.SLACK_SIGNING_SECRET,
     "SlackBotToken": $secrets.SLACK_BOT_TOKEN

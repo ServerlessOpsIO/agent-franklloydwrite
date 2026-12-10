@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  agent-test-claude
+  agent-franklloydwrite
 
   agent for understanding refactoring from AWS Strands to Claude SDK
 
@@ -421,7 +421,7 @@ Resources:
     Type: AWS::BedrockAgentCore::Memory
     Properties:
       Name: !If [NameAgentAfterBranch, !Join ['_', !Split ['-', !Sub '${Component}_${CodeBranch}']], !Ref AgentName]
-      Description: 'Conversation memory for agent-test-claude'
+      Description: 'Conversation memory for agent-franklloydwrite'
       EventExpiryDuration: !Ref MemoryEventExpiryDays
 
   # The agent's Anthropic API key, readable only by the agent. Its value is
