@@ -76,8 +76,9 @@ def issue_not_opened(slug, issue_number, temporary):
     return f"I could not open issue #{issue_number} in `{slug}`, so I have started nothing.{advice}"
 
 
-def not_approved(slug):
-    return f"This deployment is not set up to implement specs in `{slug}`. Nothing was read or changed."
+def not_approved(slug, org):
+    return (f"I work only in repositories of `{org}`, and `{slug}` is not one of them. "
+            "Nothing was read or changed.")
 
 
 def unresolved(reason, detail, slug):

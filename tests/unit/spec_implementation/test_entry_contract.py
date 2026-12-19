@@ -79,7 +79,7 @@ def test_a_request_without_an_issue_is_asked_for_one_and_nothing_is_fetched(work
     f"Please work on {ISSUE_URL} and https://github.com/{SLUG}/issues/12",
     f"Please work on {SLUG}#{ISSUE} or {SLUG}#12",
     f"sdd-implement {ISSUE_URL} https://github.com/{SLUG}/issues/404",   # one that would not open
-    f"Please work on {ISSUE_URL} or {ORG}/another#3",                    # one this deployment does not work in
+    f"Please work on {ISSUE_URL} or {ORG}/another#3",                    # one the app is not installed in
     f"Please work on AnotherOrg/thing#1 or {ORG}/another#3",             # neither of them
     f"Please work on <{ISSUE_URL}|{SLUG}#12> and <https://github.com/{SLUG}/issues/12|{SLUG}#{ISSUE}>",
 ])
@@ -111,14 +111,22 @@ def test_text_that_is_not_for_the_workflow_is_left_to_the_conversation(workflow,
     assert github.calls == []
 
 
-def test_a_repository_the_deployment_has_not_approved_is_refused_before_fetching(workflow, requester, github, tick):
-    for text in (f"sdd-implement {ORG}/another#3", f"Please work on AnotherOrg/{REPO}#{ISSUE}",
-                 f"sdd-implement https://github.com/{ORG}/another/issues/3"):
+def test_a_repository_of_another_organisation_is_refused_before_fetching(workflow, requester, github, tick):
+    for text in (f"Please work on AnotherOrg/{REPO}#{ISSUE}",
+                 f"sdd-implement https://github.com/AnotherOrg/{REPO}/issues/{ISSUE}"):
         outcome = workflow.handle(text, requester)
         assert outcome.code == "not_approved"
         # It says where it does not work, and nothing about the issue.
-        assert "#3" not in outcome.text and "issue" not in outcome.text.lower()
+        assert f"#{ISSUE}" not in outcome.text and "issue" not in outcome.text.lower()
     nothing_was_begun(workflow, github, tick)
+
+
+def test_any_repository_of_the_organisation_is_asked_for(workflow, requester, github):
+    # No list of repositories stands in the way: where the app is installed is the only limit.
+    for text in (f"sdd-implement {ORG}/another#3", f"sdd-implement https://github.com/{ORG}/another/issues/3"):
+        assert workflow.handle(text, requester).code == "issue_not_opened"
+    assert f"GET /repos/{ORG}/another/installation" in github.asked()
+    assert github.writes() == []
 
 
 # --- a verified Plan starts ---------------------------------------------------
@@ -204,7 +212,8 @@ def test_nothing_but_the_exact_instruction_for_this_target_is_consent(workflow, 
     unverify(github)
     workflow.handle(ISSUE_REQUEST, requester)
     outcome = workflow.handle(text, requester)
-    assert outcome is None or outcome.code in ("not_outstanding", "not_approved")
+    # A repository the app is not installed in cannot be read, and that is all that is said of it.
+    assert outcome is None or outcome.code in ("not_outstanding", "unresolved")
     tick()
     assert the_run(workflow).state == AWAITING_CONSENT and the_run(workflow).override_decision is None
     assert github.writes() == [] and workflow.runner.launched == []

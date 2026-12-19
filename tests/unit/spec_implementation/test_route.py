@@ -38,7 +38,7 @@ def on(monkeypatch, reading, table, clock):
     monkeypatch.setenv(si.ENV_ENABLED, "true")
     monkeypatch.setenv(identity.ENV_PRINCIPALS, json.dumps({PRINCIPAL: REQUESTER["id"]}))
     monkeypatch.setattr(identity, "secret", lambda: SECRET)
-    wired = implementation.build(state.Store(table, clock), reading, {SLUG.lower()}, clock)
+    wired = implementation.build(state.Store(table, clock), reading, clock)
     monkeypatch.setattr(implementation, "_workflow", wired)
     return wired
 
@@ -153,7 +153,7 @@ def test_a_slash_a_query_and_a_fragment_name_the_same_issue_alone_or_together(on
 @pytest.mark.parametrize("written", [
     f"{ISSUE_URL} and {OTHER_URL}",
     f"<{ISSUE_URL}|one> or {SLUG}#99",
-    f"{ISSUE_URL} or ExampleOrg/another#3",           # one of them is where this deployment does not work
+    f"{ISSUE_URL} or ExampleOrg/another#3",           # one of them is somewhere the app is not installed
     f"{ISSUE_URL} or https://github.com/{SLUG}/issues/404",  # one of them could not be opened
 ])
 def test_two_issues_are_a_question_asked_before_anything_is_looked_at(on, clock, github, written):
@@ -273,14 +273,23 @@ def test_without_an_ingress_secret_no_one_is_verified(on, clock, github, monkeyp
     assert github.calls == []
 
 
-@pytest.mark.parametrize("said", ["sdd-implement ExampleOrg/another#3",
-                                  "Please work on https://github.com/ExampleOrg/another/issues/3",
-                                  f"Please work on AnotherOrg/shop#{ISSUE}"])
-def test_a_repository_the_deployment_has_not_approved_is_not_read(on, clock, github, said):
+@pytest.mark.parametrize("said", [f"Please work on AnotherOrg/shop#{ISSUE}",
+                                  f"sdd-implement https://github.com/AnotherOrg/shop/issues/{ISSUE}"])
+def test_a_repository_of_another_organisation_is_not_read(on, clock, github, said):
     code, text = route(clock, payload(clock, said))
-    assert code == "not_approved" and "another" in text.lower()
+    assert code == "not_approved" and "AnotherOrg/shop" in text and ORG in text
     assert "no issue" not in text.lower() and "not exist" not in text.lower()
     assert github.calls == []
+
+@pytest.mark.parametrize("said", ["sdd-implement ExampleOrg/another#3",
+                                  "Please work on https://github.com/ExampleOrg/another/issues/3"])
+def test_any_repository_of_the_organisation_is_asked_for(on, clock, github, said):
+    # No list of repositories stands in the way: where the app is installed is the only limit.
+    code, _ = route(clock, payload(clock, said))
+    assert code == "issue_not_opened"
+    assert f"GET /repos/{ORG}/another/installation" in github.asked()
+    assert github.writes() == []
+
 
 
 # --- an issue that will not open (spec 004: SC-004) -------------------------------

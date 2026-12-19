@@ -211,11 +211,6 @@ def test_what_a_person_may_do_comes_with_github_s_own_id_for_them(hub):
     assert hub.permission("nobody")["permission"] == "none"
 
 
-def test_the_repositories_a_deployment_approves():
-    assert transport.approved(" ExampleOrg/Shop, exampleorg/tools ,") == {"exampleorg/shop", "exampleorg/tools"}
-    assert transport.approved("") == set()
-
-
 def test_the_checkout_is_fetched_without_the_token(hub, github, monkeypatch):
     seen = []
     send = github.send

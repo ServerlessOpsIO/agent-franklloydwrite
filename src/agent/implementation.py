@@ -48,15 +48,14 @@ ROUTE = si.COMMAND  # what a routed request is called in the request's log recor
 _workflow = None
 
 
-def build(store, app, repositories, clock=time.time):
+def build(store, app, clock=time.time):
     """Return the workflow as a conversation uses it.
 
     A conversation starts no runner, stores no artifact and sends no notice,
     so it is given none of the three, and no secret to sign a job with.
     """
     from common.spec_implementation.start import Workflow
-    return Workflow(store=store, app=app, artifacts=None, launch=None, notify=None, clock=clock,
-                    repositories=repositories, secret=None)
+    return Workflow(store=store, app=app, artifacts=None, launch=None, notify=None, clock=clock, secret=None)
 
 
 def workflow():
@@ -67,7 +66,7 @@ def workflow():
         from common.spec_implementation import state
         _workflow = build(
             state.Store(state.DynamoTable(os.environ["SPEC_IMPLEMENTATION_TABLE"]), time.time),
-            transport.ReadingApp(os.environ.get("GITHUB_ORG") or ""), transport.approved())
+            transport.ReadingApp(os.environ.get("GITHUB_ORG") or ""))
     return _workflow
 
 

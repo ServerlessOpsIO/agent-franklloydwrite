@@ -40,13 +40,12 @@ def mine(template):
 def test_the_workflow_is_off_unless_it_is_turned_on_and_fully_set_up(template):
     parameters = template["Parameters"]
     assert parameters["SpecImplementationEnabled"]["Default"] == "false"
-    for name in ("SpecImplementationRepositories", "SpecImplementationAppClientId",
-                 "SpecImplementationAppPrivateKey", "SpecRunnerTag"):
+    for name in ("SpecImplementationAppClientId", "SpecImplementationAppPrivateKey", "SpecRunnerTag"):
         assert parameters[name]["Default"] == ""
     assert parameters["SpecImplementationAppPrivateKey"]["NoEcho"] is True
     needed = json.dumps(template["Conditions"]["ImplementSpecs"])
-    for name in ("SpecImplementationEnabled", "SpecImplementationRepositories", "SpecImplementationAppClientId",
-                 "SpecImplementationAppPrivateKey", "SpecRunnerTag"):
+    for name in ("SpecImplementationEnabled", "SpecImplementationAppClientId", "SpecImplementationAppPrivateKey",
+                 "SpecRunnerTag"):
         assert name in needed
 
 

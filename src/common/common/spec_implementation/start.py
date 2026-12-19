@@ -7,8 +7,8 @@ a person waits. What it can answer:
 
 - the request names no GitHub issue, or more than one: it is asked for one,
   and nothing is fetched. A spec named in the request is not a target;
-- the one issue is in a repository this deployment does not work in: said so,
-  and nothing is fetched;
+- the one issue is in a repository of another owner than the organisation
+  this deployment works in: said so, and nothing is fetched;
 - the issue cannot be opened: said so, without saying whether it exists, and
   with the advice to try again only when GitHub itself says it is unavailable
   for now. It is tried once, before anything else is read, and nothing is
@@ -64,14 +64,13 @@ class Outcome:
 class Workflow:
     """The coordinator: everything the workflow decides, wired to where it runs."""
 
-    def __init__(self, store, app, artifacts, launch, notify, clock, repositories, secret):
+    def __init__(self, store, app, artifacts, launch, notify, clock, secret):
         self.store = store
         self.app = app
         self.artifacts = artifacts
         self.launch = launch          # launch(job, token) -> whether a runner was started for it
         self.notify = notify          # notify(reply context, code, detail) -> whether they were told
         self.clock = clock
-        self.repositories = {slug.lower() for slug in repositories}
         self.secret = secret          # what a job's token is signed with
         self.journal = journals.Journal(store)
         self.broker = None            # set by whoever wires the workflow
@@ -83,14 +82,20 @@ class Workflow:
     # --- parts ----------------------------------------------------------------
 
     def hub(self, slug):
-        """Return the operations on one approved repository."""
+        """Return the operations on one repository of the app's organisation."""
         name = slug.split("/", 1)[1]
         if name not in self._hubs:
             self._hubs[name] = transport.GitHub(self.app, name)
         return self._hubs[name]
 
     def approved(self, request):
-        return request.slug.lower() in self.repositories and request.owner.lower() == self.app.org.lower()
+        """Say whether a request's repository is one the workflow can work in.
+
+        That is any repository of the app's own organisation. There is no
+        further list: what the workflow can reach there is what the app is
+        installed on, and GitHub decides that.
+        """
+        return request.owner.lower() == self.app.org.lower()
 
     def confirmed(self, run):
         """Return the steps of the run that GitHub is known to have, by name and in order."""
@@ -133,14 +138,14 @@ class Workflow:
                 answer = Outcome("missing_issue", wording.missing_issue())
             else:
                 answer = self.request(request, requester) if self.approved(request) else \
-                    Outcome("not_approved", wording.not_approved(request.slug))
+                    Outcome("not_approved", wording.not_approved(request.slug, self.app.org))
         else:
             found = resolve.confirmation(text)
             if found is None:
                 return None
             kind, request = found
             answer = self.confirm(kind, request, requester) if self.approved(request) else \
-                Outcome("not_approved", wording.not_approved(request.slug))
+                Outcome("not_approved", wording.not_approved(request.slug, self.app.org))
         # What was asked and who asked are not logged: only what it came to.
         logs.outcome("asked", kind=kind, code=answer.code)
         return answer
@@ -219,7 +224,7 @@ class Workflow:
                        {"issue": request.issue_number, "temporary": temporary})
 
     def request(self, request, requester):
-        """Answer a request for new work on the one issue it names, in an approved repository."""
+        """Answer a request for new work on the one issue it names, in a repository of the organisation."""
         hub = self.hub(request.slug)
         # The issue itself, once, before anything else is read. If it does not open, nothing is.
         opening = hub.open_issue(request.issue_number)

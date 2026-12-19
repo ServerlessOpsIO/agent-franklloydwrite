@@ -810,7 +810,7 @@ def workflow(github, app, clock, table, artifacts, notices):
     store = state.Store(table, clock)
     runner = FakeRunner(github, lambda: wired.broker)
     wired = Workflow(store=store, app=app, artifacts=artifacts, launch=runner.launch, notify=notices,
-                     clock=clock, repositories={SLUG}, secret=b"broker-secret-for-tests")
+                     clock=clock, secret=b"broker-secret-for-tests")
     wired.broker = brokers.Broker(wired)
     wired.runner = runner
     return wired
@@ -871,7 +871,7 @@ def restarted(workflow):
     from common.spec_implementation.start import Workflow
     again = Workflow(store=state.Store(workflow.store.table, workflow.clock), app=workflow.app,
                      artifacts=workflow.artifacts, launch=workflow.launch, notify=workflow.notify,
-                     clock=workflow.clock, repositories=workflow.repositories, secret=workflow.secret)
+                     clock=workflow.clock, secret=workflow.secret)
     again.broker = brokers.Broker(again)
     again.runner = workflow.runner
     return again

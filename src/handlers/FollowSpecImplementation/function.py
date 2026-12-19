@@ -349,8 +349,7 @@ def build() -> Any:
             store=state.Store(state.DynamoTable(os.environ['SPEC_IMPLEMENTATION_TABLE']), time.time),
             app=transport.ImplementationApp(os.environ['GITHUB_ORG']),
             artifacts=brokers.S3Artifacts(os.environ['SPEC_IMPLEMENTATION_ARTIFACT_BUCKET']),
-            launch=Fargate(), notify=notify, clock=time.time,
-            repositories=transport.approved(), secret=secret.encode('utf-8'))
+            launch=Fargate(), notify=notify, clock=time.time, secret=secret.encode('utf-8'))
         made.broker = brokers.Broker(made)
         made.protected = tuple(part.strip() for part in os.environ.get(ENV_PROTECTED, '').split(',') if part.strip())
         made.model_id = os.environ.get('MODEL_ID')

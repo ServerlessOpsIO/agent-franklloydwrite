@@ -1,8 +1,8 @@
 """What the workflow may ask of GitHub, and nothing more.
 
 The workflow acts as an app of its own, apart from the one that publishes a
-session's document: it has other rights, a key of its own, and is installed
-only on the repositories a deployment approves. Its manifest is
+session's document: it has other rights, a key of its own, and works only in
+the repositories it is installed on. Its manifest is
 apps/github/implementation-manifest.json. The signing and the calls are those
 of common.github.app; the document publisher is not used and not changed.
 
@@ -46,7 +46,6 @@ PERMISSIONS = {
 
 ENV_CLIENT_ID = "SPEC_IMPLEMENTATION_APP_CLIENT_ID"
 ENV_KEY_SECRET = "SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN"
-ENV_REPOSITORIES = "SPEC_IMPLEMENTATION_REPOSITORIES"
 
 PAGE = 100
 MAX_PAGES = 50  # A walk longer than this is not finished, and is reported as such.
@@ -118,12 +117,6 @@ class ReadingApp(ImplementationApp):
     nothing is written to GitHub there, so its token cannot write."""
 
     permissions = {name: "read" for name in PERMISSIONS}
-
-
-def approved(text=None):
-    """Return the repositories this deployment lets the workflow work in, as lower-case owner/name."""
-    text = os.environ.get(ENV_REPOSITORIES, "") if text is None else text
-    return {part.strip().lower() for part in text.split(",") if part.strip()}
 
 
 def _why(status, headers):

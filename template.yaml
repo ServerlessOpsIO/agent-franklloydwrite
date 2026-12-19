@@ -153,7 +153,7 @@ Parameters:
     Description: The Slack app's bot token. Only used by the stack deployed from main.
 
   # --- Spec Kit implementation (sdd-implement) --------------------------------
-  # Off unless SpecImplementationEnabled is true and the four settings after it
+  # Off unless SpecImplementationEnabled is true and the three settings after it
   # are given. See src/common/common/spec_implementation/README.md.
   SpecImplementationEnabled:
     Type: String
@@ -163,13 +163,6 @@ Parameters:
       - 'true'
       - 'false'
     Default: 'false'
-
-  SpecImplementationRepositories:
-    Type: String
-    Description: 'The repositories the workflow may work in, as owner/name separated
-      by commas. Empty: none'
-    AllowedPattern: ^([A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}(,[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100})*)?$
-    Default: ''
 
   # The workflow's own GitHub App, apart from the one that publishes documents.
   # Its manifest is apps/github/implementation-manifest.json.
@@ -250,10 +243,6 @@ Conditions:
     - !Equals
       - !Ref SpecImplementationEnabled
       - 'true'
-    - !Not
-      - !Equals
-        - !Ref SpecImplementationRepositories
-        - ''
     - !Not
       - !Equals
         - !Ref SpecImplementationAppClientId
@@ -468,10 +457,6 @@ Resources:
         SPEC_IMPLEMENTATION_PRINCIPALS: !If
           - ImplementSpecs
           - !Ref SpecImplementationPrincipals
-          - !Ref AWS::NoValue
-        SPEC_IMPLEMENTATION_REPOSITORIES: !If
-          - ImplementSpecs
-          - !Ref SpecImplementationRepositories
           - !Ref AWS::NoValue
         SPEC_IMPLEMENTATION_APP_CLIENT_ID: !If
           - ImplementSpecs
@@ -1235,7 +1220,6 @@ Resources:
           SPEC_IMPLEMENTATION_ENABLED: 'true'
           SPEC_IMPLEMENTATION_TABLE: !Ref SpecImplementationTable
           SPEC_IMPLEMENTATION_ARTIFACT_BUCKET: !Ref SpecImplementationArtifacts
-          SPEC_IMPLEMENTATION_REPOSITORIES: !Ref SpecImplementationRepositories
           SPEC_IMPLEMENTATION_APP_CLIENT_ID: !Ref SpecImplementationAppClientId
           SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN: !Ref SpecImplementationAppKeyStore
           SPEC_IMPLEMENTATION_BROKER_SECRET_ARN: !Ref SpecImplementationBrokerSecret
@@ -1321,7 +1305,6 @@ Resources:
           SPEC_IMPLEMENTATION_TICK_RULE_ARN: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${AWS::StackName}-spec-tick
           SPEC_IMPLEMENTATION_TABLE: !Ref SpecImplementationTable
           SPEC_IMPLEMENTATION_ARTIFACT_BUCKET: !Ref SpecImplementationArtifacts
-          SPEC_IMPLEMENTATION_REPOSITORIES: !Ref SpecImplementationRepositories
           SPEC_IMPLEMENTATION_APP_CLIENT_ID: !Ref SpecImplementationAppClientId
           SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN: !Ref SpecImplementationAppKeyStore
           SPEC_IMPLEMENTATION_BROKER_SECRET_ARN: !Ref SpecImplementationBrokerSecret
