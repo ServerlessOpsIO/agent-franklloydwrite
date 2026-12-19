@@ -1,61 +1,62 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: >
+Description: |
   agent-franklloydwrite
-
   agent for understanding refactoring from AWS Strands to Claude SDK
-
 
 Parameters:
   Domain:
     Type: String
-    Description: 'Name of Domain'
+    Description: Name of Domain
 
   System:
     Type: String
-    Description: "Name of System"
+    Description: Name of System
 
   Component:
     Type: String
-    Description: "Name of Component"
+    Description: Name of Component
 
   CodeBranch:
     Type: String
-    Description: "Name of GitHub Branch"
+    Description: Name of GitHub Branch
 
   # The agent runtime and its memory allow a name of 48 characters. The
   # workflows work one out from the component and the branch and shorten it
   # when the branch name is long: see cfn-parameters.json.
   AgentName:
     Type: String
-    Description: "Name of the agent runtime and its memory. Empty: the component and the branch, which must fit in 48 characters"
-    AllowedPattern: '^([a-zA-Z][a-zA-Z0-9_]{0,47})?$'
-    ConstraintDescription: 'must start with a letter and hold at most 48 letters, digits and underscores.'
+    Description: 'Name of the agent runtime and its memory. Empty: the component and
+      the branch, which must fit in 48 characters'
+    AllowedPattern: ^([a-zA-Z][a-zA-Z0-9_]{0,47})?$
+    ConstraintDescription: must start with a letter and hold at most 48 letters,
+      digits and underscores.
     Default: ''
 
   ContainerRepo:
     Type: String
-    Description: "ECR registry host that holds the agent image; ex. 123456789012.dkr.ecr.us-east-1.amazonaws.com"
+    Description: ECR registry host that holds the agent image; ex.
+      123456789012.dkr.ecr.us-east-1.amazonaws.com
 
   ContainerOrg:
     Type: String
-    Description: "First part of the ECR repository name (the GitHub owner slug)"
+    Description: First part of the ECR repository name (the GitHub owner slug)
 
   ContainerImage:
     Type: String
-    Description: "Second part of the ECR repository name (the GitHub repository slug)"
+    Description: Second part of the ECR repository name (the GitHub repository slug)
 
   ContainerTag:
     Type: String
-    Description: "Agent image tag. The workflows pass the commit SHA."
+    Description: Agent image tag. The workflows pass the commit SHA.
 
   ModelId:
     Type: String
-    Description: >-
-      The Claude model the agent uses, by its name on the Anthropic API;
+    Description: The Claude model the agent uses, by its name on the Anthropic API;
       ex. claude-opus-5-5
-    AllowedPattern: '^claude-[a-z0-9.-]+$'
-    ConstraintDescription: 'must be the name of a Claude model on the Anthropic API, which starts with "claude-".'
+    AllowedPattern: ^claude-[a-z0-9.-]+$
+    ConstraintDescription: must be the name of a Claude model on the Anthropic API,
+      which starts with "claude-".
 
   # The key the agent calls the Anthropic API with, from the GitHub secret
   # ANTHROPIC_API_KEY. NoEcho keeps it out of CloudFormation's console and API
@@ -63,15 +64,14 @@ Parameters:
   AnthropicApiKey:
     Type: String
     NoEcho: true
-    Description: "The Anthropic API key the agent calls its model with."
+    Description: The Anthropic API key the agent calls its model with.
     MinLength: 1
-    ConstraintDescription: 'must not be empty. Set the GitHub secret ANTHROPIC_API_KEY.'
+    ConstraintDescription: must not be empty. Set the GitHub secret ANTHROPIC_API_KEY.
 
   ReasoningEffort:
     Type: String
-    Description: >-
-      How much the model reasons before answering. "default" leaves the choice
-      to the model.
+    Description: How much the model reasons before answering. "default" leaves the
+      choice to the model.
     AllowedValues:
       - default
       - low
@@ -83,12 +83,12 @@ Parameters:
 
   MaxPromptChars:
     Type: Number
-    Description: "Longest prompt the agent accepts, in characters"
+    Description: Longest prompt the agent accepts, in characters
     Default: 4000
 
   LogLevel:
     Type: String
-    Description: "Agent log level"
+    Description: Agent log level
     AllowedValues:
       - DEBUG
       - INFO
@@ -98,23 +98,25 @@ Parameters:
 
   MemoryEventExpiryDays:
     Type: Number
-    Description: "Days a conversation's events are kept in AgentCore Memory"
+    Description: Days a conversation's events are kept in AgentCore Memory
     MinValue: 3
     MaxValue: 365
     Default: 14
 
   GitHubOrg:
     Type: String
-    Description: "The GitHub organisation whose public repositories the agent may read. Empty: it reads none"
-    AllowedPattern: '^([A-Za-z0-9][A-Za-z0-9-]{0,38})?$'
+    Description: 'The GitHub organisation whose public repositories the agent may
+      read. Empty: it reads none'
+    AllowedPattern: ^([A-Za-z0-9][A-Za-z0-9-]{0,38})?$
     Default: ServerlessOpsIO
 
   # The agent's own GitHub App, which it publishes as. With either of these two
   # empty, publishing is off: no secret is made and the agent does not offer it.
   GitHubAppClientId:
     Type: String
-    Description: "The client ID of the agent's GitHub App. Not a secret. Empty turns publishing off."
-    AllowedPattern: '^[A-Za-z0-9._-]{0,64}$'
+    Description: The client ID of the agent's GitHub App. Not a secret. Empty turns
+      publishing off.
+    AllowedPattern: ^[A-Za-z0-9._-]{0,64}$
     Default: ''
 
   # The app's private key, base64-encoded on one line, from the GitHub secret
@@ -123,16 +125,17 @@ Parameters:
   GitHubAppPrivateKey:
     Type: String
     NoEcho: true
-    Description: "The private key of the agent's GitHub App, base64 on one line. Empty turns publishing off."
+    Description: The private key of the agent's GitHub App, base64 on one line.
+      Empty turns publishing off.
     Default: ''
 
   Hostname:
     Type: String
-    Description: "Hostname Slack sends events to"
+    Description: Hostname Slack sends events to
 
   DnsZoneId:
     Type: AWS::SSM::Parameter::Value<String>
-    Description: "Route 53 hosted zone ID for the hostname"
+    Description: Route 53 hosted zone ID for the hostname
 
   # The two Slack secrets come from GitHub secrets at deployment. NoEcho keeps
   # them out of CloudFormation's console and API output. They are used once,
@@ -140,22 +143,22 @@ Parameters:
   SlackSigningSecret:
     Type: String
     NoEcho: true
-    Default: ""
-    Description: "The Slack app's signing secret. Only used by the stack deployed from main."
+    Default: ''
+    Description: The Slack app's signing secret. Only used by the stack deployed from main.
 
   SlackBotToken:
     Type: String
     NoEcho: true
-    Default: ""
-    Description: "The Slack app's bot token. Only used by the stack deployed from main."
-
+    Default: ''
+    Description: The Slack app's bot token. Only used by the stack deployed from main.
 
   # --- Spec Kit implementation (sdd-implement) --------------------------------
   # Off unless SpecImplementationEnabled is true and the four settings after it
   # are given. See src/common/common/spec_implementation/README.md.
   SpecImplementationEnabled:
     Type: String
-    Description: "Whether the agent takes sdd-implement requests. Turn it on only after the staging checks pass."
+    Description: Whether the agent takes sdd-implement requests. Turn it on only
+      after the staging checks pass.
     AllowedValues:
       - 'true'
       - 'false'
@@ -163,22 +166,23 @@ Parameters:
 
   SpecImplementationRepositories:
     Type: String
-    Description: "The repositories the workflow may work in, as owner/name separated by commas. Empty: none"
-    AllowedPattern: '^([A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}(,[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100})*)?$'
+    Description: 'The repositories the workflow may work in, as owner/name separated
+      by commas. Empty: none'
+    AllowedPattern: ^([A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}(,[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100})*)?$
     Default: ''
 
   # The workflow's own GitHub App, apart from the one that publishes documents.
   # Its manifest is apps/github/implementation-manifest.json.
   SpecImplementationAppClientId:
     Type: String
-    Description: "The client ID of the implementation GitHub App. Not a secret."
-    AllowedPattern: '^[A-Za-z0-9._-]{0,64}$'
+    Description: The client ID of the implementation GitHub App. Not a secret.
+    AllowedPattern: ^[A-Za-z0-9._-]{0,64}$
     Default: ''
 
   SpecImplementationAppPrivateKey:
     Type: String
     NoEcho: true
-    Description: "The private key of the implementation GitHub App, base64 on one line."
+    Description: The private key of the implementation GitHub App, base64 on one line.
     Default: ''
 
   # Who may ask: a JSON object from principal to GitHub user ID, for example
@@ -186,7 +190,7 @@ Parameters:
   # account, which does not change, and not a login.
   SpecImplementationPrincipals:
     Type: String
-    Description: "JSON object mapping each approved principal to its GitHub user ID."
+    Description: JSON object mapping each approved principal to its GitHub user ID.
     Default: '{}'
 
   # Paths no commit of the workflow may touch, on top of .git and the workflow
@@ -194,48 +198,77 @@ Parameters:
   # for example "infra/,CODEOWNERS". A unit of work that touches one is refused whole.
   SpecImplementationProtectedPaths:
     Type: String
-    Description: "Paths the workflow must not change, separated by commas. Empty: only what it never writes."
-    AllowedPattern: '^[A-Za-z0-9._/,-]{0,1024}$'
+    Description: 'Paths the workflow must not change, separated by commas. Empty:
+      only what it never writes.'
+    AllowedPattern: ^[A-Za-z0-9._/,-]{0,1024}$
     Default: ''
 
   # The runner's image is the repository <ContainerOrg>/<ContainerImage>-spec-runner
   # in the registry at ContainerRepo. It is built from src/spec_runner/Dockerfile.
   SpecRunnerTag:
     Type: String
-    Description: "Tag of the spec runner image. Empty: the workflow is off."
-    AllowedPattern: '^[A-Za-z0-9._-]{0,128}$'
+    Description: 'Tag of the spec runner image. Empty: the workflow is off.'
+    AllowedPattern: ^[A-Za-z0-9._-]{0,128}$
     Default: ''
 
-
 Conditions:
-  NameAgentAfterBranch: !Equals [!Ref AgentName, '']
+  NameAgentAfterBranch: !Equals
+    - !Ref AgentName
+    - ''
   # The agent can publish only when it has been given both the app's client ID
   # and its key. See docs/handbook/11-github.md.
   PublishToGitHub: !And
-    - !Not [!Equals [!Ref GitHubAppClientId, '']]
-    - !Not [!Equals [!Ref GitHubAppPrivateKey, '']]
+    - !Not
+      - !Equals
+        - !Ref GitHubAppClientId
+        - ''
+    - !Not
+      - !Equals
+        - !Ref GitHubAppPrivateKey
+        - ''
   # Only the stack deployed from main receives Slack's events, and only once
   # both Slack secrets exist. A branch stack, and a main stack deployed before
   # the Slack app was created, has the agent and none of the Slack receiving
   # service.
   ConnectSlack: !And
-    - !Equals [!Ref CodeBranch, main]
-    - !Not [!Equals [!Ref SlackSigningSecret, ""]]
-    - !Not [!Equals [!Ref SlackBotToken, ""]]
+    - !Equals
+      - !Ref CodeBranch
+      - main
+    - !Not
+      - !Equals
+        - !Ref SlackSigningSecret
+        - ''
+    - !Not
+      - !Equals
+        - !Ref SlackBotToken
+        - ''
 
   # The spec implementation workflow exists only where it has been turned on and
   # given everything it needs. Otherwise none of its resources are made and the
   # agent does not route sdd-implement.
   ImplementSpecs: !And
-    - !Equals [!Ref SpecImplementationEnabled, 'true']
-    - !Not [!Equals [!Ref SpecImplementationRepositories, '']]
-    - !Not [!Equals [!Ref SpecImplementationAppClientId, '']]
-    - !Not [!Equals [!Ref SpecImplementationAppPrivateKey, '']]
-    - !Not [!Equals [!Ref SpecRunnerTag, '']]
+    - !Equals
+      - !Ref SpecImplementationEnabled
+      - 'true'
+    - !Not
+      - !Equals
+        - !Ref SpecImplementationRepositories
+        - ''
+    - !Not
+      - !Equals
+        - !Ref SpecImplementationAppClientId
+        - ''
+    - !Not
+      - !Equals
+        - !Ref SpecImplementationAppPrivateKey
+        - ''
+    - !Not
+      - !Equals
+        - !Ref SpecRunnerTag
+        - ''
   ImplementSpecsFromSlack: !And
     - !Condition ImplementSpecs
     - !Condition ConnectSlack
-
 
 Globals:
   Function:
@@ -249,7 +282,6 @@ Globals:
     Environment:
       Variables:
         POWERTOOLS_SERVICE_NAME: !Ref AWS::StackName
-
 
 Resources:
   # Role the runtime assumes to run the agent. It follows the AWS-documented
@@ -270,7 +302,7 @@ Resources:
               StringEquals:
                 aws:SourceAccount: !Ref AWS::AccountId
               ArnLike:
-                aws:SourceArn: !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*'
+                aws:SourceArn: !Sub arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*
       Policies:
         - PolicyName: AgentRuntime
           PolicyDocument:
@@ -281,17 +313,17 @@ Resources:
                 Action:
                   - logs:CreateLogGroup
                   - logs:DescribeLogStreams
-                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*'
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*
               - Sid: LogGroupDiscovery
                 Effect: Allow
                 Action: logs:DescribeLogGroups
-                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:*'
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:*
               - Sid: LogEvents
                 Effect: Allow
                 Action:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
-                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*:log-stream:*'
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/*:log-stream:*
               # Wildcard resources: the X-Ray actions, cloudwatch:PutMetricData
               # and ecr:GetAuthorizationToken do not support resource-level
               # permissions. PutMetricData is limited to the AgentCore namespace.
@@ -322,9 +354,17 @@ Resources:
                   - ecr:BatchGetImage
                   - ecr:GetDownloadUrlForLayer
                 Resource: !Sub
-                  - 'arn:${AWS::Partition}:ecr:${RepoRegion}:${RepoAccountId}:repository/${ContainerOrg}/${ContainerImage}'
-                  - RepoAccountId: !Select [0, !Split ['.', !Ref ContainerRepo]]
-                    RepoRegion: !Select [3, !Split ['.', !Ref ContainerRepo]]
+                  - arn:${AWS::Partition}:ecr:${RepoRegion}:${RepoAccountId}:repository/${ContainerOrg}/${ContainerImage}
+                  - RepoAccountId: !Select
+                      - 0
+                      - !Split
+                        - .
+                        - !Ref ContainerRepo
+                    RepoRegion: !Select
+                      - 3
+                      - !Split
+                        - .
+                        - !Ref ContainerRepo
               - Sid: Memory
                 Effect: Allow
                 Action:
@@ -379,14 +419,21 @@ Resources:
   AgentRuntime:
     Type: AWS::BedrockAgentCore::Runtime
     Properties:
-      AgentRuntimeName: !If [NameAgentAfterBranch, !Join ['_', !Split ['-', !Sub '${Component}_${CodeBranch}']], !Ref AgentName]
+      AgentRuntimeName: !If
+        - NameAgentAfterBranch
+        - !Join
+          - _
+          - !Split
+            - '-'
+            - !Sub ${Component}_${CodeBranch}
+        - !Ref AgentName
       RoleArn: !GetAtt AgentExecutionRole.Arn
       ProtocolConfiguration: HTTP
       NetworkConfiguration:
         NetworkMode: PUBLIC
       AgentRuntimeArtifact:
         ContainerConfiguration:
-          ContainerUri: !Sub '${ContainerRepo}/${ContainerOrg}/${ContainerImage}:${ContainerTag}'
+          ContainerUri: !Sub ${ContainerRepo}/${ContainerOrg}/${ContainerImage}:${ContainerTag}
       # Sessions end after 5 idle minutes and live for at most 30, which keeps
       # idle compute low. Raise both for agents that run long tasks.
       LifecycleConfiguration:
@@ -401,16 +448,43 @@ Resources:
         MEMORY_ID: !GetAtt AgentMemory.MemoryId
         GITHUB_ORG: !Ref GitHubOrg
         # Both are absent where publishing is off, and the agent then offers none.
-        GITHUB_APP_CLIENT_ID: !If [PublishToGitHub, !Ref GitHubAppClientId, !Ref AWS::NoValue]
-        GITHUB_APP_KEY_SECRET_ARN: !If [PublishToGitHub, !Ref GitHubAppKeyStore, !Ref AWS::NoValue]
+        GITHUB_APP_CLIENT_ID: !If
+          - PublishToGitHub
+          - !Ref GitHubAppClientId
+          - !Ref AWS::NoValue
+        GITHUB_APP_KEY_SECRET_ARN: !If
+          - PublishToGitHub
+          - !Ref GitHubAppKeyStore
+          - !Ref AWS::NoValue
         # All absent where the spec implementation workflow is off.
-        SPEC_IMPLEMENTATION_ENABLED: !If [ImplementSpecs, 'true', !Ref AWS::NoValue]
-        SPEC_IMPLEMENTATION_TABLE: !If [ImplementSpecs, !Ref SpecImplementationTable, !Ref AWS::NoValue]
-        SPEC_IMPLEMENTATION_REPOSITORIES: !If [ImplementSpecs, !Ref SpecImplementationRepositories, !Ref AWS::NoValue]
-        SPEC_IMPLEMENTATION_PRINCIPALS: !If [ImplementSpecs, !Ref SpecImplementationPrincipals, !Ref AWS::NoValue]
-        SPEC_IMPLEMENTATION_APP_CLIENT_ID: !If [ImplementSpecs, !Ref SpecImplementationAppClientId, !Ref AWS::NoValue]
-        SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationAppKeyStore, !Ref AWS::NoValue]
-        SPEC_IMPLEMENTATION_INGRESS_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationIngressSecret, !Ref AWS::NoValue]
+        SPEC_IMPLEMENTATION_ENABLED: !If
+          - ImplementSpecs
+          - 'true'
+          - !Ref AWS::NoValue
+        SPEC_IMPLEMENTATION_TABLE: !If
+          - ImplementSpecs
+          - !Ref SpecImplementationTable
+          - !Ref AWS::NoValue
+        SPEC_IMPLEMENTATION_PRINCIPALS: !If
+          - ImplementSpecs
+          - !Ref SpecImplementationPrincipals
+          - !Ref AWS::NoValue
+        SPEC_IMPLEMENTATION_REPOSITORIES: !If
+          - ImplementSpecs
+          - !Ref SpecImplementationRepositories
+          - !Ref AWS::NoValue
+        SPEC_IMPLEMENTATION_APP_CLIENT_ID: !If
+          - ImplementSpecs
+          - !Ref SpecImplementationAppClientId
+          - !Ref AWS::NoValue
+        SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN: !If
+          - ImplementSpecs
+          - !Ref SpecImplementationAppKeyStore
+          - !Ref AWS::NoValue
+        SPEC_IMPLEMENTATION_INGRESS_SECRET_ARN: !If
+          - ImplementSpecs
+          - !Ref SpecImplementationIngressSecret
+          - !Ref AWS::NoValue
 
   # Short-term conversation memory: the events of each session are kept for
   # MemoryEventExpiryDays. The agent keeps two kinds of event in it: its state,
@@ -420,8 +494,15 @@ Resources:
   AgentMemory:
     Type: AWS::BedrockAgentCore::Memory
     Properties:
-      Name: !If [NameAgentAfterBranch, !Join ['_', !Split ['-', !Sub '${Component}_${CodeBranch}']], !Ref AgentName]
-      Description: 'Conversation memory for agent-franklloydwrite'
+      Name: !If
+        - NameAgentAfterBranch
+        - !Join
+          - _
+          - !Split
+            - '-'
+            - !Sub ${Component}_${CodeBranch}
+        - !Ref AgentName
+      Description: Conversation memory for agent-franklloydwrite
       EventExpiryDuration: !Ref MemoryEventExpiryDays
 
   # The agent's Anthropic API key, readable only by the agent. Its value is
@@ -430,7 +511,8 @@ Resources:
   AnthropicApiKeyStore:
     Type: AWS::SecretsManager::Secret
     Properties:
-      Description: "The agent's Anthropic API key. Set by deployment from the GitHub secret ANTHROPIC_API_KEY."
+      Description: The agent's Anthropic API key. Set by deployment from the GitHub
+        secret ANTHROPIC_API_KEY.
       SecretString: !Ref AnthropicApiKey
 
   # The key of the agent's GitHub App, readable only by the agent. Its value is
@@ -440,9 +522,9 @@ Resources:
     Type: AWS::SecretsManager::Secret
     Condition: PublishToGitHub
     Properties:
-      Description: "Private key of the agent's GitHub App. Set by deployment from the GitHub secret X_GITHUB_APP_PRIVATE_KEY_B64."
+      Description: Private key of the agent's GitHub App. Set by deployment from the
+        GitHub secret X_GITHUB_APP_PRIVATE_KEY_B64.
       SecretString: !Ref GitHubAppPrivateKey
-
 
   # --- The Slack receiving service -------------------------------------------
   # See docs/handbook/09-slack-messaging.md. Message text waits in these queues,
@@ -455,14 +537,16 @@ Resources:
     Type: AWS::SecretsManager::Secret
     Condition: ConnectSlack
     Properties:
-      Description: "Slack signing secret for the Slack app. Set by deployment from the GitHub secret SLACK_SIGNING_SECRET."
+      Description: Slack signing secret for the Slack app. Set by deployment from the
+        GitHub secret SLACK_SIGNING_SECRET.
       SecretString: !Ref SlackSigningSecret
 
   SlackBotTokenStore:
     Type: AWS::SecretsManager::Secret
     Condition: ConnectSlack
     Properties:
-      Description: "Slack bot token for the Slack app. Set by deployment from the GitHub secret SLACK_BOT_TOKEN."
+      Description: Slack bot token for the Slack app. Set by deployment from the
+        GitHub secret SLACK_BOT_TOKEN.
       SecretString: !Ref SlackBotToken
 
   # Messages the worker did not finish. The cleanup function is triggered by it.
@@ -491,7 +575,6 @@ Resources:
       RedrivePolicy:
         deadLetterTargetArn: !GetAtt SlackHeldBackQueue.Arn
         maxReceiveCount: 1
-
 
   # The front door. It checks Slack's signature, answers Slack, and queues the
   # message. It can read the signing secret and send to the work queue, and
@@ -525,7 +608,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Condition: ConnectSlack
     Properties:
-      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-ReceiveSlackEvent'
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-ReceiveSlackEvent
       RetentionInDays: 30
 
   ReceiveSlackEventFunctionInvokePermission:
@@ -535,7 +618,7 @@ Resources:
       FunctionName: !GetAtt ReceiveSlackEventFunction.Arn
       Action: lambda:InvokeFunction
       Principal: apigateway.amazonaws.com
-      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/*/POST/slack/events'
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RestApi}/*/POST/slack/events
 
   # The worker. It asks the agent and posts the reply. It can read the bot
   # token, take messages from the work queue and call this stack's agent, and
@@ -559,7 +642,10 @@ Resources:
           MEMORY_EXPIRY_DAYS: !Ref MemoryEventExpiryDays
           # With it, the worker signs who Slack said wrote each message. Absent
           # where the spec implementation workflow is off, and nothing is signed.
-          SPEC_IMPLEMENTATION_INGRESS_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationIngressSecret, !Ref AWS::NoValue]
+          SPEC_IMPLEMENTATION_INGRESS_SECRET_ARN: !If
+            - ImplementSpecs
+            - !Ref SpecImplementationIngressSecret
+            - !Ref AWS::NoValue
       Events:
         SlackMessageQueue:
           Type: SQS
@@ -584,7 +670,7 @@ Resources:
               Action: bedrock-agentcore:InvokeAgentRuntime
               Resource:
                 - !GetAtt AgentRuntime.AgentRuntimeArn
-                - !Sub '${AgentRuntime.AgentRuntimeArn}/runtime-endpoint/*'
+                - !Sub ${AgentRuntime.AgentRuntimeArn}/runtime-endpoint/*
             - !If
               - ImplementSpecs
               - Sid: IngressSecret
@@ -597,7 +683,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Condition: ConnectSlack
     Properties:
-      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-AnswerSlackMessage'
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-AnswerSlackMessage
       RetentionInDays: 30
 
   # The cleanup function. It deals with a message the worker did not finish:
@@ -637,7 +723,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Condition: ConnectSlack
     Properties:
-      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-CleanUpSlackMessage'
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-CleanUpSlackMessage
       RetentionInDays: 30
 
   # The public address.
@@ -655,7 +741,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Condition: ConnectSlack
     Properties:
-      LogGroupName: !Sub "/aws/api-gateway/${AWS::StackName}"
+      LogGroupName: !Sub /aws/api-gateway/${AWS::StackName}
       RetentionInDays: 7
 
   RestApi:
@@ -672,24 +758,25 @@ Resources:
       # The access log has no request or response content in it.
       AccessLogSetting:
         DestinationArn: !GetAtt RestApiLogGroup.Arn
-        Format: '$context.extendedRequestId $context.identity.sourceIp $context.identity.caller $context.identity.user [$context.requestTime] "$context.httpMethod $context.resourcePath $context.protocol" $context.status $context.responseLength $context.requestId'
+        Format: $context.extendedRequestId $context.identity.sourceIp
+          $context.identity.caller $context.identity.user [$context.requestTime]
+          "$context.httpMethod $context.resourcePath $context.protocol"
+          $context.status $context.responseLength $context.requestId
       # Execution logging is off. It is not established that it keeps request
       # bodies out of the log, and they hold what people wrote in Slack. The
       # throttle caps what a flood of requests to this public address can cost.
       MethodSettings:
-        - ResourcePath: "/*"
-          HttpMethod: "*"
-          LoggingLevel: "OFF"
+        - ResourcePath: /*
+          HttpMethod: '*'
+          LoggingLevel: 'OFF'
           MetricsEnabled: true
           DataTraceEnabled: false
           ThrottlingRateLimit: 5
           ThrottlingBurstLimit: 10
-      DefinitionBody:
-        Fn::Transform:
-          Name: "AWS::Include"
-          Parameters:
-            Location: "openapi.yaml"
-
+      DefinitionBody: !Transform
+        Name: AWS::Include
+        Parameters:
+          Location: openapi.yaml
 
   # --- Spec Kit implementation (sdd-implement) --------------------------------
   # See src/common/common/spec_implementation/README.md. Everything below is
@@ -709,7 +796,7 @@ Resources:
     Type: AWS::SecretsManager::Secret
     Condition: ImplementSpecs
     Properties:
-      Description: "Private key of the implementation GitHub App. Set by deployment."
+      Description: Private key of the implementation GitHub App. Set by deployment.
       SecretString: !Ref SpecImplementationAppPrivateKey
 
   # What the Slack worker signs a sender with and the agent checks. Made here;
@@ -718,7 +805,7 @@ Resources:
     Type: AWS::SecretsManager::Secret
     Condition: ImplementSpecs
     Properties:
-      Description: "Signs who Slack said wrote a message, for sdd-implement."
+      Description: Signs who Slack said wrote a message, for sdd-implement.
       GenerateSecretString:
         PasswordLength: 64
         ExcludePunctuation: true
@@ -729,7 +816,7 @@ Resources:
     Type: AWS::SecretsManager::Secret
     Condition: ImplementSpecs
     Properties:
-      Description: "Signs the token of a spec runner job."
+      Description: Signs the token of a spec runner job.
       GenerateSecretString:
         PasswordLength: 64
         ExcludePunctuation: true
@@ -752,7 +839,7 @@ Resources:
         - AttributeName: due
           AttributeType: S
         - AttributeName: due_at
-          AttributeType: N
+          AttributeType: 'N'
       KeySchema:
         - AttributeName: pk
           KeyType: HASH
@@ -809,10 +896,10 @@ Resources:
           - Sid: TlsOnly
             Effect: Deny
             Principal: '*'
-            Action: 's3:*'
+            Action: s3:*
             Resource:
               - !GetAtt SpecImplementationArtifacts.Arn
-              - !Sub '${SpecImplementationArtifacts.Arn}/*'
+              - !Sub ${SpecImplementationArtifacts.Arn}/*
             Condition:
               Bool:
                 aws:SecureTransport: 'false'
@@ -829,7 +916,7 @@ Resources:
       EnableDnsHostnames: true
       Tags:
         - Key: Name
-          Value: !Sub '${AWS::StackName}-spec-runner'
+          Value: !Sub ${AWS::StackName}-spec-runner
 
   SpecRunnerSubnetA:
     Type: AWS::EC2::Subnet
@@ -837,7 +924,9 @@ Resources:
     Properties:
       VpcId: !Ref SpecRunnerVpc
       CidrBlock: 10.255.0.0/26
-      AvailabilityZone: !Select [0, !GetAZs '']
+      AvailabilityZone: !Select
+        - 0
+        - !GetAZs ''
       MapPublicIpOnLaunch: false
 
   SpecRunnerSubnetB:
@@ -846,7 +935,9 @@ Resources:
     Properties:
       VpcId: !Ref SpecRunnerVpc
       CidrBlock: 10.255.0.64/26
-      AvailabilityZone: !Select [1, !GetAZs '']
+      AvailabilityZone: !Select
+        - 1
+        - !GetAZs ''
       MapPublicIpOnLaunch: false
 
   SpecRunnerRouteTable:
@@ -908,7 +999,7 @@ Resources:
     Condition: ImplementSpecs
     Properties:
       VpcId: !Ref SpecRunnerVpc
-      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.s3'
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.s3
       VpcEndpointType: Gateway
       RouteTableIds:
         - !Ref SpecRunnerRouteTable
@@ -921,19 +1012,19 @@ Resources:
             Action:
               - s3:GetObject
               - s3:PutObject
-            Resource: !Sub '${SpecImplementationArtifacts.Arn}/jobs/*'
+            Resource: !Sub ${SpecImplementationArtifacts.Arn}/jobs/*
           - Sid: ImageLayers
             Effect: Allow
             Principal: '*'
             Action: s3:GetObject
-            Resource: !Sub 'arn:${AWS::Partition}:s3:::prod-${AWS::Region}-starport-layer-bucket/*'
+            Resource: !Sub arn:${AWS::Partition}:s3:::prod-${AWS::Region}-starport-layer-bucket/*
 
   SpecRunnerEcrApiEndpoint:
     Type: AWS::EC2::VPCEndpoint
     Condition: ImplementSpecs
     Properties:
       VpcId: !Ref SpecRunnerVpc
-      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.ecr.api'
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.ecr.api
       VpcEndpointType: Interface
       PrivateDnsEnabled: true
       SubnetIds:
@@ -947,7 +1038,7 @@ Resources:
     Condition: ImplementSpecs
     Properties:
       VpcId: !Ref SpecRunnerVpc
-      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.ecr.dkr'
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.ecr.dkr
       VpcEndpointType: Interface
       PrivateDnsEnabled: true
       SubnetIds:
@@ -961,7 +1052,7 @@ Resources:
     Condition: ImplementSpecs
     Properties:
       VpcId: !Ref SpecRunnerVpc
-      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.logs'
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.logs
       VpcEndpointType: Interface
       PrivateDnsEnabled: true
       SubnetIds:
@@ -977,7 +1068,7 @@ Resources:
     Condition: ImplementSpecs
     Properties:
       VpcId: !Ref SpecRunnerVpc
-      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.execute-api'
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.execute-api
       VpcEndpointType: Interface
       PrivateDnsEnabled: true
       SubnetIds:
@@ -998,7 +1089,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Condition: ImplementSpecs
     Properties:
-      LogGroupName: !Sub '/aws/ecs/${AWS::StackName}-spec-runner'
+      LogGroupName: !Sub /aws/ecs/${AWS::StackName}-spec-runner
       RetentionInDays: 30
 
   # What ECS needs to start a task: to pull the image and to write its log.
@@ -1033,15 +1124,23 @@ Resources:
                   - ecr:GetDownloadUrlForLayer
                   - ecr:BatchCheckLayerAvailability
                 Resource: !Sub
-                  - 'arn:${AWS::Partition}:ecr:${RepoRegion}:${RepoAccountId}:repository/${ContainerOrg}/${ContainerImage}-spec-runner'
-                  - RepoAccountId: !Select [0, !Split ['.', !Ref ContainerRepo]]
-                    RepoRegion: !Select [3, !Split ['.', !Ref ContainerRepo]]
+                  - arn:${AWS::Partition}:ecr:${RepoRegion}:${RepoAccountId}:repository/${ContainerOrg}/${ContainerImage}-spec-runner
+                  - RepoAccountId: !Select
+                      - 0
+                      - !Split
+                        - .
+                        - !Ref ContainerRepo
+                    RepoRegion: !Select
+                      - 3
+                      - !Split
+                        - .
+                        - !Ref ContainerRepo
               - Sid: Logs
                 Effect: Allow
                 Action:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
-                Resource: !Sub '${SpecRunnerLogGroup.Arn}:*'
+                Resource: !Sub ${SpecRunnerLogGroup.Arn}:*
 
   # The role of the code a task runs. It allows nothing: a repository's own
   # code runs under it, and has no AWS credential that can do anything.
@@ -1064,7 +1163,7 @@ Resources:
     Type: AWS::ECS::TaskDefinition
     Condition: ImplementSpecs
     Properties:
-      Family: !Sub '${AWS::StackName}-spec-runner'
+      Family: !Sub ${AWS::StackName}-spec-runner
       RequiresCompatibilities:
         - FARGATE
       NetworkMode: awsvpc
@@ -1079,7 +1178,7 @@ Resources:
       TaskRoleArn: !GetAtt SpecRunnerTaskRole.Arn
       ContainerDefinitions:
         - Name: runner
-          Image: !Sub '${ContainerRepo}/${ContainerOrg}/${ContainerImage}-spec-runner:${SpecRunnerTag}'
+          Image: !Sub ${ContainerRepo}/${ContainerOrg}/${ContainerImage}-spec-runner:${SpecRunnerTag}
           Essential: true
           # The job's token and the broker's address are given when a task is started.
           LinuxParameters:
@@ -1108,9 +1207,9 @@ Resources:
             - !Ref SpecRunnerApiEndpoint
       # Execution logging is off: request bodies hold proposed changes and model calls.
       MethodSettings:
-        - ResourcePath: "/*"
-          HttpMethod: "*"
-          LoggingLevel: "OFF"
+        - ResourcePath: /*
+          HttpMethod: '*'
+          LoggingLevel: 'OFF'
           MetricsEnabled: true
           DataTraceEnabled: false
           ThrottlingRateLimit: 20
@@ -1144,7 +1243,10 @@ Resources:
           GITHUB_ORG: !Ref GitHubOrg
           MODEL_ID: !Ref ModelId
           ANTHROPIC_API_KEY_SECRET_ARN: !Ref AnthropicApiKeyStore
-          SLACK_BOT_TOKEN_SECRET_ARN: !If [ImplementSpecsFromSlack, !Ref SlackBotTokenStore, !Ref AWS::NoValue]
+          SLACK_BOT_TOKEN_SECRET_ARN: !If
+            - ImplementSpecsFromSlack
+            - !Ref SlackBotTokenStore
+            - !Ref AWS::NoValue
       Events:
         Runner:
           Type: Api
@@ -1164,13 +1266,13 @@ Resources:
                 - dynamodb:Query
               Resource:
                 - !GetAtt SpecImplementationTable.Arn
-                - !Sub '${SpecImplementationTable.Arn}/index/due'
+                - !Sub ${SpecImplementationTable.Arn}/index/due
             - Sid: Artifacts
               Effect: Allow
               Action:
                 - s3:GetObject
                 - s3:PutObject
-              Resource: !Sub '${SpecImplementationArtifacts.Arn}/jobs/*'
+              Resource: !Sub ${SpecImplementationArtifacts.Arn}/jobs/*
             - Sid: ArtifactSizes
               Effect: Allow
               Action: s3:ListBucket
@@ -1194,7 +1296,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Condition: ImplementSpecs
     Properties:
-      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-ServeSpecRunner'
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-ServeSpecRunner
       RetentionInDays: 30
 
   # The scheduled dispatcher. Every five minutes it takes the runs that are due
@@ -1216,7 +1318,7 @@ Resources:
           SPEC_IMPLEMENTATION_ENABLED: 'true'
           # The one rule whose events this function acts on. Written out, not
           # referred to, because the rule refers to the function.
-          SPEC_IMPLEMENTATION_TICK_RULE_ARN: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${AWS::StackName}-spec-tick'
+          SPEC_IMPLEMENTATION_TICK_RULE_ARN: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${AWS::StackName}-spec-tick
           SPEC_IMPLEMENTATION_TABLE: !Ref SpecImplementationTable
           SPEC_IMPLEMENTATION_ARTIFACT_BUCKET: !Ref SpecImplementationArtifacts
           SPEC_IMPLEMENTATION_REPOSITORIES: !Ref SpecImplementationRepositories
@@ -1226,12 +1328,18 @@ Resources:
           SPEC_IMPLEMENTATION_PROTECTED_PATHS: !Ref SpecImplementationProtectedPaths
           GITHUB_ORG: !Ref GitHubOrg
           MODEL_ID: !Ref ModelId
-          SLACK_BOT_TOKEN_SECRET_ARN: !If [ImplementSpecsFromSlack, !Ref SlackBotTokenStore, !Ref AWS::NoValue]
+          SLACK_BOT_TOKEN_SECRET_ARN: !If
+            - ImplementSpecsFromSlack
+            - !Ref SlackBotTokenStore
+            - !Ref AWS::NoValue
           SPEC_RUNNER_CLUSTER: !GetAtt SpecRunnerCluster.Arn
           SPEC_RUNNER_TASK_DEFINITION: !Ref SpecRunnerTaskDefinition
-          SPEC_RUNNER_SUBNETS: !Join [',', [!Ref SpecRunnerSubnetA, !Ref SpecRunnerSubnetB]]
+          SPEC_RUNNER_SUBNETS: !Join
+            - ','
+            - - !Ref SpecRunnerSubnetA
+              - !Ref SpecRunnerSubnetB
           SPEC_RUNNER_SECURITY_GROUP: !Ref SpecRunnerSecurityGroup
-          SPEC_RUNNER_BROKER_URL: !Sub 'https://${SpecRunnerApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/runner'
+          SPEC_RUNNER_BROKER_URL: !Sub https://${SpecRunnerApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/runner
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -1244,13 +1352,13 @@ Resources:
                 - dynamodb:Query
               Resource:
                 - !GetAtt SpecImplementationTable.Arn
-                - !Sub '${SpecImplementationTable.Arn}/index/due'
+                - !Sub ${SpecImplementationTable.Arn}/index/due
             - Sid: Artifacts
               Effect: Allow
               Action:
                 - s3:GetObject
                 - s3:PutObject
-              Resource: !Sub '${SpecImplementationArtifacts.Arn}/jobs/*'
+              Resource: !Sub ${SpecImplementationArtifacts.Arn}/jobs/*
             - Sid: ArtifactSizes
               Effect: Allow
               Action: s3:ListBucket
@@ -1291,7 +1399,7 @@ Resources:
     Type: AWS::Logs::LogGroup
     Condition: ImplementSpecs
     Properties:
-      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-FollowSpecImplementation'
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-FollowSpecImplementation
       RetentionInDays: 30
 
   # The tick. It carries nothing: the function finds its work in the table.
@@ -1299,7 +1407,7 @@ Resources:
     Type: AWS::Events::Rule
     Condition: ImplementSpecs
     Properties:
-      Name: !Sub '${AWS::StackName}-spec-tick'
+      Name: !Sub ${AWS::StackName}-spec-tick
       Description: Follows spec implementations that are under way.
       ScheduleExpression: rate(5 minutes)
       State: ENABLED
@@ -1316,31 +1424,33 @@ Resources:
       Principal: events.amazonaws.com
       SourceArn: !GetAtt SpecImplementationTickRule.Arn
 
-
 Outputs:
   AgentRuntimeArn:
-    Description: "ARN of the agent runtime. Callers need bedrock-agentcore:InvokeAgentRuntime on it."
+    Description: ARN of the agent runtime. Callers need
+      bedrock-agentcore:InvokeAgentRuntime on it.
     Value: !GetAtt AgentRuntime.AgentRuntimeArn
 
   AgentRuntimeId:
-    Description: "ID of the agent runtime. Logs are in /aws/bedrock-agentcore/runtimes/<id>-DEFAULT."
+    Description: ID of the agent runtime. Logs are in
+      /aws/bedrock-agentcore/runtimes/<id>-DEFAULT.
     Value: !GetAtt AgentRuntime.AgentRuntimeId
 
   AgentMemoryId:
-    Description: "ID of the agent's AgentCore Memory"
+    Description: ID of the agent's AgentCore Memory
     Value: !GetAtt AgentMemory.MemoryId
 
   SlackMessageQueueUrl:
     Condition: ConnectSlack
-    Description: "URL of the queue of Slack messages waiting to be answered"
+    Description: URL of the queue of Slack messages waiting to be answered
     Value: !Ref SlackMessageQueue
 
   SlackHeldBackQueueUrl:
     Condition: ConnectSlack
-    Description: "URL of the queue of Slack messages the worker did not finish"
+    Description: URL of the queue of Slack messages the worker did not finish
     Value: !Ref SlackHeldBackQueue
 
   SlackEventsUrl:
     Condition: ConnectSlack
-    Description: "Address Slack sends events to. It is event_request_url in apps/slack/settings.json."
-    Value: !Sub 'https://${Hostname}/slack/events'
+    Description: Address Slack sends events to. It is event_request_url in
+      apps/slack/settings.json.
+    Value: !Sub https://${Hostname}/slack/events
