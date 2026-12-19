@@ -13,6 +13,45 @@ replies that do not mention it, which needs permissions that cover every message
 channels it has been added to; Slack offers nothing narrower. Remove `channels:history`,
 The receiving service relies on this to continue a thread without a mention.
 
+## Assigning work on a GitHub issue
+
+Where a deployment has turned the implementation workflow on, a person it lists can assign the agent one
+GitHub issue from Slack. Mention the agent in a channel, or send it a direct message, and begin the
+message with `Please work on`:
+
+```text
+@FrankLloydWrite Please work on https://github.com/<owner>/<repo>/issues/42
+@FrankLloydWrite Please work on <owner>/<repo>#42
+```
+
+A pasted link works as Slack sends it, with or without a label, and so does a link with a `/`, a query or
+a comment's anchor on the end. `sdd-implement` in place of `Please work on` does the same.
+
+| What you send | What the agent does |
+| --- | --- |
+| One issue, as a link or as `<owner>/<repo>#<number>` | Takes that issue. |
+| A link whose label names something else | Takes the issue the link points at. The label is not read, so a label that looks like another issue changes nothing. |
+| A link to a pull request or any other page, whatever its label says | Asks for a GitHub issue. Nothing is started. |
+| No issue, or only a spec's path such as `specs/<name>/spec.md` | Asks for a GitHub issue link or `<owner>/<repo>#<number>`. Nothing is started. |
+| Two different issues | Asks you to name one, before it looks at either. Send the request again with one issue: it does not choose from an earlier message. |
+| One issue and a spec's path | Takes the issue. The path is not read. |
+| The same issue written more than once | Takes that issue. It is one issue. |
+
+Only your own message counts. An issue that appears only in a link preview, in a file, or in a message you
+forwarded or shared is not read. Put the issue in your own comment.
+
+If the agent cannot open the issue, it says so and starts nothing. It does not say whether the issue
+exists, and it suggests trying again only when GitHub reports that it is unavailable for now. For a
+repository the deployment does not approve, it says that and reads nothing.
+
+"Queued" is not "started". When a request is accepted the agent says the implementation is queued. It says
+the command is running in a later message, when that is true. If something stands in the way, such as an
+unfinished Plan phase or work that already exists, it says what and shows the exact sentence that answers
+it. That sentence names the spec of the run, and is the only place a spec is written.
+
+How the workflow is deployed and operated is in
+[its own page](../../src/common/common/spec_implementation/README.md).
+
 ## How it works
 
 | File | Purpose |

@@ -1,11 +1,37 @@
 # Spec Kit implementation (`sdd-implement`)
 
-A person asks the agent to implement a Spec Kit spec, with one of:
+A person asks the agent to work on one GitHub issue. The message begins with `Please work on`, or with
+`sdd-implement` in its place, and names the issue in any of these ways:
 
 ```text
+Please work on https://github.com/<owner>/<repo>/issues/<number>
+Please work on <owner>/<repo>#<number>
 sdd-implement https://github.com/<owner>/<repo>/issues/<number>
-sdd-implement <owner>/<repo>:specs/<spec_name>
 ```
+
+A link may have a label, as Slack writes one. Where it points is what counts, and its label is never read.
+The address may end with one `/`, a query or a fragment such as a comment's anchor. Other words may stand
+around the issue.
+
+A request is for one issue, and only an issue:
+
+- With no issue in it, the agent asks for one. A spec's path, alone or as `<owner>/<repo>:specs/<name>`,
+  is not a way to ask.
+- With more than one issue in it, the agent asks which, before it looks at any of them.
+- With one issue and a spec's path, the issue decides. The path is not read.
+- Only the person's own message is read: not what Slack attached to it, and not earlier messages.
+
+Nothing is read from GitHub until the message names exactly one issue in a repository the deployment
+approves. That issue is then opened once, before anything else is read. If it does not open, nothing is
+started, and the agent says so without saying whether the issue exists. It suggests trying again only when
+GitHub itself reports that it is unavailable for now.
+
+This replaces the request forms of
+[spec 002](../../../../specs/002-speckit-implementation/contracts/sdd-implement.md), and nothing else of
+it. The contract is in
+[`specs/004-github-issue-link-handling`](../../../../specs/004-github-issue-link-handling/contracts/slack-work-request.md).
+Who may ask, where, the Plan checks and the two confirmations are as they were. A confirmation still
+names the spec of the run it is for, in the exact sentence the person is shown. It starts no new work.
 
 The workflow finds the spec and its issue, checks that the Plan phase is finished, and has the target
 repository's own `/specify-implement` skill do the work. It pushes one commit for each task group, opens a
@@ -18,7 +44,7 @@ This page is for whoever deploys and operates it.
 ## It is off by default
 
 Nothing of the workflow exists in a deployment until all of the following stack parameters are set. Until
-then the agent passes an `sdd-implement` message to the model like any other message, and the model is told
+then the agent passes such a request to the model like any other message, and the model is told
 to say that it was not taken up.
 
 | Parameter | What it is | Default |
@@ -144,8 +170,8 @@ due. Checks that stay pending on one commit for 6 hours pause the run.
 ## When it stops
 
 A run that cannot go on stops, tells the requester the step and the reason, and records what had been
-confirmed by then. After putting the cause right, the requester asks again with the same `sdd-implement`
-request. The workflow shows what exists and the sentence that resumes it, and goes on from the next
+confirmed by then. After putting the cause right, the requester asks again for the same issue, with the
+words the notice gives. The workflow shows what exists and the sentence that resumes it, and goes on from the next
 unfinished step without repeating a commit, a pull request or an issue comment.
 
 | Stopped at | Reason | What it means |
@@ -170,7 +196,7 @@ A run **paused** on pending checks is resumed by the requester with the sentence
 
 ## Turning it off
 
-Set `SpecImplementationEnabled` to `false` and deploy. The agent stops routing `sdd-implement`, the
+Set `SpecImplementationEnabled` to `false` and deploy. The agent stops routing requests for work, the
 scheduled rule and the runner's network are removed, and runs in progress are no longer looked at.
 Branches, pull requests and issue comments that exist stay as they are: nothing is cleaned up or merged
 by the workflow, and removing them is a person's job.
