@@ -1,0 +1,32 @@
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: agent-franklloydwrite-spec-004
+  title: 004 - Fix GitHub issue link handling in Slack messages
+  description: As a user the agent will properly parse the issue link or URL I give it in a slack message
+  annotations:
+    github.com/project-slug: ServerlessOpsIO/agent-franklloydwrite
+    serverlessops.io/spec-dir: specs/004-github-issue-link-handling
+    serverlessops.io/spec-number: '004'
+    serverlessops.io/spec-issue: '17'
+    serverlessops.io/spec-type: bug
+    backstage.io/source-location: url:https://github.com/ServerlessOpsIO/agent-franklloydwrite/tree/main/specs/004-github-issue-link-handling/
+    backstage.io/techdocs-ref: dir:.
+  tags:
+  - speckit
+  links:
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/blob/main/specs/004-github-issue-link-handling/spec.md
+    title: Specification
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/blob/main/specs/004-github-issue-link-handling/plan.md
+    title: Implementation plan
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/issues/17
+    title: Spec tracking issue
+    icon: github
+spec:
+  type: doc-spec
+  owner: group:00gjdgxs1ur6lsu
+  system: default/engineering-agents
+  dependsOn:
+  - component:default/agent-franklloydwrite
