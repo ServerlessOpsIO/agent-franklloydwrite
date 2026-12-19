@@ -24,5 +24,6 @@
     "Hostname": "franklloydwrite.agents.platform.serverlessops.io",
     "DnsZoneId": "/org/dns/ZoneId",
     "SlackSigningSecret": $secrets.SLACK_SIGNING_SECRET,
-    "SlackBotToken": $secrets.SLACK_BOT_TOKEN
+    "SlackBotToken": $secrets.SLACK_BOT_TOKEN,
+    "SpecImplementationEnabled": "true"
 }
