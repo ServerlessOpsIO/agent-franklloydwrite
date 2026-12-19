@@ -47,7 +47,7 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - If a message contains a repository spec reference alongside one valid issue input, only the issue determines the work to start. If the message contains supported references to more than one distinct GitHub issue, the agent asks the user to specify one before checking whether any of the issues can be opened and does not start work until the target is clear.
 
 - Issue URLs with an otherwise matching GitHub host and issue path identify the same underlying issue whether or not they include one trailing slash, query parameters, or fragments such as comment anchors. These variants do not trigger the multiple-issue prompt when they all refer to the same issue.
-- If the only supplied GitHub issue cannot be opened, the agent does not start work. If GitHub explicitly reports a temporary failure, the agent suggests retrying. Otherwise, it says the supplied issue could not be opened without claiming whether it exists.
+- If the only supplied GitHub issue is in an unapproved repository, the agent gives the repository refusal without reading GitHub or starting work. If the repository is approved but the issue cannot be opened, the agent does not start work. If GitHub explicitly reports a temporary failure, the agent suggests retrying. Otherwise, it says the supplied issue could not be opened without claiming whether it exists.
 
 - If a supported issue reference appears only in a preview, attachment, or forwarded or shared message, it does not count as a work target or trigger a prompt to choose between issues.
 
@@ -62,7 +62,7 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - **FR-005**: The agent MUST NOT accept a direct repository spec reference as a work target or let it override an issue. With no valid issue input, the agent MUST ask the user for a GitHub issue link or reference without starting work.
 - **FR-006**: If a request contains supported references to more than one distinct GitHub issue, the agent MUST ask the user to specify one before checking whether any of the issues can be opened, without starting work.
 
-- **FR-007**: If the only supplied GitHub issue cannot be opened, the agent MUST NOT start work. It MUST suggest retrying when GitHub explicitly reports a temporary failure; otherwise, it MUST report that the supplied issue could not be opened without stating whether it exists.
+- **FR-007**: If the only supplied GitHub issue is in an approved repository but cannot be opened, the agent MUST NOT start work. It MUST suggest retrying when GitHub explicitly reports a temporary failure; otherwise, it MUST report that the supplied issue could not be opened without stating whether it exists. For an unapproved repository, the agent MUST instead give the existing refusal without reading GitHub or starting work.
 
 - **FR-008**: When the GitHub host and issue path otherwise match, the agent MUST accept one trailing slash and ignore query parameters and fragments when identifying the issue.
 
@@ -81,7 +81,7 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - **SC-002**: Neither conflicting-label example selects the issue shown in the label, and the example with a pull request as the link destination does not start work or fall back to the label.
 - **SC-003**: In the spec-only, missing-issue, and multiple-issue cases, zero work starts occur and the user receives guidance on what issue input to provide. In the multiple-issue case, the agent asks the user to choose before attempting to open any issue, including when only one would be accessible. In the mixed spec-and-issue case, only the issue is used as the work target.
 
-- **SC-004**: When the only supplied issue cannot be opened, verify that zero work starts occur in both cases: an explicit temporary GitHub failure prompts a retry suggestion, and a failure not explicitly reported as temporary produces a message that the issue could not be opened without claiming whether it exists.
+- **SC-004**: When the only supplied issue is in an approved repository but cannot be opened, verify that zero work starts occur in both cases: an explicit temporary GitHub failure prompts a retry suggestion, and a failure not explicitly reported as temporary produces a message that the issue could not be opened without claiming whether it exists. For an unapproved repository, verify the separate refusal with zero GitHub reads and zero work starts.
 
 - **SC-005**: Verify that links to the same accessible issue with one trailing slash, query parameters, or a comment fragment each select the underlying issue. When supplied together in one request, they select that same issue without prompting the user to choose.
 

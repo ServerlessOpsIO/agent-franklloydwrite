@@ -16,6 +16,8 @@ Start the current Slack message with `Please work on` (case-insensitive) or the 
 
 The backslash before `|` in the table is Markdown table escaping, not Slack input. Link destination always wins; a pull request or non-issue destination never falls back to a label. URLs require HTTPS and exact `github.com` authority without credentials or an alternate port, plus exactly `/<owner>/<repo>/issues/<number>` with at most one final slash. Query and fragment do not change selection; an extra path segment is not an issue reference. Owner and repo use existing GitHub slug bounds, no `.` or `..` repository; number is positive ASCII decimal in the existing 1–10 digit, no-leading-zero form. Repository names compare case-insensitively. A bare `#42`, repository page, pull URL, or direct spec path is not a work target. A GitHub `/issues/` URL that returns a PR is refused at the issue-open step.
 
+For a bare URL, accept a sentence-ending period after an otherwise valid issue URL: `Please work on https://github.com/example/project/issues/42.` selects issue 42. Reject `https://github.com/example/project/issues/42.extra` as an invalid path; do not recover issue 42 from its prefix.
+
 Use only the current user's authored body and its link destinations, not generated previews or attachments, the contents of native forwards/shares, thread history, or separately constructed prompt text. Count distinct supported references before checking permissions on any repository or looking up any candidate on GitHub.
 
 ## Replies and effects

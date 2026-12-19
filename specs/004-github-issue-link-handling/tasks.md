@@ -40,6 +40,13 @@ description: "Implementation tasks for GitHub Issue Link Handling"
 - [ ] T007 [P] [US1] Add temporary-evidence tests for explicit 5xx (including no `Retry-After`) and rate limiting vs. ordinary refusal, deadline, and no-response timeout across issue GET and App installation/token setup in `tests/unit/test_github_app.py` and `tests/unit/spec_implementation/test_github_transport.py`. Assert sanitized failure metadata and unchanged behavior for existing consumers.
 - [ ] T008 [P] [US1] Add workflow ordering and failure scenarios in `tests/unit/spec_implementation/test_start_scenarios.py`: one authorized targeted issue read before broad discovery; neutral failures for 404, ordinary 403, no response, malformed or mismatched objects, PRs, and a selected issue absent during subsequent resolution; retry advice only on explicit temporary responses, including setup. Assert no downstream reads after failed preflight, no automatic retries, and no run, write, or runner launch even after a scheduler tick. Convert `SPEC_REQUEST` success fixtures to issue requests or explicit internal `Request`/confirmation tests, preserving pinned-main, pairing, consent, duplicate and dispatch checks (SC-004).
 
+**Required fixture assertions**:
+
+- T003: Pair a valid bare issue URL followed by a sentence-ending period (`/issues/42.`) with a malformed path (`/issues/42.extra`); assert that only the first selects issue 42. T009 implements these boundaries as defined in the request-body contract.
+- T004 and T005: For each preview, attachment, forward, and share fixture, check `origin.said` and assert both signed-route outcomes: zero work starts when the authored body has no issue, and selection of only the authored issue with no choose-one reply when it names a different accessible issue.
+- T004 and T007: Capture logs at the Slack assignment, App setup, and issue GET boundaries using recognizable markers in raw fixture Slack bodies and raw GitHub errors. Assert that neither the raw inputs nor their markers appear in emitted logs. T019 checks these assertions in final validation and records only sanitized evidence.
+- T008: Pair a valid non-PR issue fixture with one missing `id` but retaining the matching `number`; assert the latter gives the neutral could-not-open reply and has no downstream discovery or work effects. T014 enforces the minimum payload in `data-model.md`: positive integer `id`, positive integer `number` matching the request, and not a PR.
+
 **Test-first checkpoint**: Run the new cases using the focused suite in the quickstart and confirm new behavioral assertions expose the old behavior before changing production code.
 
 ### Implementation
