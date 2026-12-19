@@ -3,7 +3,6 @@ apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
   name: agent-franklloydwrite
-  title: FrankLloydWrite
   description: agent for understanding refactoring from AWS Strands to Claude SDK
   annotations:
     github.com/project-slug: ServerlessOpsIO/agent-franklloydwrite
