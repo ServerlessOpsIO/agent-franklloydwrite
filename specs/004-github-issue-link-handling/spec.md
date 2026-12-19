@@ -14,6 +14,8 @@
 
 - Q: If a Slack work request names two different GitHub issues but only one can be opened, should the agent ask the user to choose or proceed with the accessible issue? → A: Ask the user to choose whenever the message contains supported references to distinct GitHub issues, before checking whether either issue can be opened.
 
+- Q: What should the agent tell the Slack user when the only GitHub issue they supplied cannot be opened? → A: Do not start work. Suggest retrying if GitHub explicitly reports a temporary failure; otherwise, say the supplied issue could not be opened without claiming whether it exists.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Assign work from Slack using a GitHub issue (Priority: P1)
@@ -40,6 +42,8 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - If the message contains only a direct reference to a repository spec, such as `specs/004-github-issue-link-handling/spec.md`, or no supported issue input, the agent does not start work and asks for a GitHub issue link or reference.
 - If a message contains a repository spec reference alongside one valid issue input, only the issue determines the work to start. If the message contains supported references to more than one distinct GitHub issue, the agent asks the user to specify one before checking whether any of the issues can be opened and does not start work until the target is clear.
 
+- If the only supplied GitHub issue cannot be opened, the agent does not start work. If GitHub explicitly reports a temporary failure, the agent suggests retrying. Otherwise, it says the supplied issue could not be opened without claiming whether it exists.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -50,6 +54,8 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - **FR-004**: For an unlinked `owner/repo#number` reference, the agent MUST use the owner, repository, and issue number in that reference to identify the GitHub issue.
 - **FR-005**: The agent MUST NOT accept a direct repository spec reference as a work target or let it override an issue. With no valid issue input, the agent MUST ask the user for a GitHub issue link or reference without starting work.
 - **FR-006**: If a request contains supported references to more than one distinct GitHub issue, the agent MUST ask the user to specify one before checking whether any of the issues can be opened, without starting work.
+
+- **FR-007**: If the only supplied GitHub issue cannot be opened, the agent MUST NOT start work. It MUST suggest retrying when GitHub explicitly reports a temporary failure; otherwise, it MUST report that the supplied issue could not be opened without stating whether it exists.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -64,8 +70,10 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - **SC-002**: Neither conflicting-label example selects the issue shown in the label, and the example with a pull request as the link destination does not start work or fall back to the label.
 - **SC-003**: In the spec-only, missing-issue, and multiple-issue cases, zero work starts occur and the user receives guidance on what issue input to provide. In the multiple-issue case, the agent asks the user to choose before attempting to open any issue, including when only one would be accessible. In the mixed spec-and-issue case, only the issue is used as the work target.
 
+- **SC-004**: When the only supplied issue cannot be opened, verify that zero work starts occur in both cases: an explicit temporary GitHub failure prompts a retry suggestion, and a failure not explicitly reported as temporary produces a message that the issue could not be opened without claiming whether it exists.
+
 ## Assumptions
 
-- A successful Slack request includes at least one supported GitHub issue input. For acceptance testing, the selected issue exists and is accessible to the agent under its existing permissions.
+- A successful Slack request includes at least one supported GitHub issue input. For the five positive acceptance scenarios, the selected issue exists and is accessible to the agent under its existing permissions.
 - The request is intended to assign one issue at a time. When multiple distinct issues are supplied, asking the user to pick one is safer than guessing.
 - Success is identifying the correct issue for work, not completing the work described in that issue.
