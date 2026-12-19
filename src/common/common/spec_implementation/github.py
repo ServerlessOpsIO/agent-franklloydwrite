@@ -16,11 +16,21 @@ A read tells three things apart: the answer, that the thing is not there
 be read is never taken to be absent. A write tells apart a refusal (Refused:
 it did not happen) and no answer (Uncertain: it may have happened, and the
 caller finds out before trying again).
+
+A read that could not be made also says whether GitHub itself called that
+temporary (`Unavailable.temporary`): a limit on the app's calls, or a failure
+of GitHub's own servers, while the app set itself up or on the read. No
+answer, and time running out here, are not that.
+
+`open_issue` is how the one issue a person named is tried before anything
+else is read: it opened, it did not, or GitHub is unavailable for now.
 """
 
 import base64
 import os
 import urllib.parse
+
+from dataclasses import dataclass
 
 from common.github import app as github_app
 from common.github.app import API, Failed
@@ -45,13 +55,36 @@ WORKFLOWS = ".github/workflows/"
 MAY_WRITE = ("write", "maintain", "admin")
 
 
-class Unavailable(Exception):
-    """A read could not be made. Why is one fixed word; retry_after is seconds, when GitHub said."""
+# What trying to open the one issue a request names comes to.
+OPENED = "opened"
+NOT_OPENED = "not_opened"
+TEMPORARILY_UNAVAILABLE = "temporarily_unavailable"
 
-    def __init__(self, reason, retry_after=None):
+
+class Unavailable(Exception):
+    """A read could not be made. Why is one fixed word; retry_after is seconds, when GitHub said.
+
+    temporary is whether GitHub itself answered that it is for now.
+    """
+
+    def __init__(self, reason, retry_after=None, temporary=False):
         super().__init__(reason)
         self.reason = reason
         self.retry_after = retry_after
+        self.temporary = bool(temporary)
+
+
+@dataclass(frozen=True)
+class IssueOpening:
+    """What trying to open one issue came to. why is one fixed word, for the log."""
+
+    number: int
+    outcome: str
+    why: str = None
+
+    @property
+    def opened(self):
+        return self.outcome == OPENED
 
 
 class Refused(Exception):
@@ -136,12 +169,12 @@ class GitHub:
         try:
             status, headers, parsed = self._call("GET", path)
         except Failed as failed:
-            raise Unavailable(failed.reason) from None
+            raise Unavailable(failed.reason, temporary=failed.temporary) from None
         if status == 200:
             return parsed
         if status in absent:
             return None
-        raise Unavailable(_why(status, headers), _seconds(headers))
+        raise Unavailable(_why(status, headers), _seconds(headers), github_app._temporary(status, headers))
 
     def _walk(self, path, items=None):
         """Return every item of a list GitHub gives in pages, or raise Unavailable.
@@ -186,6 +219,32 @@ class GitHub:
 
     def issue(self, number):
         return self._read(f"/issues/{int(number)}")
+
+    def open_issue(self, number):
+        """Try once to read the issue a person named, and return what that came to.
+
+        It opened when GitHub gave an issue with an ID of its own and that
+        number, and it is not a pull request. Anything else did not open, and
+        why is not told apart for the person: not there, not allowed, no
+        answer and an answer that is not that issue are the same to them.
+        Only GitHub saying it is unavailable for now is set apart. The address
+        the person wrote is never fetched, and nothing is tried again.
+        """
+        number = int(number)
+        try:
+            found = self.issue(number)
+        except Unavailable as unavailable:
+            return IssueOpening(number, TEMPORARILY_UNAVAILABLE if unavailable.temporary else NOT_OPENED,
+                                unavailable.reason)
+        if found is None:
+            return IssueOpening(number, NOT_OPENED, "not_visible")
+        whole = lambda value: type(value) is int and value > 0  # noqa: E731
+        if not isinstance(found, dict) or not whole(found.get("id")) or found.get("number") != number \
+                or not whole(found.get("number")):
+            return IssueOpening(number, NOT_OPENED, "unreadable")
+        if "pull_request" in found:
+            return IssueOpening(number, NOT_OPENED, "not_an_issue")
+        return IssueOpening(number, OPENED)
 
     def issues(self):
         """Return every issue of the repository, open or not. Pull requests are left out."""
@@ -273,7 +332,7 @@ class GitHub:
         try:
             status, headers, _ = self._call("GET", f"/tarball/{sha}")
         except Failed as failed:
-            raise Unavailable(failed.reason) from None
+            raise Unavailable(failed.reason, temporary=failed.temporary) from None
         where = headers.get("location")
         if status != 302 or not where:
             raise Unavailable(_why(status, headers), _seconds(headers))

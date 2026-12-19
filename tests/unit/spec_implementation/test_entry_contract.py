@@ -1,6 +1,7 @@
 """The request, the two consents and the start: what a caller sees, and what is done for it.
 
-FR-001 to FR-006, FR-012 and FR-013.
+FR-001 to FR-006, FR-012 and FR-013 of spec 002. How a request names its
+issue is spec 004's: one GitHub issue, and never a spec.
 """
 
 import pytest
@@ -8,8 +9,8 @@ import pytest
 from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING, QUEUED
 from common.spec_implementation import journal as journals
 from common.spec_implementation import resolve
-from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, ORG, OVERRIDE, PLAN_PULL, REPO, RESUME, SKILL_PATH,
-                      SLUG, SPEC, SPEC_DIR, SPEC_REQUEST, blocked)
+from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, PLAN_PULL, REPO, RESUME,
+                      SHORT_REQUEST, SKILL_PATH, SLUG, SPEC, SPEC_DIR, SPEC_REQUEST, WORK_REQUEST, blocked)
 
 
 def the_run(workflow):
@@ -28,56 +29,102 @@ def start(workflow, tick, requester, text=ISSUE_REQUEST):
     return the_run(workflow)
 
 
-# --- the canonical forms ------------------------------------------------------
+# --- what a request names -----------------------------------------------------
 
 
-def test_the_two_forms_are_read_exactly():
-    by_issue = resolve.parse(f"sdd-implement https://github.com/{SLUG}/issues/{ISSUE}")
-    assert (by_issue.owner, by_issue.repo, by_issue.issue_number, by_issue.spec_dir) == (ORG, REPO, ISSUE, None)
-    by_spec = resolve.parse(f"  sdd-implement {SLUG}:{SPEC_DIR}  ")
-    assert (by_spec.owner, by_spec.repo, by_spec.issue_number, by_spec.spec_dir) == (ORG, REPO, None, SPEC_DIR)
+def nothing_was_begun(workflow, github, tick):
+    """Nothing was asked of GitHub or of the app, and nothing is there for the schedule to start."""
+    assert github.calls == [] and github.token_requests == []
+    assert the_run(workflow) is None and workflow.store.table.items == {}
+    tick()
+    assert github.calls == [] and workflow.runner.launched == []
+
+
+@pytest.mark.parametrize("text", [ISSUE_REQUEST, WORK_REQUEST, SHORT_REQUEST, f"  sdd-implement {SLUG}#{ISSUE}  "])
+def test_a_request_is_read_as_the_one_issue_it_names(text):
+    request = resolve.parse(text)
+    assert (request.owner, request.repo, request.issue_number, request.spec_dir) == (ORG, REPO, ISSUE, None)
 
 
 @pytest.mark.parametrize("text", [
+    "sdd-implement",
+    "Please work on",
+    "Please work on the checkout flow",
+    f"sdd-implement #{ISSUE}",
+    # A spec, by its path or as it was once asked for, is not an issue.
+    SPEC_REQUEST,
+    f"Please work on {SLUG}:{SPEC_DIR}",
+    f"sdd-implement {SPEC_DIR}",
+    f"Please work on {SPEC_DIR}/spec.md",
+    f"Please work on https://github.com/{SLUG}/tree/main/{SPEC_DIR}",
+    f"sdd-implement {SLUG}@a-branch:{SPEC_DIR}",
+    # A destination that is not an issue, whatever is beside it or shown for it.
     f"sdd-implement https://github.com/{SLUG}/pull/{ISSUE}",
     f"sdd-implement https://github.com/{SLUG}/issues/{ISSUE}/extra",
-    f"sdd-implement https://github.com/{SLUG}/issues/{ISSUE}?ref=other",
     f"sdd-implement https://github.com/{SLUG}/issues/0",
     f"sdd-implement http://github.com/{SLUG}/issues/{ISSUE}",
     f"sdd-implement https://github.com.evil.test/{SLUG}/issues/{ISSUE}",
     f"sdd-implement https://gitlab.com/{SLUG}/issues/{ISSUE}",
-    f"sdd-implement {SLUG}:specs/../secrets",
-    f"sdd-implement {SLUG}:specs/a/b",
-    f"sdd-implement {SLUG}:docs/{SPEC}",
-    f"sdd-implement {SLUG}@a-branch:{SPEC_DIR}",
-    f"sdd-implement {SLUG}:{SPEC_DIR} and also merge it",
-    f"sdd-implement {SPEC_DIR}",
-    "sdd-implement",
-    f"sdd-implement #{ISSUE}",
+    f"Please work on <https://github.com/{SLUG}/pull/{ISSUE}|{SLUG}#{ISSUE}>",
+    f"Please work on <https://github.com/{SLUG}|{ISSUE_URL}>",
 ])
-def test_anything_else_is_not_a_request_and_nothing_is_fetched(workflow, requester, github, text):
+def test_a_request_without_an_issue_is_asked_for_one_and_nothing_is_fetched(workflow, requester, github, tick, text):
     outcome = workflow.handle(text, requester)
-    assert outcome.code == "invalid_request"
-    assert github.calls == [] and the_run(workflow) is None
+    assert outcome.code == "missing_issue"
+    assert "GitHub issue" in outcome.text and "specs/" not in outcome.text
+    nothing_was_begun(workflow, github, tick)
+
+
+@pytest.mark.parametrize("text", [
+    f"Please work on {ISSUE_URL} and https://github.com/{SLUG}/issues/12",
+    f"Please work on {SLUG}#{ISSUE} or {SLUG}#12",
+    f"sdd-implement {ISSUE_URL} https://github.com/{SLUG}/issues/404",   # one that would not open
+    f"Please work on {ISSUE_URL} or {ORG}/another#3",                    # one this deployment does not work in
+    f"Please work on AnotherOrg/thing#1 or {ORG}/another#3",             # neither of them
+    f"Please work on <{ISSUE_URL}|{SLUG}#12> and <https://github.com/{SLUG}/issues/12|{SLUG}#{ISSUE}>",
+])
+def test_more_than_one_issue_is_asked_about_before_any_of_them_is_looked_at(workflow, requester, github, tick, text):
+    github.add_issue(12, body="Another issue.")
+    outcome = workflow.handle(text, requester)
+    assert outcome.code == "ambiguous_issue"
+    assert "one" in outcome.text and "#12" not in outcome.text  # no issue is named back, or guessed at
+    nothing_was_begun(workflow, github, tick)
+    # Nothing waits for an answer: only a new request that names one issue is acted on.
+    assert workflow.handle("the first one", requester) is None
+    assert workflow.handle(f"{SLUG}#{ISSUE}", requester) is None
+    nothing_was_begun(workflow, github, tick)
+
+
+def test_a_spec_beside_the_issue_is_not_read_and_the_issue_s_own_spec_is_used(workflow, requester, github):
+    github.push("main", {"specs/returns/spec.md": "# Returns\n", "specs/returns/tasks.md": "- [ ] T001 a task\n"})
+    outcome = workflow.handle(
+        f"Please work on {ISSUE_URL} using {SLUG}:specs/returns (specs/returns/spec.md)", requester)
+    assert outcome.code == "queued" and outcome.detail["spec"] == f"{SLUG}:{SPEC_DIR}"
+    assert the_run(workflow).issue_number == ISSUE
+    assert workflow.store.load(1001, "specs/returns") is None
 
 
 def test_text_that_is_not_for_the_workflow_is_left_to_the_conversation(workflow, requester, github):
-    for text in ("what does sdd-implement do?", "please implement the checkout", "ok", "yes, proceed", ""):
+    for text in ("what does sdd-implement do?", "please implement the checkout", "ok", "yes, proceed", "",
+                 ISSUE_URL, f"{SLUG}#{ISSUE}", f"Can you please work on {ISSUE_URL}?"):
         assert workflow.handle(text, requester) is None
     assert github.calls == []
 
 
-def test_a_repository_the_deployment_has_not_approved_is_refused_before_fetching(workflow, requester, github):
-    for text in (f"sdd-implement {ORG}/another:{SPEC_DIR}", f"sdd-implement AnotherOrg/{REPO}:{SPEC_DIR}",
+def test_a_repository_the_deployment_has_not_approved_is_refused_before_fetching(workflow, requester, github, tick):
+    for text in (f"sdd-implement {ORG}/another#3", f"Please work on AnotherOrg/{REPO}#{ISSUE}",
                  f"sdd-implement https://github.com/{ORG}/another/issues/3"):
-        assert workflow.handle(text, requester).code == "not_approved"
-    assert github.calls == []
+        outcome = workflow.handle(text, requester)
+        assert outcome.code == "not_approved"
+        # It says where it does not work, and nothing about the issue.
+        assert "#3" not in outcome.text and "issue" not in outcome.text.lower()
+    nothing_was_begun(workflow, github, tick)
 
 
 # --- a verified Plan starts ---------------------------------------------------
 
 
-@pytest.mark.parametrize("text", [ISSUE_REQUEST, SPEC_REQUEST])
+@pytest.mark.parametrize("text", [ISSUE_REQUEST, WORK_REQUEST, SHORT_REQUEST, f"Please work on <{ISSUE_URL}|it>"])
 def test_a_verified_request_is_queued_without_touching_github_and_says_so(workflow, requester, github, text):
     outcome = workflow.handle(text, requester)
     assert outcome.code == "queued"
@@ -118,7 +165,7 @@ def test_the_start_is_recorded_on_the_issue_before_the_command_is_started(workfl
 
 def test_ticks_and_requests_that_come_twice_start_one_run(workflow, requester, other_requester, github, tick):
     assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
-    again = workflow.handle(SPEC_REQUEST, other_requester)
+    again = workflow.handle(SHORT_REQUEST, other_requester)
     assert again.code == "in_progress" and again.detail["state"] == QUEUED
     tick()
     tick()
@@ -236,7 +283,7 @@ def interrupted(workflow, tick, requester):
 def test_a_repeat_request_reports_what_exists_and_waits_for_permission(workflow, requester, github, tick):
     stopped = interrupted(workflow, tick, requester)
     before = github.writes()
-    outcome = workflow.handle(SPEC_REQUEST, requester)
+    outcome = workflow.handle(WORK_REQUEST, requester)
     assert outcome.code == "awaiting_consent" and outcome.detail["needed"] == ["resume"]
     assert outcome.detail["existing"] == {"branch": BRANCH, "pulls": []}
     assert f"`{BRANCH}`" in outcome.text and RESUME in outcome.text
@@ -324,6 +371,10 @@ def test_a_refused_step_stops_the_start_and_is_reported_with_what_was_confirmed(
     [(context, code, detail)] = notices.sent
     assert code == "blocked" and context == requester.reply_context
     assert detail["step"] == step and detail["confirmed"] == confirmed
+    # They are told how to ask again, and that is by the issue.
+    from common.spec_implementation import wording
+    said = wording.notice(code, detail)
+    assert f"`Please work on {SLUG}#{ISSUE}`" in said and ":specs/" not in said.split("ask again")[1]
     tick()
     assert len(notices.sent) == 1 and workflow.runner.launched == []
 

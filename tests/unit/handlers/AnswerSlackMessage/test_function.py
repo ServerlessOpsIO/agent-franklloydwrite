@@ -934,18 +934,18 @@ def test_the_agent_call_carries_where_the_message_came_from_and_the_writers_own_
     slack.names = {'U1': 'Uma One'}
     thread.return_value = ThreadRead(
         mentioned=True, answered_before=False,
-        earlier=[('<@U1>', 'sdd-implement ExampleOrg/shop:specs/another')],
+        earlier=[('<@U1>', 'Please work on ExampleOrg/shop#99')],
     )
-    event = thread_reply(mock_event, text=f'<@{BOT}> sdd-implement ExampleOrg/shop:specs/checkout-flow')
+    event = thread_reply(mock_event, text=f'<@{BOT}> Please work on <https://github.com/ExampleOrg/shop/issues/7|it>')
     data = queued(event)
 
     mock_fn.handler(event, mock_context)
 
     asked = agent.asked[0]
     # The prompt holds what others wrote before. What is signed is this message alone.
-    assert 'specs/another' in asked['prompt']
+    assert 'ExampleOrg/shop#99' in asked['prompt']
     assert asked['origin'] == {'team': 'T0123ABCD', 'channel': CHANNEL, 'thread': data['threadTs'],
-                               'said': 'sdd-implement ExampleOrg/shop:specs/checkout-flow'}
+                               'said': 'Please work on <https://github.com/ExampleOrg/shop/issues/7|it>'}
 
 
 def test_the_writers_own_words_are_taken_before_anyone_in_them_is_named(mock_fn, mock_event, mock_context, agent):
@@ -958,3 +958,43 @@ def test_a_direct_message_outside_a_thread_is_answered_outside_one(mock_fn, mock
     mock_fn.handler(direct_message(mock_event), mock_context)
     assert agent.asked[0]['origin'] == {'team': 'T0123ABCD', 'channel': 'D0123ABCDEF', 'thread': None,
                                         'said': f'tell me about the {DISTINCTIVE_WORD}'}
+
+
+### Only the writer's own words are signed (spec 004, FR-009)
+def as_queued(kind: str, text: str) -> str:
+    '''What the front door queues for a message of one kind: its text, and nothing Slack attached.'''
+    import slack_shares
+    return slack_shares.event(kind, text)['text']
+
+
+@pytest.mark.parametrize('kind', ['preview', 'attachment', 'forward', 'share'])
+@pytest.mark.parametrize('written, said', [
+    (f'<@{BOT}> Please work on this one', 'Please work on this one'),
+    (f'<@{BOT}> Please work on <https://github.com/ExampleOrg/shop/issues/7|the checkout>',
+     'Please work on <https://github.com/ExampleOrg/shop/issues/7|the checkout>'),
+    (f'Please work on &lt;https://github.com/ExampleOrg/shop/issues/7&gt; <@{BOT}>',
+     'Please work on &lt;https://github.com/ExampleOrg/shop/issues/7&gt;'),
+])
+def test_what_is_signed_as_the_writers_words_is_their_comment_and_nothing_slack_attached(
+    mock_fn, mock_event, mock_context, agent, kind, written, said
+):
+    import slack_shares
+    mock_fn.handler(mention(mock_event, text=as_queued(kind, written)), mock_context)
+
+    asked = agent.asked[0]
+    # As they wrote it: the mention gone, and Slack's own marks for a link left as they were.
+    assert asked['origin']['said'] == said
+    assert slack_shares.MARKER not in json.dumps(asked) and 'NOT-THE-WRITERS-WORDS' not in json.dumps(asked)
+
+
+def test_what_others_wrote_earlier_is_in_the_prompt_and_never_in_what_is_signed(
+    mock_fn, mock_event, mock_context, agent, thread
+):
+    import slack_shares
+    thread.return_value = ThreadRead(mentioned=True, answered_before=False,
+                                     earlier=[('<@U1>', slack_shares.ELSEWHERE)])
+    mock_fn.handler(thread_reply(mock_event, text=f'<@{BOT}> Please work on this one'), mock_context)
+
+    asked = agent.asked[0]
+    assert slack_shares.MARKER in asked['prompt']
+    assert asked['origin']['said'] == 'Please work on this one'

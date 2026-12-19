@@ -191,3 +191,34 @@ def test_the_senders_own_message_is_signed_with_who_they_are(runtime, mocker):
     signed[identity.FIELD]['said'] = 'other words'
     with pytest.raises(identity.Unverified):
         identity.verify(signed, SESSION, secret, known, at)
+
+
+def test_nothing_but_the_writers_words_is_sent_as_what_they_said(runtime, mocker):
+    # Spec 004, FR-009. The agent takes a work request from `said` alone, so nothing else may ride in it.
+    from common.spec_implementation import identity
+    secret = b's' * 40
+    mocker.patch('common.slack.agentcore.identity.secret', return_value=secret)
+    fake = runtime(FakeRuntime({'kind': 'answer', 'text': 'A reply.'}))
+    said = 'Please work on <https://github.com/ExampleOrg/shop/issues/7|the checkout>'
+    prompt = f'Earlier: Please work on ExampleOrg/shop#99\n\nMessage to answer:\n{said}'
+
+    agentcore.ask(SESSION, prompt, 'U0123ABCD', origin={**ORIGIN, 'said': said, 'attachments': ['issues/99']})
+
+    sent = json.loads(fake.calls[0]['payload'])
+    assert set(sent) == {'prompt', 'slackUserId', identity.FIELD}
+    assert set(sent[identity.FIELD]) == {'principal', 'reply', 'issuedAt', 'signature', 'said'}
+    assert sent[identity.FIELD]['said'] == said and 'issues/99' not in json.dumps(sent[identity.FIELD])
+
+
+def test_a_message_with_no_words_of_its_own_is_signed_with_none(runtime, mocker):
+    from common.spec_implementation import identity
+    secret = b's' * 40
+    mocker.patch('common.slack.agentcore.identity.secret', return_value=secret)
+    fake = runtime(FakeRuntime({'kind': 'answer', 'text': 'A reply.'}))
+
+    agentcore.ask(SESSION, 'Please work on ExampleOrg/shop#99', 'U0123ABCD', origin=ORIGIN)
+
+    sent = json.loads(fake.calls[0]['payload'])
+    known = {'slack:T0123ABCD:U0123ABCD': 4242}
+    who = identity.verify(sent, SESSION, secret, known, sent[identity.FIELD]['issuedAt'])
+    assert who.said is None and 'said' not in sent[identity.FIELD]  # the prompt is not put in its place

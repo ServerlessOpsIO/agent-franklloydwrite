@@ -17,6 +17,7 @@ from aws_lambda_powertools.utilities import parameters
 from moto import mock_aws
 from pytest_mock import MockerFixture
 
+import slack_shares
 from common.model.slack import QueuedMessage
 
 FN_NAME = 'ReceiveSlackEvent'
@@ -479,3 +480,43 @@ def test_a_message_more_than_four_minutes_old_is_ignored(mock_fn, mention_event,
 def test_a_message_just_under_four_minutes_old_is_queued(mock_fn, mention_event, mock_context, queue_url):
     mock_fn.handler(signed(mention_event, slack_event(ts=ts_ago(235))), mock_context)
     assert len(queued(queue_url)) == 1
+
+
+### Only what the writer wrote is queued (spec 004, FR-009)
+AUTHORED = [
+    f'<@{BOT}> Please work on this one',                                              # no issue of their own
+    f'<@{BOT}> Please work on <https://github.com/ExampleOrg/shop/issues/7|the checkout>',  # another issue
+]
+
+
+@pytest.mark.parametrize('kind', slack_shares.KINDS)
+@pytest.mark.parametrize('text', AUTHORED)
+def test_what_slack_attached_to_a_message_is_not_queued_with_it(
+    mock_fn, mention_event, mock_context, queue_url, kind, text, capsys, caplog
+):
+    payload = slack_event(**slack_shares.event(kind, text))
+    assert slack_shares.MARKER in json.dumps(payload)  # it is in the event, in the places Slack has for it
+
+    output = mock_fn.handler(signed(mention_event, payload), mock_context)
+
+    assert output['statusCode'] == 200
+    [(message, _)] = queued(queue_url)
+    assert message.text == text
+    # Nothing of the preview, the file, or the forwarded or shared message travels on, in any field.
+    carried = message.to_json()
+    assert slack_shares.MARKER not in carried and 'NOT-THE-WRITERS-WORDS' not in carried
+    assert slack_shares.MARKER not in everything_logged(caplog, capsys)
+
+
+@pytest.mark.parametrize('kind', ['forward', 'share', 'attachment'])
+def test_a_forward_a_share_or_a_file_with_no_comment_queues_no_words(
+    mock_fn, mention_event, mock_context, queue_url, kind
+):
+    # In a direct message it is queued, as any message is. Its text is what the person wrote: nothing.
+    payload = message_event(channel_type='im', channel='D0123ABCDEF', **slack_shares.event(kind, ''))
+    payload['event'].pop('blocks')
+
+    mock_fn.handler(signed(mention_event, payload), mock_context)
+
+    [(message, _)] = queued(queue_url)
+    assert message.text == '' and slack_shares.MARKER not in message.to_json()

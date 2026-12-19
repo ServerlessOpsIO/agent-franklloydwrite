@@ -12,13 +12,16 @@ import main
 import common.spec_implementation as si
 from common.spec_implementation import github as transport
 from common.spec_implementation import identity, state
-from conftest import ISSUE_REQUEST, ORG, OVERRIDE, REQUESTER, SLUG, SPEC_DIR, SPEC_REQUEST
+import slack_shares
+from conftest import (ERROR_TEXT, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, REQUESTER, SHORT_REQUEST, SLUG,
+                      SPEC_DIR, SPEC_REQUEST, WORK_REQUEST)
 
 SECRET = b"an-ingress-secret-of-thirty-two-bytes-or-more"
 SESSION = "slack-T1-C1-1731790000-111111-and-some-more"
 PRINCIPAL = "slack:T1:U1"
 REPLY = identity.slack_reply("T1", "C1", "111.222")
-EARLIER = "[Earlier in this thread]\nben: sdd-implement ExampleOrg/shop:specs/another\n"
+EARLIER = "[Earlier in this thread]\nben: Please work on ExampleOrg/shop#99\n"
+OTHER_URL = f"https://github.com/{SLUG}/issues/99"
 
 
 @pytest.fixture
@@ -53,7 +56,7 @@ def route(clock, body, session=SESSION):
 # --- which messages, and from whom ----------------------------------------------
 
 
-@pytest.mark.parametrize("said", [ISSUE_REQUEST, SPEC_REQUEST, OVERRIDE, "sdd-implement"])
+@pytest.mark.parametrize("said", [ISSUE_REQUEST, WORK_REQUEST, SPEC_REQUEST, OVERRIDE, "sdd-implement"])
 def test_a_deployment_that_has_not_turned_it_on_routes_nothing(clock, monkeypatch, github, said):
     monkeypatch.delenv(si.ENV_ENABLED, raising=False)
     monkeypatch.setattr(identity, "secret", lambda: SECRET)
@@ -62,15 +65,17 @@ def test_a_deployment_that_has_not_turned_it_on_routes_nothing(clock, monkeypatc
     assert github.calls == []
 
 
-@pytest.mark.parametrize("said", ["What can you do?", "please sdd-implement ExampleOrg/shop:specs/checkout-flow",
-                                  "Proceed with it", "yes", "go ahead", "Resume the existing implementation"])
+@pytest.mark.parametrize("said", ["What can you do?", "please sdd-implement ExampleOrg/shop#7",
+                                  "Proceed with it", "yes", "go ahead", "Resume the existing implementation",
+                                  ISSUE_URL, f"<{ISSUE_URL}|Fix the typo>", f"what about {SLUG}#{ISSUE}?",
+                                  f"Could you please work on {ISSUE_URL}", f"I think {ISSUE_URL} is next"])
 def test_any_other_message_is_not_the_workflows(on, clock, github, said):
     assert route(clock, payload(clock, said)) is None
     assert route(clock, {"prompt": said}) is None  # nor is a refusal owed for it
     assert github.calls == []
 
 
-@pytest.mark.parametrize("said", [ISSUE_REQUEST, SPEC_REQUEST])
+@pytest.mark.parametrize("said", [ISSUE_REQUEST, WORK_REQUEST, SHORT_REQUEST, "please work on " + ISSUE_URL])
 def test_a_verified_request_is_taken_up_and_only_read(on, clock, github, said):
     code, text = route(clock, payload(clock, said))
     assert code == "queued" and SPEC_DIR in text
@@ -84,10 +89,119 @@ def test_a_verified_request_is_taken_up_and_only_read(on, clock, github, said):
         set(asked["permissions"].values()) == {"read"} for asked in github.token_requests)
 
 
-def test_a_malformed_request_is_answered_with_the_two_forms(on, clock, github):
-    code, text = route(clock, payload(clock, "sdd-implement the checkout please"))
-    assert code == "invalid_request" and "sdd-implement" in text
+@pytest.mark.parametrize("said", ["sdd-implement the checkout please", "Please work on the checkout",
+                                  "Please work on", SPEC_REQUEST, f"Please work on {SPEC_DIR}/spec.md"])
+def test_a_request_that_names_no_issue_is_asked_for_one(on, clock, github, said):
+    code, text = route(clock, payload(clock, said))
+    assert code == "missing_issue" and "Please work on" in text and "<owner>/<repo>#<number>" in text
+    assert ":specs/" not in text  # a spec is no longer offered as a way to ask
+    assert github.calls == [] and on.store.load(1001, SPEC_DIR) is None
+
+
+# --- the five ways an issue is written (spec 004: SC-001, SC-002, SC-005) ---------
+
+
+def chosen(on):
+    """The issue the one stored run is for, or None when nothing was begun."""
+    run = on.store.load(1001, SPEC_DIR)
+    return run.issue_number if run else None
+
+
+@pytest.mark.parametrize("written", [
+    f"<{ISSUE_URL}|Fix the typo>",                    # 1. a Slack link with a label
+    f"<{ISSUE_URL}|{OTHER_URL}>",                     # 2. a displayed URL, linked to another
+    ISSUE_URL,                                        # 3. a bare URL,
+    f"<{ISSUE_URL}>",                                 #    as Slack wraps it,
+    f"&lt;{ISSUE_URL}&gt;",                           #    and as Slack escapes a typed bracket
+    f"<{ISSUE_URL}|{SLUG}#99>",                       # 4. a displayed reference, linked to another
+    f"{SLUG}#{ISSUE}",                                # 5. a plain reference
+])
+@pytest.mark.parametrize("introducer", ["Please work on", "sdd-implement"])
+def test_each_way_of_writing_an_issue_selects_it_on_the_first_request(on, clock, github, introducer, written):
+    github.add_issue(99, body="Another issue, with no spec.")
+    code, text = route(clock, payload(clock, f"{introducer} {written}"))
+    assert code == "queued", text
+    assert chosen(on) == ISSUE and f"#{ISSUE}" in text and "#99" not in text
+    # The issue in the label was not read for, and nothing was written.
+    assert f"/issues/{ISSUE}" in github.reads() and "/issues/99" not in github.reads()
+    assert github.writes() == []
+
+
+@pytest.mark.parametrize("written", [
+    f"<https://github.com/{SLUG}/pull/{ISSUE}|{SLUG}#{ISSUE}>",
+    f"<https://github.com/{SLUG}/pull/{ISSUE}|{ISSUE_URL}>",
+    f"<https://example.com/elsewhere|{ISSUE_URL}>",
+    f"<{ISSUE_URL}/extra|{SLUG}#{ISSUE}>",
+])
+def test_a_link_that_is_not_an_issue_starts_nothing_whatever_its_label_says(on, clock, github, written):
+    code, _ = route(clock, payload(clock, f"Please work on {written}"))
+    assert code == "missing_issue"
+    assert github.calls == [] and chosen(on) is None
+
+
+@pytest.mark.parametrize("written", [
+    ISSUE_URL + "/", ISSUE_URL + "?notification_referrer_id=abc", ISSUE_URL + "#issuecomment-123",
+    f"{ISSUE_URL}/ and {ISSUE_URL}?a=1 and <{ISSUE_URL}#issuecomment-123|the comment> and "
+    f"https://github.com/{SLUG.upper()}/issues/{ISSUE} and {SLUG.lower()}#{ISSUE}",
+])
+def test_a_slash_a_query_and_a_fragment_name_the_same_issue_alone_or_together(on, clock, github, written):
+    code, text = route(clock, payload(clock, f"Please work on {written}"))
+    assert code == "queued", text
+    assert chosen(on) == ISSUE
+
+
+@pytest.mark.parametrize("written", [
+    f"{ISSUE_URL} and {OTHER_URL}",
+    f"<{ISSUE_URL}|one> or {SLUG}#99",
+    f"{ISSUE_URL} or ExampleOrg/another#3",           # one of them is where this deployment does not work
+    f"{ISSUE_URL} or https://github.com/{SLUG}/issues/404",  # one of them could not be opened
+])
+def test_two_issues_are_a_question_asked_before_anything_is_looked_at(on, clock, github, written):
+    code, text = route(clock, payload(clock, f"Please work on {written}"))
+    assert code == "ambiguous_issue" and "one" in text
+    assert github.calls == [] and chosen(on) is None
+    # Asking again with one of them is a new request, and the earlier message chooses nothing.
+    code, _ = route(clock, payload(clock, f"Please work on {ISSUE_URL}"))
+    assert code == "queued" and chosen(on) == ISSUE
+
+
+def test_a_spec_beside_an_issue_is_not_read_and_the_issue_alone_chooses(on, clock, github):
+    github.push("main", {"specs/returns/spec.md": "# Returns\n"})
+    code, text = route(clock, payload(clock, f"Please work on {ISSUE_URL} from specs/returns/spec.md "
+                                             f"({SLUG}:specs/returns)"))
+    assert code == "queued" and SPEC_DIR in text and "returns" not in text
+    assert chosen(on) == ISSUE and on.store.load(1001, "specs/returns") is None
+
+
+# --- only the writer's own words (spec 004: SC-006) --------------------------------
+
+
+def shared(clock, kind, said):
+    """A request as it arrives for a message of one kind: the writer's words signed, and around
+    them everything Slack attached, which the prompt and the payload may hold and no one signed."""
+    event = slack_shares.event(kind, said)
+    body = payload(clock, said, prompt=f"{slack_shares.ELSEWHERE}\n\n{said}")
+    body["event"] = event  # nothing reads it, and nothing may
+    return body
+
+
+@pytest.mark.parametrize("kind", slack_shares.KINDS)
+def test_an_issue_only_in_what_slack_attached_starts_nothing(on, clock, github, kind):
+    github.add_issue(99, body="Another issue.")
+    code, _ = route(clock, shared(clock, kind, "Please work on this one"))
+    assert code == "missing_issue"
+    assert github.calls == [] and chosen(on) is None
+    # And a message that is not a request is not made one by what it carries.
+    assert route(clock, shared(clock, kind, "what do you make of this?")) is None
     assert github.calls == []
+
+
+@pytest.mark.parametrize("kind", slack_shares.KINDS)
+def test_the_writers_own_issue_is_chosen_whatever_slack_attached(on, clock, github, kind):
+    github.add_issue(99, body="Another issue.")
+    code, text = route(clock, shared(clock, kind, f"Please work on {ISSUE_URL}"))
+    assert code == "queued", text  # and not a question about which of two
+    assert chosen(on) == ISSUE and "/issues/99" not in github.reads()
 
 
 def test_a_confirmation_nothing_asked_for_is_answered_and_starts_nothing(on, clock, github):
@@ -102,7 +216,17 @@ def test_what_is_acted_on_is_what_the_sender_wrote_not_the_prompt(on, clock, git
     assert github.calls == []
     # The sender's own request is acted on, whatever surrounds it in the prompt.
     code, _ = route(clock, payload(clock, ISSUE_REQUEST, prompt=EARLIER + "ana: " + ISSUE_REQUEST))
-    assert code == "queued"
+    assert code == "queued" and chosen(on) == ISSUE  # one issue: the earlier one is not a second
+
+
+def test_a_verified_sender_whose_words_were_not_signed_assigns_nothing(on, clock, github):
+    # The assertion proves who is asking and not what they wrote. The prompt is not their words.
+    for prompt in (ISSUE_REQUEST, WORK_REQUEST, OVERRIDE):
+        body = {"prompt": prompt, identity.FIELD: identity.sign(SECRET, PRINCIPAL, REPLY, SESSION, clock())}
+        assert route(clock, body) == ("not_verified", implementation.NO_WORDS_TEXT)
+    body = {"prompt": "hello", identity.FIELD: identity.sign(SECRET, PRINCIPAL, REPLY, SESSION, clock())}
+    assert route(clock, body) is None
+    assert github.calls == [] and chosen(on) is None
 
 
 def test_a_prompt_changed_after_signing_changes_nothing(on, clock, github):
@@ -118,6 +242,7 @@ def test_a_prompt_changed_after_signing_changes_nothing(on, clock, github):
 
 @pytest.mark.parametrize("body", [
     {"prompt": ISSUE_REQUEST},
+    {"prompt": WORK_REQUEST},
     {"prompt": ISSUE_REQUEST, "slackUserId": "U1", "actorId": PRINCIPAL, "principal": PRINCIPAL, "githubUserId": 101},
     {"prompt": OVERRIDE, identity.FIELD: {"principal": PRINCIPAL, "reply": REPLY}},
 ])
@@ -148,10 +273,53 @@ def test_without_an_ingress_secret_no_one_is_verified(on, clock, github, monkeyp
     assert github.calls == []
 
 
-def test_a_repository_the_deployment_has_not_approved_is_not_read(on, clock, github):
-    code, text = route(clock, payload(clock, "sdd-implement ExampleOrg/another:specs/checkout-flow"))
-    assert code == "not_approved" and "ExampleOrg/another" in text
+@pytest.mark.parametrize("said", ["sdd-implement ExampleOrg/another#3",
+                                  "Please work on https://github.com/ExampleOrg/another/issues/3",
+                                  f"Please work on AnotherOrg/shop#{ISSUE}"])
+def test_a_repository_the_deployment_has_not_approved_is_not_read(on, clock, github, said):
+    code, text = route(clock, payload(clock, said))
+    assert code == "not_approved" and "another" in text.lower()
+    assert "no issue" not in text.lower() and "not exist" not in text.lower()
     assert github.calls == []
+
+
+# --- an issue that will not open (spec 004: SC-004) -------------------------------
+
+
+def test_an_issue_that_cannot_be_opened_starts_nothing_and_is_not_said_to_be_missing(on, clock, github):
+    code, text = route(clock, payload(clock, f"Please work on {SLUG}#404"))
+    assert code == "issue_not_opened" and "#404" in text and "could not open" in text
+    for claim in ("no issue", "not exist", "not found", "try again", "retry"):
+        assert claim not in text.lower()
+    assert chosen(on) is None and github.writes() == []
+    assert github.reads() == ["/issues/404"]  # that one read, and nothing after it
+
+
+def test_an_issue_github_says_is_unavailable_for_now_gets_the_advice_to_try_again(on, clock, github):
+    github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", status=503)
+    code, text = route(clock, payload(clock, WORK_REQUEST))
+    assert code == "issue_not_opened" and "could not open" in text and "try again" in text.lower()
+    assert chosen(on) is None and github.reads() == [f"/issues/{ISSUE}"] and github.writes() == []
+
+
+# --- nothing a person or GitHub wrote reaches a log --------------------------------
+
+
+def test_neither_the_message_nor_github_s_error_is_logged(on, clock, github, capsys, caplog):
+    said = f"Please work on {ISSUE_URL} SLACK-BODY-MARKER and <{ISSUE_URL}|LABEL-MARKER>"
+    github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", status=403)
+    with caplog.at_level(logging.DEBUG):
+        assert route(clock, payload(clock, said))[0] == "issue_not_opened"
+        github.fail(on="/installation", status=503)
+        on._hubs.clear()
+        on.app._tokens.clear()
+        assert route(clock, payload(clock, said))[0] == "issue_not_opened"
+        assert route(clock, payload(clock, "Please work on SLACK-BODY-MARKER"))[0] == "missing_issue"
+    printed = capsys.readouterr()
+    logged = printed.out + printed.err + "\n".join(str(vars(record)) for record in caplog.records)
+    assert "issue_opening" in logged and "asked" in logged  # the outcomes were logged, and only those
+    for never in ("SLACK-BODY-MARKER", "LABEL-MARKER", ERROR_TEXT, ISSUE_URL, "Please work on"):
+        assert never not in logged
 
 
 # --- through the agent's entry point --------------------------------------------

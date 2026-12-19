@@ -11,6 +11,11 @@ Nothing here reaches GitHub or AWS. There is:
   script and records what it was asked to run;
 - a repository arranged as a finished Plan phase leaves it, and requests for it.
 
+The stand-in for GitHub can be told to fail a call (`fail`: a status and its
+headers, or no answer at all) and to answer one with something else
+(`answer`). `asked` and `reads` give the calls in order, so a test can tell
+the choice of an issue, its opening, and what was read after it apart.
+
 Modules of the workflow are imported inside the fixtures, so a test file can
 be collected before the module it is about exists.
 """
@@ -110,6 +115,7 @@ class FakeGitHub:
         self.token_requests = []
         self.broken = []
         self._failures = []
+        self._answers = []
         self._next = 100
         root = self._commit({"README.md": "# A shop\n"}, [], "first", "a-person")
         self.branches[self.default] = root
@@ -221,7 +227,26 @@ class FakeGitHub:
         self._failures.append({"on": on, "status": status, "headers": headers or {},
                                "timeout": timeout, "after": after, "applied": applied, "times": times})
 
+    def answer(self, on, payload, status=200):
+        """Answer every later call that is exactly "METHOD path" (the query left off) with this,
+        in place of what is here.
+
+        For an answer GitHub should not give and might: an issue without its
+        ID, or another issue than the one asked for.
+        """
+        self._answers.append({"on": on, "status": status, "payload": payload})
+
     # --- looking --------------------------------------------------------------
+
+    def asked(self):
+        """Every call, in order, as "METHOD path" with the query left off."""
+        return [f"{method} {path.partition('?')[0]}" for method, path, _ in self.calls]
+
+    def reads(self):
+        """What was read from the repository, in order, without the app's own setting up."""
+        prefix = f"GET /repos/{self.org}/{self.name}"
+        return [call[len(prefix):] for call in self.asked()
+                if call.startswith(prefix) and not call.endswith("/installation")]
 
     def writes(self):
         """Every call that changed the repository, in order. Asking for a token changes nothing."""
@@ -260,6 +285,9 @@ class FakeGitHub:
             if failure["timeout"]:
                 raise TimeoutError(ERROR_TEXT)
             return failure["status"], failure["headers"], json.dumps({"message": ERROR_TEXT}).encode()
+        for given in self._answers:
+            if given["on"] == f"{method} {path.partition('?')[0]}":
+                return given["status"], {}, json.dumps(given["payload"]).encode()
         try:
             answer = self._route(method, path, headers, json.loads(body) if body else None)
         except AssertionError as broken:
@@ -906,7 +934,11 @@ def second_group(**more):
                                          TASKS_MD: marked("T001", "T002", "T003")}, **more)
 
 
-ISSUE_REQUEST = f"sdd-implement https://github.com/{SLUG}/issues/{ISSUE}"
+ISSUE_URL = f"https://github.com/{SLUG}/issues/{ISSUE}"
+ISSUE_REQUEST = f"sdd-implement {ISSUE_URL}"
+WORK_REQUEST = f"Please work on {ISSUE_URL}"
+SHORT_REQUEST = f"Please work on {SLUG}#{ISSUE}"
+# How a spec was once asked for by name. It assigns nothing now (spec 004), and is kept to prove it.
 SPEC_REQUEST = f"sdd-implement {SLUG}:{SPEC_DIR}"
 OVERRIDE = f"Proceed with {SLUG}:{SPEC_DIR} despite the unverified Plan"
 RESUME = f"Resume the existing implementation for {SLUG}:{SPEC_DIR}"

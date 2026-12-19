@@ -85,7 +85,7 @@ def test_every_step_of_a_delivery_is_logged_by_what_it_came_to(workflow, request
     look()
 
     seen = events(lines)
-    order = ["asked", "runner_started", "command_started", "unit_published", "unit_published", "work_complete",
+    order = ["issue_opening", "asked", "runner_started", "command_started", "unit_published", "unit_published", "work_complete",
              "pull_request_opened", "correction_started", "correction_published", "ready_for_review",
              "request_discarded", "correction_started", "correction_published", "pull_request_closed"]
     at = -1
@@ -94,7 +94,7 @@ def test_every_step_of_a_delivery_is_logged_by_what_it_came_to(workflow, request
         at = seen.index(event, at + 1)
     run = the_run(workflow)
     for event, facts in lines:
-        if event not in ("asked", "tick", "runner_request"):
+        if event not in ("asked", "issue_opening", "tick", "runner_request"):
             assert facts["run_id"] == run.run_id and facts["spec_dir"] == run.spec_dir
     discarded = dict(lines)["request_discarded"]
     assert (discarded["comment"], discarded["reason"]) == (asked["id"], "unauthorized")
