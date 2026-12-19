@@ -280,6 +280,7 @@ def test_a_repository_of_another_organisation_is_not_read(on, clock, github, sai
     assert "no issue" not in text.lower() and "not exist" not in text.lower()
     assert github.calls == []
 
+
 @pytest.mark.parametrize("said", ["sdd-implement ExampleOrg/another#3",
                                   "Please work on https://github.com/ExampleOrg/another/issues/3"])
 def test_any_repository_of_the_organisation_is_asked_for(on, clock, github, said):
@@ -288,7 +289,6 @@ def test_any_repository_of_the_organisation_is_asked_for(on, clock, github, said
     assert code == "issue_not_opened"
     assert f"GET /repos/{ORG}/another/installation" in github.asked()
     assert github.writes() == []
-
 
 
 # --- an issue that will not open (spec 004: SC-004) -------------------------------
@@ -430,9 +430,9 @@ def test_the_persona_names_the_verified_pull_request_comment_as_the_workflows_an
     text = _persona()
     section = text[text.index("### Implementing a spec in a repository"):text.index("### When something is missing")]
     assert "a comment on that pull request that addresses the workflow's GitHub app by name" in section
-    for who in ("the person who asked for the implementation", "someone who may push to the repository",
-                "a reviewer asked to review that pull request"):
+    for who in ("someone who may push to the repository", "a reviewer asked to review that pull request"):
         assert who in section
+    assert "the person who asked for the implementation" not in section  # asking gives no right over the pull
     assert "confirmed again before anything is published" in section
     assert "it is not yours to apply" in section and "do nothing with it yourself" in section
 

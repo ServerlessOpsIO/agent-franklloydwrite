@@ -15,8 +15,8 @@ The receiving service relies on this to continue a thread without a mention.
 
 ## Assigning work on a GitHub issue
 
-Where a deployment has turned the implementation workflow on, a person it lists can assign the agent one
-GitHub issue from Slack. Mention the agent in a channel, or send it a direct message, and begin the
+Where a deployment has turned the implementation workflow on, anyone the agent answers in Slack can assign it one
+GitHub issue. Mention the agent in a channel, or send it a direct message, and begin the
 message with `Please work on`:
 
 ```text
@@ -42,7 +42,7 @@ forwarded or shared is not read. Put the issue in your own comment.
 
 If the agent cannot open the issue, it says so and starts nothing. It does not say whether the issue
 exists, and it suggests trying again only when GitHub reports that it is unavailable for now. For a
-repository the deployment does not approve, it says that and reads nothing.
+repository outside the deployment's GitHub organisation, it says that and reads nothing.
 
 "Queued" is not "started". When a request is accepted the agent says the implementation is queued. It says
 the command is running in a later message, when that is true. If something stands in the way, such as an

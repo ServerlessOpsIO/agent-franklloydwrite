@@ -21,8 +21,8 @@ A request is for one issue, and only an issue:
 - With one issue and a spec's path, the issue decides. The path is not read.
 - Only the person's own message is read: not what Slack attached to it, and not earlier messages.
 
-Nothing is read from GitHub until the message names exactly one issue in a repository the deployment
-approves. That issue is then opened once, before anything else is read. If it does not open, nothing is
+Nothing is read from GitHub until the message names exactly one issue in a repository of the deployment's
+GitHub organisation. That issue is then opened once, before anything else is read. If it does not open, nothing is
 started, and the agent says so without saying whether the issue exists. It suggests trying again only when
 GitHub itself reports that it is unavailable for now.
 
@@ -50,17 +50,15 @@ to say that it was not taken up.
 | Parameter | What it is | Default |
 |---|---|---|
 | `SpecImplementationEnabled` | `true` turns the workflow on. | `false` |
-| `SpecImplementationRepositories` | The repositories it may work in, as `owner/name` separated by commas. | empty |
 | `SpecImplementationAppClientId` | The client ID of the implementation GitHub App. Not a secret. | empty |
 | `SpecImplementationAppPrivateKey` | That App's private key, base64 on one line. | empty |
 | `SpecRunnerTag` | The tag of the runner image to use. | empty |
-| `SpecImplementationPrincipals` | Who may ask: a JSON object from principal to GitHub user ID. | `{}` |
 | `SpecImplementationProtectedPaths` | Paths no commit of the workflow may touch, separated by commas. | empty |
 
-The first five are required. With any of them missing, none of the workflow's resources are created. An
-empty `SpecImplementationPrincipals` leaves the workflow on with nobody allowed to ask.
+The first four are required. With any of them missing, none of the workflow's resources are created.
 
-`cfn-parameters.json` passes none of these, so the stacks that CI deploys have the workflow off. Do not
+`cfn-parameters.json` passes `SpecImplementationEnabled` as `true` and none of the other required
+parameters, so the stacks that CI deploys still have the workflow off until those are given. Do not
 turn it on in a deployment until the staging checklist in
 [`quickstart.md`](../../../../specs/002-speckit-implementation/quickstart.md) has passed there. Its results
 belong in [`validation.md`](../../../../specs/002-speckit-implementation/validation.md).
@@ -83,9 +81,11 @@ that publishes documents. Its manifest is
 | Commit statuses | read | Required statuses |
 | Metadata | read | Branch rules and protection, collaborator permissions |
 
-Install it only on the repositories named in `SpecImplementationRepositories`. A request for any other
-repository is refused before anything is fetched, and the App's token is asked for one repository at a
-time.
+Install it only on the repositories the workflow should work in. Where the App is installed is the only
+limit on which repositories of the organisation (`GitHubOrg`) the workflow works in: the deployment keeps
+no list of its own. A request for a repository of the organisation without the App is answered as an
+issue that could not be opened, and nothing is started. A request for a repository of any other owner is
+refused before anything is fetched. The App's token is asked for one repository at a time.
 
 Do not give it more. In particular it has no `workflows` permission, so GitHub itself refuses a commit
 that touches `.github/workflows/`, and it is not an administrator or a bypass actor of any branch rule.
@@ -98,20 +98,14 @@ work refuses the whole unit.
 
 ## Who may ask
 
-A request is acted on only when the ingress has signed who sent it, and that sender is on the deployment's
-list. `SpecImplementationPrincipals` maps each principal to a GitHub user ID:
+A request is acted on only when the ingress has signed who sent it. For Slack that is anyone the Slack
+ingress answers at all: a full member of the workspace. The deployment keeps no list of people, so limit
+who may ask by who is in the workspace, and limit what can be asked for by where the App is installed.
 
-```json
-{"slack:T0123ABCD:U0123ABCD": 583231}
-```
-
-- The principal for Slack is `slack:<team ID>:<user ID>`.
-- The value is GitHub's numeric ID for the account, which never changes. It is not the login. Find it
-  with `gh api users/<login> --jq .id`.
-
-The mapping is how the workflow knows the requester on GitHub: the requester may direct a correction in a
-pull-request comment even with read access only. Changing the mapping takes a deployment. A person who is
-not on the list gets a fixed refusal, and nothing is read for them.
+The sender is recorded as a principal, which for Slack is `slack:<team ID>:<user ID>`. The workflow does
+not know who that person is on GitHub. Having asked for an implementation therefore gives no right over
+its pull request: a comment there counts only from someone GitHub confirms as described under the pull
+request below.
 
 The two confirmations the workflow may ask for (to proceed despite an unverified Plan, and to resume an
 existing implementation) are exact sentences that it shows. Only the person who made the request can give
@@ -161,7 +155,7 @@ due. Checks that stay pending on one commit for 6 hours pause the run.
   and to the requester, and it is not tried again. A pass followed by a later failure allows one more.
 - **A failing check that is not required** is named in the readiness comment. It is not corrected.
 - **A pull-request comment** is acted on only when a line of it starts with `@<the App's name>` and asks
-  for something, and GitHub confirms its author as the requester, as holding write, maintain or admin
+  for something, and GitHub confirms its author as holding write, maintain or admin
   rights, or as a reviewer currently requested on the pull request. That is confirmed again immediately
   before the correction is published. A comment that was edited, deleted or taken back by its author
   ("never mind", "ignore my previous comment") loses the work in hand for it. An edited comment is a new
@@ -215,7 +209,7 @@ by the workflow, and removing them is a person's job.
   workflow is proven only against stand-ins for GitHub and the runner.
 - A reviewer counts only while GitHub lists them as requested on the pull request. GitHub takes a person
   off that list when they submit their review, and reviewers requested through a team are not looked up.
-  Such a person needs write access, or to be the requester, for a comment to count.
+  Such a person needs write access for a comment to count.
 - Requests are read from the pull request's conversation and from comments on lines of the change. The
   summary text of a submitted review is not read.
 - What a correction may change is bounded by the same path rules as the implementation, not by a judgement
