@@ -70,7 +70,7 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 
 ### Key Entities *(include if feature involves data)*
 
-- **Slack work request**: A message asking the agent to perform work and containing an issue input, which can have separate display text and a link destination.
+- **Slack work request**: A message asking the agent to perform work, whether or not it contains a supported GitHub issue reference. A supported issue reference is required to assign work, not to recognize the request. An issue link can have separate display text and a link destination.
 - **GitHub issue**: The source of work, identified by its repository owner, repository name, and issue number. A pull request, repository page, or spec file is not an issue work target.
 
 ## Success Criteria *(mandatory)*
