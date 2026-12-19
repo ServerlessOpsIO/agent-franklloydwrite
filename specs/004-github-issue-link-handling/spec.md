@@ -16,6 +16,8 @@
 
 - Q: What should the agent tell the Slack user when the only GitHub issue they supplied cannot be opened? → A: Do not start work. Suggest retrying if GitHub explicitly reports a temporary failure; otherwise, say the supplied issue could not be opened without claiming whether it exists.
 
+- Q: Should GitHub issue links with a trailing slash, query parameters, or a fragment such as a comment link count as references to the underlying issue? → A: Accept one trailing slash and ignore query parameters and fragments when the GitHub host and issue path otherwise match.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Assign work from Slack using a GitHub issue (Priority: P1)
@@ -42,6 +44,7 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - If the message contains only a direct reference to a repository spec, such as `specs/004-github-issue-link-handling/spec.md`, or no supported issue input, the agent does not start work and asks for a GitHub issue link or reference.
 - If a message contains a repository spec reference alongside one valid issue input, only the issue determines the work to start. If the message contains supported references to more than one distinct GitHub issue, the agent asks the user to specify one before checking whether any of the issues can be opened and does not start work until the target is clear.
 
+- Issue URLs with an otherwise matching GitHub host and issue path identify the same underlying issue whether or not they include one trailing slash, query parameters, or fragments such as comment anchors. These variants do not trigger the multiple-issue prompt when they all refer to the same issue.
 - If the only supplied GitHub issue cannot be opened, the agent does not start work. If GitHub explicitly reports a temporary failure, the agent suggests retrying. Otherwise, it says the supplied issue could not be opened without claiming whether it exists.
 
 ## Requirements *(mandatory)*
@@ -57,6 +60,8 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 
 - **FR-007**: If the only supplied GitHub issue cannot be opened, the agent MUST NOT start work. It MUST suggest retrying when GitHub explicitly reports a temporary failure; otherwise, it MUST report that the supplied issue could not be opened without stating whether it exists.
 
+- **FR-008**: When the GitHub host and issue path otherwise match, the agent MUST accept one trailing slash and ignore query parameters and fragments when identifying the issue.
+
 ### Key Entities *(include if feature involves data)*
 
 - **Slack work request**: A message asking the agent to perform work and containing an issue input, which can have separate display text and a link destination.
@@ -71,6 +76,8 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - **SC-003**: In the spec-only, missing-issue, and multiple-issue cases, zero work starts occur and the user receives guidance on what issue input to provide. In the multiple-issue case, the agent asks the user to choose before attempting to open any issue, including when only one would be accessible. In the mixed spec-and-issue case, only the issue is used as the work target.
 
 - **SC-004**: When the only supplied issue cannot be opened, verify that zero work starts occur in both cases: an explicit temporary GitHub failure prompts a retry suggestion, and a failure not explicitly reported as temporary produces a message that the issue could not be opened without claiming whether it exists.
+
+- **SC-005**: Verify that links to the same accessible issue with one trailing slash, query parameters, or a comment fragment each select the underlying issue. When supplied together in one request, they select that same issue without prompting the user to choose.
 
 ## Assumptions
 
