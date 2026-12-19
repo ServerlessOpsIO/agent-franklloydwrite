@@ -827,14 +827,14 @@ def tick(workflow):
 @pytest.fixture
 def requester():
     from common.spec_implementation.identity import Requester
-    return Requester(principal="slack:T1:U1", github_user_id=REQUESTER["id"],
+    return Requester(principal="slack:T1:U1",
                      reply_context={"kind": "slack", "channel": "C1", "thread": "111.222"})
 
 
 @pytest.fixture
 def other_requester():
     from common.spec_implementation.identity import Requester
-    return Requester(principal="slack:T1:U2", github_user_id=STRANGER["id"],
+    return Requester(principal="slack:T1:U2",
                      reply_context={"kind": "slack", "channel": "C1", "thread": "111.333"})
 
 

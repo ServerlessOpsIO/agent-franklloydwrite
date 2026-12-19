@@ -34,9 +34,8 @@ def reading(github, clock):
 
 @pytest.fixture
 def on(monkeypatch, reading, table, clock):
-    """Turn the workflow on, as a deployment does, with one person on its list."""
+    """Turn the workflow on, as a deployment does."""
     monkeypatch.setenv(si.ENV_ENABLED, "true")
-    monkeypatch.setenv(identity.ENV_PRINCIPALS, json.dumps({PRINCIPAL: REQUESTER["id"]}))
     monkeypatch.setattr(identity, "secret", lambda: SECRET)
     wired = implementation.build(state.Store(table, clock), reading, clock)
     monkeypatch.setattr(implementation, "_workflow", wired)
@@ -60,7 +59,6 @@ def route(clock, body, session=SESSION):
 def test_a_deployment_that_has_not_turned_it_on_routes_nothing(clock, monkeypatch, github, said):
     monkeypatch.delenv(si.ENV_ENABLED, raising=False)
     monkeypatch.setattr(identity, "secret", lambda: SECRET)
-    monkeypatch.setenv(identity.ENV_PRINCIPALS, json.dumps({PRINCIPAL: REQUESTER["id"]}))
     assert route(clock, payload(clock, said)) is None
     assert github.calls == []
 
@@ -81,7 +79,7 @@ def test_a_verified_request_is_taken_up_and_only_read(on, clock, github, said):
     assert code == "queued" and SPEC_DIR in text
     run = on.store.load(1001, SPEC_DIR)
     assert run.state == si.QUEUED
-    assert (run.requester_principal, run.requester_github_user_id) == (PRINCIPAL, REQUESTER["id"])
+    assert run.requester_principal == PRINCIPAL
     assert run.reply_context == REPLY
     # Nothing was written, and the token that read could not have written.
     assert github.writes() == []
@@ -260,11 +258,12 @@ def test_an_assertion_for_another_conversation_or_by_another_key_is_refused(on, 
     assert github.calls == []
 
 
-def test_a_verified_sender_who_is_not_on_the_list_is_told_so(on, clock, github):
-    assert route(clock, payload(clock, ISSUE_REQUEST, principal="slack:T1:U9")) == (
-        "not_permitted", implementation.NOT_PERMITTED_TEXT)
-    assert route(clock, payload(clock, "hello", principal="slack:T1:U9")) is None
-    assert github.calls == []
+def test_anyone_the_ingress_verified_may_ask(on, clock, github):
+    # There is no list of people: whoever the ingress signed for is taken up like anyone else.
+    code, _ = route(clock, payload(clock, ISSUE_REQUEST, principal="slack:T1:U9"))
+    assert code == "queued"
+    assert on.store.load(1001, SPEC_DIR).requester_principal == "slack:T1:U9"
+    assert github.writes() == []
 
 
 def test_without_an_ingress_secret_no_one_is_verified(on, clock, github, monkeypatch):

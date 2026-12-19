@@ -178,14 +178,6 @@ Parameters:
     Description: The private key of the implementation GitHub App, base64 on one line.
     Default: ''
 
-  # Who may ask: a JSON object from principal to GitHub user ID, for example
-  # {"slack:T0123ABCD:U0123ABCD": 583231}. The ID is GitHub's number for the
-  # account, which does not change, and not a login.
-  SpecImplementationPrincipals:
-    Type: String
-    Description: JSON object mapping each approved principal to its GitHub user ID.
-    Default: '{}'
-
   # Paths no commit of the workflow may touch, on top of .git and the workflow
   # files, which it never writes: directories or files, separated by commas,
   # for example "infra/,CODEOWNERS". A unit of work that touches one is refused whole.
@@ -453,10 +445,6 @@ Resources:
         SPEC_IMPLEMENTATION_TABLE: !If
           - ImplementSpecs
           - !Ref SpecImplementationTable
-          - !Ref AWS::NoValue
-        SPEC_IMPLEMENTATION_PRINCIPALS: !If
-          - ImplementSpecs
-          - !Ref SpecImplementationPrincipals
           - !Ref AWS::NoValue
         SPEC_IMPLEMENTATION_APP_CLIENT_ID: !If
           - ImplementSpecs

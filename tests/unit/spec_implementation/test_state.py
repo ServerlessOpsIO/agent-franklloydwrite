@@ -16,7 +16,7 @@ def store(table, clock):
 
 def a_run(**more):
     return state.Run(repository_id=1001, spec_dir=SPEC_DIR, repository=SLUG,
-                     requester_principal="slack:T1:U1", requester_github_user_id=101, **more)
+                     requester_principal="slack:T1:U1", **more)
 
 
 def test_a_target_has_one_record(store):

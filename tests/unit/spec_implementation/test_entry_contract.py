@@ -141,7 +141,7 @@ def test_a_verified_request_is_queued_without_touching_github_and_says_so(workfl
     assert github.writes() == [] and workflow.runner.launched == []
     run = the_run(workflow)
     assert run.state == QUEUED and run.issue_number == ISSUE and run.issue_type == "feature"
-    assert run.requester_principal == requester.principal and run.requester_github_user_id == 101
+    assert run.requester_principal == requester.principal
     assert run.reply_context == requester.reply_context
     assert run.main_sha == github.branches["main"] and run.planned_task_ids == ["T001", "T002", "T003"]
 

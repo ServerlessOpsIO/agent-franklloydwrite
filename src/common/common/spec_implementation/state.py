@@ -70,7 +70,6 @@ class Run:
 
     # --- who asked, and where to answer them ---
     requester_principal: str = ""
-    requester_github_user_id: Optional[int] = None
     reply_context: Dict[str, Any] = field(default_factory=dict)
 
     # --- what was resolved ---

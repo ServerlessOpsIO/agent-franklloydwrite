@@ -113,21 +113,23 @@ def test_a_scan_keeps_requests_and_who_may_make_them_and_nothing_else(workflow, 
     kept = the_run(workflow).directives
     assert set(kept) == {str(comment["id"]) for comment in asked.values()}
     proofs = {login: kept[str(comment["id"])]["eligibility_proof"] for login, comment in asked.items()}
-    assert proofs == {"ana": "requester", "ben": "permission:write", "caro": "reviewer", "dov": None}
-    assert kept[str(asked["dov"]["id"])]["application_state"] == review.UNAUTHORIZED
+    # Having asked for the implementation gives no right over the pull request: ana may only read.
+    assert proofs == {"ana": None, "ben": "permission:write", "caro": "reviewer", "dov": None}
+    for login in ("ana", "dov"):
+        assert kept[str(asked[login]["id"])]["application_state"] == review.UNAUTHORIZED
     assert [held["comment_id"] for held in review.waiting(the_run(workflow))] == [
-        asked[login]["id"] for login in ("ana", "ben", "caro")]
+        asked[login]["id"] for login in ("ben", "caro")]
     assert "regression" not in repr(kept)
 
 
 def test_a_scan_drops_what_was_edited_deleted_or_taken_back(workflow, github, scene):
     edited = github.add_comment(scene["number"], ASK, WRITER)
     deleted = github.add_comment(scene["number"], ASK, WRITER)
-    taken_back = github.add_comment(scene["number"], ASK, REQUESTER)
+    taken_back = github.add_comment(scene["number"], ASK, REVIEWER)
     scene["scan"]()
     github.edit_comment(edited["id"], "@implementer FYI done")
     github.delete_comment(deleted["id"])
-    github.add_comment(scene["number"], "@implementer never mind", REQUESTER)
+    github.add_comment(scene["number"], "@implementer never mind", REVIEWER)
     scene["scan"]()
     assert states(workflow) == {str(edited["id"]): ("discarded", "edited"),
                                 str(deleted["id"]): ("discarded", "withdrawn"),

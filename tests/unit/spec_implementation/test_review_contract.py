@@ -58,7 +58,7 @@ def people(github, opened):
 
 
 @pytest.mark.parametrize("person, proof", [
-    (REQUESTER, "requester"), (WRITER, "permission:write"), (MAINTAINER, "permission:maintain"),
+    (WRITER, "permission:write"), (MAINTAINER, "permission:maintain"),
     (ADMIN, "permission:admin"), (REVIEWER, "reviewer"),
 ])
 def test_an_explicit_request_from_someone_who_may_make_it_is_carried_out(workflow, people, github, look, person,
@@ -184,7 +184,8 @@ def test_a_bot_is_never_obeyed_whatever_it_may_do_in_the_repository(workflow, pe
 # --- who may not ask --------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("person, permission", [(STRANGER, None), (READER, "read"), (READER, "triage")])
+@pytest.mark.parametrize("person, permission", [(STRANGER, None), (READER, "read"), (READER, "triage"),
+                                                 (REQUESTER, None)])  # asking for the work gives no right here
 def test_a_request_from_someone_without_the_right_changes_nothing(workflow, people, github, look, person,
                                                                  permission):
     if permission:
@@ -205,7 +206,7 @@ def test_a_request_from_someone_without_the_right_changes_nothing(workflow, peop
 
 
 def test_a_name_is_not_an_identity(workflow, people, github, look):
-    # An account that now carries the writer's name, and one that carries the requester's.
+    # An account that now carries the writer's name, and one that carries the name of who asked.
     renamed = say(github, {"login": WRITER["login"], "id": 999})
     lookalike = say(github, {"login": REQUESTER["login"], "id": 998})
     for _ in range(2):

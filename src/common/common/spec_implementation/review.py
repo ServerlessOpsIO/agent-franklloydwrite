@@ -175,8 +175,6 @@ def eligibility(run, hub, user, pull):
     user_id, login = user.get("id"), user.get("login")
     if isinstance(user_id, bool) or not isinstance(user_id, int) or not isinstance(login, str) or _a_bot(user):
         return None
-    if user_id == run.requester_github_user_id:
-        return "requester"
     if any(isinstance(asked, dict) and asked.get("id") == user_id
            for asked in pull.get("requested_reviewers") or []):
         return "reviewer"

@@ -12,8 +12,8 @@ What counts is narrow on purpose:
   does anything, and a message goes to the model as it always did.
 - The caller must be verified: the payload carries an assertion, signed by the
   ingress, of who wrote the message, where to answer them, and what they
-  wrote. A name or an ID elsewhere in the payload is not looked at. Whoever
-  it is must be on the deployment's list, which gives their GitHub user ID.
+  wrote. A name or an ID elsewhere in the payload is not looked at. Anyone the
+  ingress verified may ask: there is no further list of people.
 - The message must begin as a request does, or be, whole and exactly, one of
   the two confirmations. The text that is read is the signed one, the sender's
   own, and nothing else: not the prompt, which also holds what others wrote
@@ -40,8 +40,6 @@ NOT_VERIFIED_TEXT = ("I take on work only when I can verify who is asking, and h
                      "I have read and changed nothing.")
 NO_WORDS_TEXT = ("I take on work only from a message whose own words reach me verified, and here they did not. "
                  "I have read and changed nothing.")
-NOT_PERMITTED_TEXT = ("You are not on this deployment's list of people who may ask for an implementation. "
-                      "I have read and changed nothing.")
 
 ROUTE = si.COMMAND  # what a routed request is called in the request's log record
 
@@ -81,16 +79,13 @@ def route(payload, session_id, now=None):
         return None
     prompt = payload.get("prompt") if isinstance(payload.get("prompt"), str) else ""
     try:
-        requester = identity.verify(payload, session_id, identity.secret(), identity.principals(),
-                                    time.time() if now is None else now)
+        requester = identity.verify(payload, session_id, identity.secret(), time.time() if now is None else now)
     except identity.Unverified as unverified:
         # What the message says is read here only to tell whether a refusal is owed.
         held = payload.get(identity.FIELD)
         said = held.get("said") if isinstance(held, dict) and isinstance(held.get("said"), str) else prompt
         if not addressed(said):
             return None
-        if unverified.reason == "unmapped":
-            return "not_permitted", NOT_PERMITTED_TEXT
         return "not_verified", NOT_VERIFIED_TEXT
     if requester.said is None:
         # Who is asking is proven, and what they wrote is not. The prompt is not their words.

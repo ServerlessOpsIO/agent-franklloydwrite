@@ -191,7 +191,6 @@ class Workflow:
         """Put what was just read, and who asked, on a run's record."""
         run.repository = target.spec.repository_slug
         run.requester_principal = requester.principal
-        run.requester_github_user_id = requester.github_user_id
         run.reply_context = dict(requester.reply_context)
         run.issue_id, run.issue_number = target.issue.issue_id, target.issue.issue_number
         run.issue_type = target.issue.normalized_type

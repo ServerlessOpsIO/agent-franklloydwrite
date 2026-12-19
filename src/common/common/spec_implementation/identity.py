@@ -6,15 +6,17 @@ display name are all only what the caller said. None of them decides who may
 start or confirm an implementation.
 
 What does is an assertion made by the ingress that verified the sender: the
-Slack worker, which answers only messages Slack signed. It names a principal
-(`slack:<workspace>:<user>`, or `service:<name>` for another trusted caller),
-where a reply goes, and the conversation it is for, and signs them with a
-secret only the ingress and the agent hold. The agent checks the signature,
-that it is fresh and that it is for this conversation, and then looks the
-principal up in a list the deployment manages, which gives the person's
-GitHub user ID: the number GitHub never changes, not their login.
+Slack worker, which answers only messages Slack signed, and only from full
+members of the workspace. It names a principal (`slack:<workspace>:<user>`,
+or `service:<name>` for another trusted caller), where a reply goes, and the
+conversation it is for, and signs them with a secret only the ingress and the
+agent hold. The agent checks the signature, that it is fresh and that it is
+for this conversation.
 
-A principal that is not in the list is not approved for this workflow.
+Anyone the ingress verified may ask. There is no further list of people, and
+the workflow does not know who a principal is on GitHub: what a person may do
+there is asked of GitHub, about the account that acts there.
+
 Nothing here changes any other route: with no secret set, nothing is signed
 and nothing is sent.
 """
@@ -28,7 +30,6 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
 ENV_SECRET = "SPEC_IMPLEMENTATION_INGRESS_SECRET_ARN"
-ENV_PRINCIPALS = "SPEC_IMPLEMENTATION_PRINCIPALS"
 
 FIELD = "ingress"
 ASSERTION_SECONDS = 5 * 60
@@ -46,7 +47,7 @@ class Unverified(Exception):
 
 @dataclass(frozen=True)
 class Requester:
-    """A verified caller: their principal, their GitHub user ID, and where a reply reaches them.
+    """A verified caller: their principal, and where a reply reaches them.
 
     said is the message as they wrote it, when the ingress signed that too. A
     request or a confirmation is read from it and from nothing else: the
@@ -54,7 +55,6 @@ class Requester:
     """
 
     principal: str
-    github_user_id: int
     reply_context: Dict[str, Any] = field(default_factory=dict)
     said: Optional[str] = None
 
@@ -88,20 +88,7 @@ def sign(secret, principal, reply, session_id, now=None, said=None):
     return assertion
 
 
-def principals(text=None):
-    """Return the deployment's list: principal -> GitHub user ID. Anything malformed is left out."""
-    text = os.environ.get(ENV_PRINCIPALS, "") if text is None else text
-    try:
-        held = json.loads(text) if text.strip() else {}
-    except ValueError:
-        return {}
-    if not isinstance(held, dict):
-        return {}
-    return {name: number for name, number in held.items()
-            if isinstance(name, str) and type(number) is int and number > 0}
-
-
-def verify(payload, session_id, secret, known, now):
+def verify(payload, session_id, secret, now):
     """Return the Requester a payload's assertion proves, or raise Unverified.
 
     Only the assertion is read. Whatever else the payload says about who is
@@ -123,10 +110,7 @@ def verify(payload, session_id, secret, known, now):
         raise Unverified("bad_signature")
     if not -60 <= now - issued_at <= ASSERTION_SECONDS:
         raise Unverified("expired")
-    github_user_id = known.get(principal)
-    if github_user_id is None:
-        raise Unverified("unmapped")
-    return Requester(principal=principal, github_user_id=github_user_id, reply_context=reply, said=said)
+    return Requester(principal=principal, reply_context=reply, said=said)
 
 
 # --- the shared secret --------------------------------------------------------

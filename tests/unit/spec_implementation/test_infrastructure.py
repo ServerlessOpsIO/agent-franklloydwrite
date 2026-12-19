@@ -49,6 +49,13 @@ def test_the_workflow_is_off_unless_it_is_turned_on_and_fully_set_up(template):
         assert name in needed
 
 
+def test_no_list_of_repositories_or_of_people_is_configured(template):
+    text = (ROOT / "template.yaml").read_text() + (ROOT / "cfn-parameters.json").read_text()
+    for gone in ("SpecImplementationRepositories", "SpecImplementationPrincipals",
+                 "SPEC_IMPLEMENTATION_REPOSITORIES", "SPEC_IMPLEMENTATION_PRINCIPALS"):
+        assert gone not in text
+
+
 def test_every_resource_of_the_workflow_exists_only_where_it_is_on(mine):
     assert len(mine) > 20
     for name, resource in mine.items():
