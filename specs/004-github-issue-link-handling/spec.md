@@ -18,6 +18,8 @@
 
 - Q: Should GitHub issue links with a trailing slash, query parameters, or a fragment such as a comment link count as references to the underlying issue? → A: Accept one trailing slash and ignore query parameters and fragments when the GitHub host and issue path otherwise match.
 
+- Q: Where in a Slack work request should the agent look for issue references? → A: Count only references and link destinations in the user-authored message body; ignore previews, attachments, and forwarded or shared messages.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Assign work from Slack using a GitHub issue (Priority: P1)
@@ -47,6 +49,8 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - Issue URLs with an otherwise matching GitHub host and issue path identify the same underlying issue whether or not they include one trailing slash, query parameters, or fragments such as comment anchors. These variants do not trigger the multiple-issue prompt when they all refer to the same issue.
 - If the only supplied GitHub issue cannot be opened, the agent does not start work. If GitHub explicitly reports a temporary failure, the agent suggests retrying. Otherwise, it says the supplied issue could not be opened without claiming whether it exists.
 
+- If a supported issue reference appears only in a preview, attachment, or forwarded or shared message, it does not count as a work target or trigger a prompt to choose between issues.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -61,6 +65,8 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - **FR-007**: If the only supplied GitHub issue cannot be opened, the agent MUST NOT start work. It MUST suggest retrying when GitHub explicitly reports a temporary failure; otherwise, it MUST report that the supplied issue could not be opened without stating whether it exists.
 
 - **FR-008**: When the GitHub host and issue path otherwise match, the agent MUST accept one trailing slash and ignore query parameters and fragments when identifying the issue.
+
+- **FR-009**: The agent MUST consider only issue references and link destinations in the user-authored Slack message body. It MUST ignore previews, attachments, and forwarded or shared messages when identifying work targets.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -78,6 +84,8 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - **SC-004**: When the only supplied issue cannot be opened, verify that zero work starts occur in both cases: an explicit temporary GitHub failure prompts a retry suggestion, and a failure not explicitly reported as temporary produces a message that the issue could not be opened without claiming whether it exists.
 
 - **SC-005**: Verify that links to the same accessible issue with one trailing slash, query parameters, or a comment fragment each select the underlying issue. When supplied together in one request, they select that same issue without prompting the user to choose.
+
+- **SC-006**: For each ignored content type (preview, attachment, forwarded message, and shared message), verify that an issue reference found only there does not start work. If the user-authored body names a different accessible issue, verify that the agent selects the issue from the body without prompting the user to choose.
 
 ## Assumptions
 
