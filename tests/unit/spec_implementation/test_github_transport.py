@@ -7,7 +7,7 @@ import pytest
 
 from common.github import app as publisher_app
 from common.spec_implementation import github as transport
-from conftest import BOT, ISSUE, ORG, REPO, SPEC_DIR, WRITER
+from conftest import BOT, ERROR_TEXT, ISSUE, ORG, PLAN_PULL, REPO, SLUG, SPEC_DIR, WRITER
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -62,6 +62,100 @@ def test_a_rate_limit_says_how_long_to_wait(hub, github):
     with pytest.raises(transport.Unavailable) as failed:
         hub.issue(ISSUE)
     assert failed.value.retry_after == 120
+
+
+# --- what GitHub itself calls temporary (spec 004, FR-007) -------------------------
+
+
+def unavailable(hub, read=lambda hub: hub.issue(ISSUE)):
+    with pytest.raises(transport.Unavailable) as failed:
+        read(hub)
+    return failed.value
+
+
+@pytest.mark.parametrize("failure, reason, temporary", [
+    ({"status": 503}, "unavailable", True),                       # with no Retry-After
+    ({"status": 500}, "unavailable", True),
+    ({"status": 429}, "unavailable", True),
+    ({"status": 403, "headers": {"x-ratelimit-remaining": "0"}}, "unavailable", True),
+    ({"status": 403, "headers": {"retry-after": "5"}}, "unavailable", True),
+    ({"status": 403}, "forbidden", False),                        # an ordinary refusal
+    ({"status": 401}, "no_identity", False),
+    ({"status": 410}, "forbidden", False),
+    ({"timeout": True}, "unavailable", False),                    # no answer is not GitHub saying so
+])
+def test_a_failed_read_says_whether_github_called_it_temporary(hub, github, failure, reason, temporary):
+    github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", **failure)
+    failed = unavailable(hub)
+    assert (failed.reason, failed.temporary) == (reason, temporary)
+    assert ERROR_TEXT not in repr(failed) + repr(vars(failed))
+
+
+@pytest.mark.parametrize("on, failure, temporary", [
+    ("/installation", {"status": 502}, True),
+    ("/installation", {"status": 429}, True),
+    ("/access_tokens", {"status": 503}, True),
+    ("/access_tokens", {"status": 403, "headers": {"x-ratelimit-remaining": "0"}}, True),
+    ("/installation", {"status": 404}, False),
+    ("/installation", {"timeout": True}, False),
+    ("/access_tokens", {"status": 403}, False),
+    ("/access_tokens", {"timeout": True}, False),
+])
+def test_a_failure_while_the_app_sets_itself_up_carries_the_same(hub, github, on, failure, temporary):
+    github.fail(on=on, **failure)
+    failed = unavailable(hub)
+    assert failed.temporary is temporary
+    assert ERROR_TEXT not in repr(failed) + repr(vars(failed))
+
+
+def test_time_running_out_here_is_not_github_saying_anything(hub, github, clock, monkeypatch):
+    send = github.send
+
+    def slow(method, url, headers, body, timeout):
+        clock.advance(60)  # every call takes longer than a connection has in all
+        return send(method, url, headers, body, timeout)
+
+    monkeypatch.setattr(hub.app, "send", slow)
+    failed = unavailable(hub)
+    assert (failed.reason, failed.temporary) == ("unavailable", False)
+    assert github.asked() == [f"GET /repos/{SLUG}/installation"]  # and no call was made after time ran out
+
+
+def test_every_other_read_carries_it_too_and_is_otherwise_as_it_was(hub, github):
+    github.fail(on="page=1", status=503)
+    failed = unavailable(hub, lambda hub: hub.issues())
+    assert (failed.reason, failed.temporary, failed.retry_after) == ("unavailable", True, None)
+    assert transport.Unavailable("unavailable").temporary is False
+    assert transport.Unavailable("unavailable", 3).retry_after == 3
+
+
+# --- opening one issue --------------------------------------------------------------
+
+
+def test_an_issue_that_is_there_and_is_an_issue_opens(hub, github):
+    opening = hub.open_issue(ISSUE)
+    assert (opening.number, opening.outcome, opening.opened) == (ISSUE, transport.OPENED, True)
+    assert github.reads() == [f"/issues/{ISSUE}"]
+
+
+@pytest.mark.parametrize("number, arrange, outcome", [
+    (999, lambda hub: None, transport.NOT_OPENED),
+    (PLAN_PULL, lambda hub: None, transport.NOT_OPENED),          # a pull request, at an issue's address
+    (ISSUE, lambda hub: hub.fail(on=f"/issues/{ISSUE}", status=403), transport.NOT_OPENED),
+    (ISSUE, lambda hub: hub.fail(on=f"/issues/{ISSUE}", timeout=True), transport.NOT_OPENED),
+    (ISSUE, lambda hub: hub.answer(f"GET /repos/{SLUG}/issues/{ISSUE}", {"number": ISSUE}), transport.NOT_OPENED),
+    (ISSUE, lambda hub: hub.answer(f"GET /repos/{SLUG}/issues/{ISSUE}", {"id": 5007, "number": 8}), transport.NOT_OPENED),
+    (ISSUE, lambda hub: hub.fail(on=f"/issues/{ISSUE}", status=503), transport.TEMPORARILY_UNAVAILABLE),
+    (ISSUE, lambda hub: hub.fail(on=f"/issues/{ISSUE}", status=429), transport.TEMPORARILY_UNAVAILABLE),
+    (ISSUE, lambda hub: hub.fail(on="/installation", status=500), transport.TEMPORARILY_UNAVAILABLE),
+])
+def test_an_issue_that_does_not_open_is_one_of_two_outcomes_and_is_asked_for_once(hub, github, number, arrange,
+                                                                                 outcome):
+    arrange(github)
+    opening = hub.open_issue(number)
+    assert (opening.number, opening.outcome, opening.opened) == (number, outcome, False)
+    assert github.reads() in ([f"/issues/{number}"], [])  # one read, or none when the app could not start
+    assert ERROR_TEXT not in repr(opening)
 
 
 def test_a_list_is_all_of_it_or_nothing(hub, github):

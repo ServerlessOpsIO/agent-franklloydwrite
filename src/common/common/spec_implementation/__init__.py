@@ -1,13 +1,14 @@
 """Implementing a Spec Kit spec for a person who asks: the `sdd-implement` workflow.
 
-A person points the agent at a GitHub issue or at a spec in a repository. The
-workflow finds the one spec and the one issue that belong together, checks that
+A person points the agent at one GitHub issue (`Please work on <issue>`). The
+workflow opens it, finds the one spec that belongs with it, checks that
 the spec's Plan phase is finished, and has the target repository's own
 `/specify-implement` skill do the work on a branch named after the issue's type
 and the spec. What the skill produces is published one task group at a time,
 a pull request is opened when all of it is pushed, and its checks are followed
 until it is ready for review. The steps and their rules are in
-specs/002-speckit-implementation/.
+specs/002-speckit-implementation/, and how a request names its issue is in
+specs/004-github-issue-link-handling/.
 
 Three parts do this, and they are kept apart:
 
@@ -29,7 +30,7 @@ comment's text or a credential.
 
 import os
 
-# What a person types, and the one skill of the target repository that does the work.
+# What a person may type in place of "Please work on", and the one skill of the target repository that does the work.
 # The skill's name is exact: nothing with a similar name stands in for it.
 COMMAND = "sdd-implement"
 TARGET_SKILL = "/specify-implement"

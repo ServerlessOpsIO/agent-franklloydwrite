@@ -50,13 +50,20 @@ REDIRECTS = (301, 302, 307, 308)
 
 
 class Failed(Exception):
-    """Publishing cannot go on. The reason is one of a fixed set of keys, and nothing else."""
+    """Publishing cannot go on. The reason is one of a fixed set of keys, and nothing else.
 
-    def __init__(self, reason, link=None, detail=None):
+    temporary says that GitHub itself answered that this is for now: it is
+    limiting the app's calls, or its own servers failed. No answer at all, and
+    time running out here, are not GitHub saying so. It is a yes or a no, and
+    nothing of what GitHub wrote.
+    """
+
+    def __init__(self, reason, link=None, detail=None, temporary=False):
         super().__init__(reason)
         self.reason = reason
         self.link = link      # a pull request's address, when the reason is about one
         self.detail = detail  # which form of the reason, from a fixed few words
+        self.temporary = bool(temporary)
 
 
 def set_up():
@@ -108,6 +115,16 @@ def _reason(status, headers):
     if status == 404:
         return "not_visible"
     return "cannot_write"
+
+
+def _temporary(status, headers):
+    """Say whether an answer is GitHub itself saying that it cannot answer for now."""
+    return _limited(status, headers) or status >= 500
+
+
+def _failed(status, headers):
+    """Return the failure for an answer that was not expected."""
+    return Failed(_reason(status, headers), temporary=_temporary(status, headers))
 
 
 def read_key(text):
@@ -258,7 +275,7 @@ class App:
             public = seen == 200 and isinstance(about, dict) and about.get("private") is False
             raise Failed("not_installed" if public else "not_visible")
         if status != 200 or not isinstance(found, dict):
-            raise Failed(_reason(status, headers))
+            raise _failed(status, headers)
         if found.get("suspended_at"):
             raise Failed("suspended")
 
@@ -266,7 +283,7 @@ class App:
             "POST", f"{API}/app/installations/{found.get('id')}/access_tokens", proof,
             {"repositories": [repository], "permissions": self.permissions}, deadline)
         if status != 201 or not isinstance(given, dict) or not given.get("token"):
-            raise Failed(_reason(status, headers))
+            raise _failed(status, headers)
         slug = f"{found.get('app_slug')}[bot]"
         self._tokens[repository.lower()] = (given["token"], slug, _expiry(given.get("expires_at")))
         return given["token"], slug
@@ -300,7 +317,7 @@ class Repository:
         status, headers, parsed = self.app._call(
             method, self._base() + path, self._token, body, self.deadline, write=write)
         if status not in accept:
-            raise Failed(_reason(status, headers))
+            raise _failed(status, headers)
         return status, parsed
 
     def get(self, path, accept=(200,)):

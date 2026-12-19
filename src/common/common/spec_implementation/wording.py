@@ -10,8 +10,15 @@ copied. Nothing else is taken as either of them.
 
 from common.spec_implementation import COMMAND, TARGET_SKILL
 
-USAGE = (f"`{COMMAND} https://github.com/<owner>/<repo>/issues/<number>` or "
-         f"`{COMMAND} <owner>/<repo>:specs/<spec_name>`")
+PHRASE = "Please work on"
+# The ways to ask for new work. An issue is the only thing that can be asked for.
+USAGE = (f"`{PHRASE} https://github.com/<owner>/<repo>/issues/<number>` or "
+         f"`{PHRASE} <owner>/<repo>#<number>`")
+
+
+def again(slug, issue_number):
+    """Return the words that ask for a run's work again."""
+    return f"{PHRASE} {slug}#{issue_number}"
 
 
 def target(slug, spec_dir):
@@ -53,8 +60,20 @@ def plan_reasons(failures, spec_dir, issue_number):
 # --- replies in the conversation -------------------------------------------------
 
 
-def invalid_request():
-    return f"That is not a request I can act on. Use {USAGE}, with nothing after it."
+def missing_issue():
+    return (f"I need one GitHub issue to work on, as its link or as `<owner>/<repo>#<number>`. Ask with {USAGE}. "
+            "Nothing was read or changed.")
+
+
+def ambiguous_issue():
+    return ("That names more than one GitHub issue, and I take on one at a time. Ask again and name only the one "
+            "you mean. Nothing was read or changed.")
+
+
+def issue_not_opened(slug, issue_number, temporary):
+    """Return that the one issue asked for did not open. Nothing is said about whether it exists."""
+    advice = " GitHub reports that it is unavailable for now, so try again in a little while." if temporary else ""
+    return f"I could not open issue #{issue_number} in `{slug}`, so I have started nothing.{advice}"
 
 
 def not_approved(slug):
@@ -195,7 +214,7 @@ def notice(code, detail):
         source = " The repository's command reported it." if detail.get("source") == "skill" else ""
         return (f"The implementation of `{spec}` has stopped at {STEPS.get(step, f'`{step}`')}: "
                 f"{REASONS.get(reason, f'`{reason}`')}.{source}{_confirmed(detail.get('confirmed') or [])} "
-                f"To go on after it is put right, ask again with `{COMMAND} {spec}`.")
+                f"To go on after it is put right, ask again with `{detail.get('again') or PHRASE + ' <issue>'}`.")
     if code == "pr_opened":
         unreported = "" if detail.get("reported") else " I could not record that on the issue yet; I will try again."
         return (f"A pull request is open for `{spec}`: {detail.get('pull')}. I am following its required checks, "
@@ -284,8 +303,11 @@ def readiness_pending_comment(spec_dir, url, detail):
         "until the required checks have passed for that commit. I will say here when they have."])
 
 
-def blocker_comment(spec_dir, branch_name, url, detail):
-    """Return the issue comment that says what stands in the way of readiness."""
+def blocker_comment(spec_dir, branch_name, url, detail, asking=None):
+    """Return the issue comment that says what stands in the way of readiness.
+
+    asking is the words that ask for the work again.
+    """
     reason, head = detail.get("reason"), _short(detail.get("head"))
     if reason == "unresolved":
         check = _names([detail.get("check")])
@@ -300,8 +322,7 @@ def blocker_comment(spec_dir, branch_name, url, detail):
             f"I cannot read the required checks of `main`, or their results at {head}, for the pull request for "
             f"`{spec_dir}`: {url}", "",
             "So I do not know whether it is ready for review, and I have not reported it ready. I have stopped "
-            f"following it. When that is put right, ask again with `{COMMAND} "
-            f"<owner>/<repo>:{spec_dir}`."])
+            f"following it. When that is put right, ask again with `{asking or PHRASE + ' <issue>'}`."])
     return "\n".join([
         f"The branch `{branch_name}` or the pull request for `{spec_dir}` is no longer as this workflow left it at "
         f"{head}: {url}", "",
@@ -319,7 +340,8 @@ def milestone_comment(kind, run, detail=None):
     if kind == "readiness_pending":
         return readiness_pending_comment(run.spec_dir, run.pr["url"], detail)
     if kind == "blocker":
-        return blocker_comment(run.spec_dir, run.branch["name"], run.pr["url"], detail)
+        return blocker_comment(run.spec_dir, run.branch["name"], run.pr["url"], detail,
+                               again(run.repository, run.issue_number))
     raise ValueError(kind)
 
 

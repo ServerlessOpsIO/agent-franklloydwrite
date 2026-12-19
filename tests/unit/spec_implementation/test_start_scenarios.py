@@ -1,8 +1,15 @@
-"""Resolving the target, the two Plan checks, and the boundary with the runner.
+"""Opening the issue, resolving the target, the two Plan checks, and the boundary with the runner.
 
-SC-001 and SC-002: both entries resolve to the same work, only a Plan with both
-checks passing starts unaided, and every missing or unreadable item is given a
-reason before the requester is asked anything.
+SC-001 and SC-002 of spec 002: an issue and its spec resolve to the same work
+from either side, only a Plan with both checks passing starts unaided, and
+every missing or unreadable item is given a reason before the requester is
+asked anything.
+
+SC-004 of spec 004: the one issue a request names is opened first, by itself.
+One that does not open stops there, with nothing else read and nothing begun.
+
+A person asks by the issue. The spec's side (`BY_SPEC`) is what a
+confirmation names, for a run that already exists.
 """
 
 import pytest
@@ -11,10 +18,13 @@ from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING
 from common.spec_implementation import evidence as evidences
 from common.spec_implementation import github as transport
 from common.spec_implementation import jobs, resolve
-from conftest import (BRANCH, ISSUE, ISSUE_REQUEST, ORG, OVERRIDE, PLAN_PULL, REPO, RESUME, SKILL_PATH, SLUG,
-                      SPEC, SPEC_DIR, SPEC_REQUEST, blocked, checkpoint)
+from conftest import (BRANCH, ERROR_TEXT, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, PLAN_PULL, REPO, RESUME,
+                      SKILL_PATH, SLUG, SPEC, SPEC_DIR, WORK_REQUEST, blocked, checkpoint)
 
 SPEC_MD = f"{SPEC_DIR}/spec.md"
+BY_ISSUE = resolve.Request(ORG, REPO, issue_number=ISSUE)
+BY_SPEC = resolve.Request(ORG, REPO, spec_dir=SPEC_DIR)   # as a confirmation names a run's target
+SIDES = [BY_ISSUE, BY_SPEC]
 
 
 @pytest.fixture
@@ -26,20 +36,208 @@ def the_run(workflow):
     return workflow.store.load(1001, SPEC_DIR)
 
 
-def resolved(hub, text):
-    return resolve.resolve(hub, resolve.parse(text))
+def resolved(hub, request):
+    return resolve.resolve(hub, request)
 
 
-def unresolved(hub, text):
+def unresolved(hub, request):
     with pytest.raises(resolve.Unresolved) as failed:
-        resolved(hub, text)
+        resolved(hub, request)
     return failed.value.reason
+
+
+# --- opening the issue first (spec 004) -----------------------------------------
+
+
+DISCOVERY = ["", "/git/ref/heads/main", "/issues", "/issues/comments"]  # how the wider reading begins
+
+
+def stopped(workflow, github, tick, outcome, temporary):
+    """The issue did not open: said so, in one of two ways, and nothing was read after it or begun."""
+    assert outcome.code == "issue_not_opened", outcome
+    assert outcome.detail == {"issue": ISSUE, "temporary": temporary}
+    said = outcome.text.lower()
+    assert f"could not open issue #{ISSUE}" in said and ERROR_TEXT.lower() not in said
+    for claim in ("no issue", "does not exist", "not exist", "not found", "is not an issue", "there is no"):
+        assert claim not in said
+    assert ("try again" in said) == temporary
+    assert the_run(workflow) is None and github.writes() == []
+    reads = github.reads()
+    tick()
+    assert github.reads() == reads and workflow.runner.launched == [] and the_run(workflow) is None
+    return reads
+
+
+def test_the_issue_is_opened_by_itself_before_anything_else_is_read(workflow, requester, github):
+    assert workflow.handle(WORK_REQUEST, requester).code == "queued"
+    asked = github.asked()
+    # The app sets itself up, reads that one issue, and only then begins the wider reading.
+    assert asked[:3] == [f"GET /repos/{SLUG}/installation", "POST /app/installations/4242/access_tokens",
+                         f"GET /repos/{SLUG}/issues/{ISSUE}"]
+    assert github.reads()[:5] == [f"/issues/{ISSUE}"] + DISCOVERY
+    assert github.reads().count(f"/issues/{ISSUE}") == 1  # once: it is not asked for again
+    assert set(github.token_requests[0]["permissions"].values()) <= {"read", "write"}
+
+
+@pytest.mark.parametrize("failure", [
+    {"status": 404},
+    {"status": 403},                                             # an ordinary refusal
+    {"status": 401},
+    {"status": 410},
+    {"status": 301, "headers": {"location": "https://api.github.com/elsewhere"}},
+    {"timeout": True},                                           # no answer at all
+], ids=["404", "403", "401", "410", "moved", "no answer"])
+def test_an_issue_that_does_not_open_stops_the_request_and_nothing_is_said_of_whether_it_exists(
+        workflow, requester, github, tick, failure):
+    github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", **failure)
+    reads = stopped(workflow, github, tick, workflow.handle(WORK_REQUEST, requester), temporary=False)
+    assert reads == [f"/issues/{ISSUE}"]  # one try, and no second
+
+
+@pytest.mark.parametrize("failure", [
+    {"status": 503},                                             # and no Retry-After
+    {"status": 500},
+    {"status": 502, "headers": {"retry-after": "30"}},
+    {"status": 429},
+    {"status": 429, "headers": {"retry-after": "60"}},
+    {"status": 403, "headers": {"x-ratelimit-remaining": "0"}},  # a rate limit, said as a refusal
+    {"status": 403, "headers": {"retry-after": "60"}},
+], ids=["503", "500", "502", "429", "429 with wait", "primary limit", "secondary limit"])
+def test_only_what_github_itself_calls_temporary_gets_the_advice_to_try_again(
+        workflow, requester, github, tick, failure):
+    github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", **failure)
+    reads = stopped(workflow, github, tick, workflow.handle(WORK_REQUEST, requester), temporary=True)
+    assert reads == [f"/issues/{ISSUE}"]  # it is advice to the person: nothing is tried again here
+
+
+@pytest.mark.parametrize("on, failure, temporary", [
+    ("/installation", {"status": 503}, True),
+    ("/installation", {"status": 429}, True),
+    ("/installation", {"status": 403, "headers": {"x-ratelimit-remaining": "0"}}, True),
+    ("/access_tokens", {"status": 502}, True),
+    ("/installation", {"status": 404}, False),                   # not installed there, or not to be seen
+    ("/installation", {"status": 403}, False),
+    ("/installation", {"timeout": True}, False),
+    ("/access_tokens", {"status": 422}, False),
+    ("/access_tokens", {"timeout": True}, False),
+], ids=["installation 503", "installation 429", "installation limit", "token 502", "installation 404",
+        "installation 403", "installation no answer", "token 422", "token no answer"])
+def test_the_app_failing_to_set_itself_up_is_the_issue_not_opening(workflow, requester, github, tick, on, failure,
+                                                                  temporary):
+    github.fail(on=on, **failure)
+    reads = stopped(workflow, github, tick, workflow.handle(WORK_REQUEST, requester), temporary=temporary)
+    # The issue was never reached. (An app that is not installed looks once at whether the repository is public.)
+    assert reads in ([], [""])
+
+
+def issue_json(github, **changes):
+    found = github._issue_json(github.issues[ISSUE])
+    found.update(changes)
+    return {name: value for name, value in found.items() if value is not ...}
+
+
+@pytest.mark.parametrize("answer", [
+    lambda hub: issue_json(hub, id=...),                         # the pair the tasks name: no ID, the right number
+    lambda hub: issue_json(hub, id=None),
+    lambda hub: issue_json(hub, id="5007"),
+    lambda hub: issue_json(hub, id=0),
+    lambda hub: issue_json(hub, id=True),
+    lambda hub: issue_json(hub, number=ISSUE + 1),               # another issue than the one asked for
+    lambda hub: issue_json(hub, number=str(ISSUE)),
+    lambda hub: issue_json(hub, number=...),
+    lambda hub: issue_json(hub, pull_request={"url": "https://api.github.com/x"}),
+    lambda hub: [issue_json(hub)],
+    lambda hub: "an issue",
+    lambda hub: None,
+], ids=["no id", "null id", "text id", "zero id", "true id", "other number", "text number", "no number",
+        "a pull request", "a list", "text", "nothing"])
+def test_an_answer_that_is_not_the_issue_asked_for_is_not_an_opened_issue(workflow, requester, github, tick, answer):
+    github.answer(f"GET /repos/{SLUG}/issues/{ISSUE}", answer(github))
+    reads = stopped(workflow, github, tick, workflow.handle(WORK_REQUEST, requester), temporary=False)
+    assert reads == [f"/issues/{ISSUE}"]
+
+
+def test_the_same_answer_with_its_id_is_an_opened_issue(workflow, requester, github):
+    github.answer(f"GET /repos/{SLUG}/issues/{ISSUE}", issue_json(github))
+    assert workflow.handle(WORK_REQUEST, requester).code == "queued"
+
+
+def test_a_pull_request_reached_through_an_issue_s_address_is_not_opened(workflow, requester, github, tick):
+    outcome = workflow.handle(f"Please work on https://github.com/{SLUG}/issues/{PLAN_PULL}", requester)
+    assert outcome.code == "issue_not_opened" and outcome.detail == {"issue": PLAN_PULL, "temporary": False}
+    assert "pull request" not in outcome.text.lower()
+    assert github.reads() == [f"/issues/{PLAN_PULL}"] and workflow.store.table.items == {}
+    tick()
+    assert workflow.runner.launched == [] and github.writes() == []
+
+
+def test_an_issue_that_opened_and_is_then_not_in_the_list_fails_the_same_way(workflow, requester, github, tick):
+    # It opens, and the walk of all issues that follows does not have it.
+    listed = [github._issue_json(issue) for number, issue in github.issues.items() if number != ISSUE]
+    github.answer(f"GET /repos/{SLUG}/issues", listed)
+    outcome = workflow.handle(WORK_REQUEST, requester)
+    stopped(workflow, github, tick, outcome, temporary=False)
+    assert github.reads().count(f"/issues/{ISSUE}") == 1  # no second look at it
+
+
+def test_what_stops_a_request_after_the_issue_opened_is_said_as_it_was(workflow, requester, github, tick):
+    # GitHub fails later, in the wider reading: that is its own answer, as before.
+    github.fail(on=f"GET /repos/{SLUG}/issues/comments", status=503, times=50)
+    outcome = workflow.handle(WORK_REQUEST, requester)
+    assert outcome.code == "unresolved" and outcome.detail["reason"] == "unavailable"
+    assert github.reads()[0] == f"/issues/{ISSUE}" and the_run(workflow) is None
+    tick()
+    assert workflow.runner.launched == [] and github.writes() == []
+
+
+def test_a_confirmation_is_for_a_run_and_opens_no_issue_first(workflow, requester, github):
+    github.issues[ISSUE]["body"] = f"Build the checkout.\n\nSpec: {SPEC_DIR}\n"
+    assert workflow.handle(WORK_REQUEST, requester).code == "awaiting_consent"
+    before = github.reads()
+    assert workflow.handle(OVERRIDE, requester).code == "queued"
+    after = github.reads()[len(before):]
+    assert after[0] == "" and f"/issues/{ISSUE}" not in after  # the run's own reading, from the repository on
+
+
+@pytest.fixture
+def lines():
+    """Every line the workflow logs during the test, as (event, facts)."""
+    from common.spec_implementation import logs
+    kept, before = [], logs._sink
+    logs.use(lambda event, facts: kept.append((event, facts)))
+    yield kept
+    logs.use(before)
+
+
+def test_an_issue_that_does_not_open_is_logged_by_outcome_and_never_by_what_github_said(
+        workflow, requester, github, lines):
+    said = f"Please work on {ISSUE_URL} SLACK-BODY-MARKER <{ISSUE_URL}|LABEL-MARKER>"
+    github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", status=503)      # the read of the issue
+    workflow.handle(said, requester)
+    github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", status=403)
+    workflow.handle(said, requester)
+    workflow._hubs.clear()
+    workflow.app._tokens.clear()
+    github.fail(on="/installation", status=500)                          # the app setting itself up
+    workflow.handle(said, requester)
+    workflow.handle("Please work on SLACK-BODY-MARKER", requester)       # and a request with no issue
+    assert lines == [
+        ("issue_opening", {"outcome": "temporarily_unavailable", "why": "unavailable"}),
+        ("asked", {"kind": "request", "code": "issue_not_opened"}),
+        ("issue_opening", {"outcome": "not_opened", "why": "forbidden"}),
+        ("asked", {"kind": "request", "code": "issue_not_opened"}),
+        ("issue_opening", {"outcome": "temporarily_unavailable", "why": "unavailable"}),
+        ("asked", {"kind": "request", "code": "issue_not_opened"}),
+        ("asked", {"kind": "request", "code": "missing_issue"}),
+    ]
+    for never in (ERROR_TEXT, "SLACK-BODY-MARKER", "LABEL-MARKER", "github.com", "ghs_", "Please work on"):
+        assert never not in repr(lines)
 
 
 # --- resolving ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("text", [ISSUE_REQUEST, SPEC_REQUEST])
+@pytest.mark.parametrize("text", SIDES, ids=["by issue", "by spec"])
 def test_both_entries_resolve_to_the_same_work(hub, github, text):
     target = resolved(hub, text)
     spec, issue = target.spec, target.issue
@@ -51,7 +249,7 @@ def test_both_entries_resolve_to_the_same_work(hub, github, text):
     assert issue.spec_references == [SPEC_DIR] and issue.linked_pr_ids == [PLAN_PULL]
 
 
-@pytest.mark.parametrize("text", [ISSUE_REQUEST, SPEC_REQUEST])
+@pytest.mark.parametrize("text", SIDES, ids=["by issue", "by spec"])
 @pytest.mark.parametrize("direction", ["issue names the spec", "spec names the issue"])
 def test_a_reference_in_either_direction_is_enough(hub, github, text, direction):
     if direction == "issue names the spec":
@@ -66,8 +264,8 @@ def test_a_reference_can_be_a_link_or_sit_in_a_comment(hub, github):
     github.issues[ISSUE]["body"] = "Build the checkout."
     github.push("main", {SPEC_MD: "# Checkout flow\n"})
     github.add_comment(ISSUE, f"The spec is at https://github.com/{SLUG}/tree/main/{SPEC_DIR}/spec.md")
-    assert resolved(hub, ISSUE_REQUEST).spec.spec_dir == SPEC_DIR
-    assert resolved(hub, SPEC_REQUEST).issue.issue_number == ISSUE
+    assert resolved(hub, BY_ISSUE).spec.spec_dir == SPEC_DIR
+    assert resolved(hub, BY_SPEC).issue.issue_number == ISSUE
 
 
 def test_what_is_only_mentioned_in_passing_establishes_nothing(hub, github):
@@ -75,24 +273,24 @@ def test_what_is_only_mentioned_in_passing_establishes_nothing(hub, github):
     github.push("main", {SPEC_MD: f"# Checkout flow\n\nSee also #{ISSUE} and #12 for background.\n"})
     github.add_issue(12, body="An unrelated issue that talks about the checkout flow.")
     github.add_comment(ISSUE, f"Other repositories have https://github.com/AnotherOrg/shop/tree/main/{SPEC_DIR}")
-    assert unresolved(hub, SPEC_REQUEST) == "no_related_issue"
-    assert unresolved(hub, ISSUE_REQUEST) == "no_spec_reference"
+    assert unresolved(hub, BY_SPEC) == "no_related_issue"
+    assert unresolved(hub, BY_ISSUE) == "no_spec_reference"
 
 
-@pytest.mark.parametrize("text", [ISSUE_REQUEST, SPEC_REQUEST])
+@pytest.mark.parametrize("text", SIDES, ids=["by issue", "by spec"])
 def test_references_that_disagree_are_a_conflict(hub, github, text):
     github.add_issue(12, body=f"Also about {SPEC_DIR}.")
     assert unresolved(hub, text) == "conflicting_issues"
 
 
-@pytest.mark.parametrize("text", [ISSUE_REQUEST, SPEC_REQUEST])
+@pytest.mark.parametrize("text", SIDES, ids=["by issue", "by spec"])
 def test_a_spec_that_names_another_issue_is_a_conflict(hub, github, text):
     github.add_issue(12, body="Something else.")
     github.push("main", {SPEC_MD: "# Checkout flow\n\n**Related Issue**: #12\n"})
     assert unresolved(hub, text) == "conflicting_issues"
 
 
-@pytest.mark.parametrize("text", [ISSUE_REQUEST, SPEC_REQUEST])
+@pytest.mark.parametrize("text", SIDES, ids=["by issue", "by spec"])
 def test_an_issue_that_names_two_specs_is_a_conflict(hub, github, text):
     github.push("main", {"specs/returns/spec.md": "# Returns\n"})
     github.add_comment(ISSUE, "This also covers specs/returns.")
@@ -101,16 +299,27 @@ def test_an_issue_that_names_two_specs_is_a_conflict(hub, github, text):
 
 def test_another_spec_that_claims_the_issue_is_a_conflict(hub, github):
     github.push("main", {"specs/returns/spec.md": f"# Returns\n\nRelated Issue: #{ISSUE}\n"})
-    assert unresolved(hub, ISSUE_REQUEST) == "conflicting_specs"
+    assert unresolved(hub, BY_ISSUE) == "conflicting_specs"
 
 
-@pytest.mark.parametrize("text, reason", [
-    (f"sdd-implement https://github.com/{SLUG}/issues/999", "issue_not_found"),
-    (f"sdd-implement https://github.com/{SLUG}/issues/{PLAN_PULL}", "not_an_issue"),
-    (f"sdd-implement {SLUG}:specs/nothing-here", "spec_not_found"),
+@pytest.mark.parametrize("request_, reason", [
+    # An issue that was asked for and is not in the list is not looked for again, and not called missing.
+    (resolve.Request(ORG, REPO, issue_number=999), "issue_not_opened"),
+    (resolve.Request(ORG, REPO, issue_number=PLAN_PULL), "issue_not_opened"),
+    (resolve.Request(ORG, REPO, spec_dir="specs/nothing-here"), "spec_not_found"),
 ])
-def test_a_target_that_is_not_there_is_named(hub, text, reason):
-    assert unresolved(hub, text) == reason
+def test_a_target_that_is_not_there_is_named(hub, github, request_, reason):
+    assert unresolved(hub, request_) == reason
+    assert not any(read.startswith("/issues/") and read[8:].isdigit() for read in github.reads())
+
+
+def test_a_spec_whose_issue_is_not_an_issue_still_says_which(hub, github):
+    # The spec's side, which a confirmation takes: what the spec points at is looked at and named.
+    github.push("main", {SPEC_MD: f"# Checkout flow\n\nRelated Issue: #{PLAN_PULL}\n"})
+    github.issues[ISSUE]["body"] = "Build the checkout."
+    assert unresolved(hub, BY_SPEC) == "not_an_issue"
+    github.push("main", {SPEC_MD: "# Checkout flow\n\nRelated Issue: #999\n"})
+    assert unresolved(hub, BY_SPEC) == "issue_not_found"
 
 
 @pytest.mark.parametrize("failing", [
@@ -118,7 +327,7 @@ def test_a_target_that_is_not_there_is_named(hub, text, reason):
     f"/repos/{SLUG}/git/ref/heads/main", f"/contents/{SPEC_DIR}/spec.md", f"/repos/{SLUG}/issues/{ISSUE}/timeline",
     "page=2",
 ])
-@pytest.mark.parametrize("text", [ISSUE_REQUEST, SPEC_REQUEST])
+@pytest.mark.parametrize("text", SIDES, ids=["by issue", "by spec"])
 def test_a_discovery_that_could_not_be_finished_establishes_nothing(hub, github, text, failing):
     for number in range(100, 230):
         github.add_issue(number, body="")  # enough issues that the walk has a second page
@@ -130,7 +339,7 @@ def test_a_discovery_that_could_not_be_finished_establishes_nothing(hub, github,
                                            ("---", "invalid_issue_type")])
 def test_an_issue_without_a_usable_native_type_is_not_resolved(hub, github, native, reason):
     github.issues[ISSUE]["type"] = {"name": native} if native else None
-    assert unresolved(hub, ISSUE_REQUEST) == reason
+    assert unresolved(hub, BY_ISSUE) == reason
 
 
 @pytest.mark.parametrize("native, segment", [
@@ -146,7 +355,7 @@ def test_the_native_type_becomes_the_branch_s_first_part(workflow, requester, gi
 def test_a_label_is_not_a_type(hub, github):
     github.issues[ISSUE]["type"] = None
     github.issues[ISSUE]["labels"] = [{"name": "feature"}]
-    assert unresolved(hub, ISSUE_REQUEST) == "no_issue_type"
+    assert unresolved(hub, BY_ISSUE) == "no_issue_type"
 
 
 def test_an_unresolved_target_stops_without_an_invitation_to_override(workflow, requester, github, tick):
@@ -179,7 +388,7 @@ def test_only_both_checks_passing_starts_without_being_asked(workflow, requester
         break_merge(github)
     if not tasks_pass:
         break_tasks(github)
-    outcome = workflow.handle(SPEC_REQUEST, requester)
+    outcome = workflow.handle(WORK_REQUEST, requester)
     tick()
     if merge_passes and tasks_pass:
         assert outcome.code == "queued" and the_run(workflow).state == IMPLEMENTING
@@ -196,14 +405,14 @@ def test_only_both_checks_passing_starts_without_being_asked(workflow, requester
 def test_each_check_is_made_even_when_the_other_fails(hub, github, clock):
     break_merge(github)
     break_tasks(github)
-    found = evidences.probe(hub, resolved(hub, SPEC_REQUEST), clock())
+    found = evidences.probe(hub, resolved(hub, BY_SPEC), clock())
     assert (found["merge_result"], found["tasks_result"]) == ("fail", "fail")
     assert found["reason_codes"] == {"merge": "not_merged", "tasks": "tasks_missing"}
     assert not evidences.verified(found)
 
 
 def test_a_passing_plan_records_what_proved_it(hub, github, clock):
-    found = evidences.probe(hub, resolved(hub, ISSUE_REQUEST), clock())
+    found = evidences.probe(hub, resolved(hub, BY_ISSUE), clock())
     assert evidences.verified(found)
     assert (found["merge_result"], found["tasks_result"]) == ("pass", "pass")
     assert found["pr_id"] == 7000 + PLAN_PULL and found["head_ref"] == f"plan/{SPEC}"
@@ -242,7 +451,7 @@ def test_a_check_that_could_not_be_read_is_unavailable_not_failed_and_not_passed
 ])
 def test_a_linked_pull_request_is_checked_and_not_taken_at_its_word(hub, github, clock, change, reason):
     change(github)
-    found = evidences.probe(hub, resolved(hub, SPEC_REQUEST), clock())
+    found = evidences.probe(hub, resolved(hub, BY_SPEC), clock())
     assert (found["merge_result"], found["reason_codes"]["merge"]) == ("fail", reason)
     assert found["tasks_result"] == "pass" and found["pr_id"] is None
 
@@ -250,26 +459,26 @@ def test_a_linked_pull_request_is_checked_and_not_taken_at_its_word(hub, github,
 def test_a_merged_pull_request_from_a_like_named_branch_alone_proves_nothing(hub, github, clock):
     # A branch called plan/<spec> exists and was merged, but the issue does not link it.
     github.issues[ISSUE]["body"] = f"Spec: {SPEC_DIR}"
-    found = evidences.probe(hub, resolved(hub, SPEC_REQUEST), clock())
+    found = evidences.probe(hub, resolved(hub, BY_SPEC), clock())
     assert found["merge_result"] == "fail" and found["reason_codes"]["merge"] == "no_linked_pull"
 
 
 def test_github_s_own_record_of_the_link_counts_without_a_link_in_the_text(hub, github, clock):
     github.issues[ISSUE]["body"] = f"Spec: {SPEC_DIR}"
     github.link(ISSUE, PLAN_PULL)
-    assert evidences.verified(evidences.probe(hub, resolved(hub, SPEC_REQUEST), clock()))
+    assert evidences.verified(evidences.probe(hub, resolved(hub, BY_SPEC), clock()))
 
 
 def test_tasks_that_exist_only_off_main_do_not_count(hub, github, clock):
     break_tasks(github)
     github.push(f"plan/{SPEC}", {f"{SPEC_DIR}/tasks.md": "- [ ] T001 a task\n"})
-    found = evidences.probe(hub, resolved(hub, SPEC_REQUEST), clock())
+    found = evidences.probe(hub, resolved(hub, BY_SPEC), clock())
     assert (found["tasks_result"], found["reason_codes"]["tasks"]) == ("fail", "tasks_missing")
     assert found["planned_task_ids"] == []
 
 
 def test_tasks_are_read_at_the_commit_that_was_pinned(hub, github, clock):
-    target = resolved(hub, SPEC_REQUEST)
+    target = resolved(hub, BY_SPEC)
     break_tasks(github)  # main moves on after the target was resolved
     found = evidences.probe(hub, target, clock())
     assert found["tasks_result"] == "pass" and found["main_sha"] == target.spec.main_sha != github.branches["main"]

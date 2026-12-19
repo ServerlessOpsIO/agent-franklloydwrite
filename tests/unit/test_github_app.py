@@ -194,6 +194,64 @@ def test_a_call_about_the_repository_becomes_one_key(github, status, headers, ex
     assert reason(lambda: repo.get("")) == expected
 
 
+# --- what GitHub itself called temporary (spec 004) -------------------------------
+
+
+def failed(call):
+    with pytest.raises(Failed) as caught:
+        call()
+    assert ERROR_TEXT not in str(caught.value) + repr(vars(caught.value))
+    assert caught.value.args == (caught.value.reason,)  # the reason is still all that is said
+    return caught.value
+
+
+@pytest.mark.parametrize("status, headers, on, temporary", [
+    (500, {}, "/installation", True),
+    (503, {}, "/installation", True),                    # with no Retry-After
+    (429, {}, "/installation", True),
+    (403, {"x-ratelimit-remaining": "0"}, "/installation", True),
+    (502, {}, "/access_tokens", True),
+    (403, {"retry-after": "30"}, "/access_tokens", True),
+    (401, {}, "/installation", False),
+    (403, {}, "/installation", False),                   # an ordinary refusal
+    (403, {}, "/access_tokens", False),
+    (422, {}, "/access_tokens", False),
+])
+def test_a_failure_to_set_up_says_whether_github_called_it_temporary(github, status, headers, on, temporary):
+    github.fail(status, on=on, headers=headers)
+    assert failed(app_for(github).open("billing").connect).temporary is temporary
+
+
+@pytest.mark.parametrize("status, headers, temporary", [
+    (502, {}, True), (429, {}, True), (403, {"x-ratelimit-remaining": "0"}, True),
+    (403, {}, False), (404, {}, False), (401, {}, False), (302, {}, False),
+])
+def test_a_failed_call_about_the_repository_says_it_too(github, status, headers, temporary):
+    repo = app_for(github).open("billing").connect()
+    github.fail(status, on="GET /repos/ExampleOrg/billing", headers=headers)
+    assert failed(lambda: repo.get("")).temporary is temporary
+
+
+def test_no_answer_and_no_time_left_are_not_github_saying_anything(github, clock):
+    for on in ("/installation", "/access_tokens"):
+        github.fail(timeout=True, on=on)
+        assert failed(app_for(github).open("billing").connect).temporary is False
+    repo = app_for(github, clock).open("billing").connect()
+    github.fail(timeout=True, on="GET /repos/ExampleOrg/billing")
+    assert failed(lambda: repo.get("")).temporary is False
+    clock.now += 45
+    assert failed(lambda: repo.get("")).temporary is False
+
+
+def test_the_other_reasons_are_never_temporary_and_a_failure_made_as_before_is_not(github):
+    github.add("elsewhere", installed=False)
+    github.add("stopped", suspended=True)
+    for name in ("elsewhere", "stopped", "nothing-here"):
+        assert failed(app_for(github).open(name).connect).temporary is False
+    assert Failed("unavailable").temporary is False
+    assert Failed("exists", link="https://example.test", detail="open").temporary is False
+
+
 def test_a_call_that_gets_no_answer_is_unavailable(github):
     repo = app_for(github).open("billing").connect()
     github.fail(timeout=True, on="GET /repos/ExampleOrg/billing")

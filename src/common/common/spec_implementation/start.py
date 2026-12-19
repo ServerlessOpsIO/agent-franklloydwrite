@@ -5,8 +5,14 @@ before it got here. `Workflow.handle` reads it and answers at once. It only
 reads GitHub and writes the run's record: nothing is written to GitHub while
 a person waits. What it can answer:
 
-- the request is not one of the two forms, or is for a repository this
-  deployment does not work in: said so, and nothing is fetched;
+- the request names no GitHub issue, or more than one: it is asked for one,
+  and nothing is fetched. A spec named in the request is not a target;
+- the one issue is in a repository this deployment does not work in: said so,
+  and nothing is fetched;
+- the issue cannot be opened: said so, without saying whether it exists, and
+  with the advice to try again only when GitHub itself says it is unavailable
+  for now. It is tried once, before anything else is read, and nothing is
+  read after it;
 - the spec, its issue or the issue's type cannot be established: said so, with
   the reason, and no invitation to go on regardless;
 - something stands in the way that the requester may wave through: an
@@ -105,7 +111,8 @@ class Workflow:
         told = False
         try:
             told = bool(self.notify(run.reply_context, code, dict(
-                detail, spec=wording.target(run.repository, run.spec_dir), branch=(run.branch or {}).get("name"))))
+                detail, spec=wording.target(run.repository, run.spec_dir), branch=(run.branch or {}).get("name"),
+                again=wording.again(run.repository, run.issue_number))))
         except Exception:
             pass  # Its text may quote the message. The run records that they were not told.
         return told
@@ -116,10 +123,14 @@ class Workflow:
         """Answer a message that is for the workflow. Return None for any other message."""
         kind, answer = "request", None
         if resolve.is_request(text):
+            # How many issues the message names is settled first, from the message alone: before
+            # any repository is looked at, and whether or not this deployment works in it.
             try:
                 request = resolve.parse(text)
+            except resolve.Ambiguous:
+                answer = Outcome("ambiguous_issue", wording.ambiguous_issue())
             except resolve.Invalid:
-                answer = Outcome("invalid_request", wording.invalid_request())
+                answer = Outcome("missing_issue", wording.missing_issue())
             else:
                 answer = self.request(request, requester) if self.approved(request) else \
                     Outcome("not_approved", wording.not_approved(request.slug))
@@ -202,12 +213,25 @@ class Workflow:
             detail["resumed"] = True
         return Outcome("queued", wording.queued(spec, name, run.issue_number, verified, resumed), detail)
 
+    @staticmethod
+    def _not_opened(request, temporary=False):
+        return Outcome("issue_not_opened", wording.issue_not_opened(request.slug, request.issue_number, temporary),
+                       {"issue": request.issue_number, "temporary": temporary})
+
     def request(self, request, requester):
-        """Answer `sdd-implement <target>`."""
+        """Answer a request for new work on the one issue it names, in an approved repository."""
         hub = self.hub(request.slug)
+        # The issue itself, once, before anything else is read. If it does not open, nothing is.
+        opening = hub.open_issue(request.issue_number)
+        logs.outcome("issue_opening", outcome=opening.outcome, why=opening.why)
+        if not opening.opened:
+            return self._not_opened(request, opening.outcome == transport.TEMPORARILY_UNAVAILABLE)
         try:
             target, evidence, found, name = self._look(hub, request)
         except resolve.Unresolved as unresolved:
+            if unresolved.reason == "issue_not_opened":
+                # It opened, and then was not among the repository's issues. Why is not known.
+                return self._not_opened(request)
             return self._unresolved(unresolved, request)
         spec = wording.target(target.spec.repository_slug, target.spec.spec_dir)
         run = self.store.load(target.spec.repository_id, target.spec.spec_dir)
