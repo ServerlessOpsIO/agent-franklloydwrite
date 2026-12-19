@@ -10,8 +10,8 @@
 
 ## Requirement Completeness
 
-- [ ] CHK001 Are all five supported presentations explicitly defined: a labeled Slack link, a linked display URL, an unlinked URL, linked display shorthand, and unlinked `owner/repo#number`? [Completeness, Spec §FR-001–FR-004]
-- [ ] CHK002 Is the input boundary explicit for a repository-spec path by itself, alongside an issue, and in an existing run's override or resume rather than a new assignment? [Completeness, Spec §FR-005, Contract §Replies and effects]
+- [x] CHK001 Are all five supported presentations explicitly defined: a labeled Slack link, a linked display URL, an unlinked URL, linked display shorthand, and unlinked `owner/repo#number`? [Completeness, Spec §FR-001–FR-004]
+- [x] CHK002 Is the input boundary explicit for a repository-spec path by itself, alongside an issue, and in an existing run's override or resume rather than a new assignment? [Completeness, Spec §FR-005, Contract §Replies and effects]
 - [ ] CHK003 Are the required reply and no-start outcome specified for both a request with no supported issue and a request with multiple distinct supported issues? [Completeness, Spec §FR-005–FR-006]
 
 ## Requirement Clarity
@@ -42,7 +42,7 @@
 ## Edge Case Coverage
 
 - [ ] CHK017 Do the requirements state how to count a mixture of valid references and unsupported destinations, including a non-issue link whose label resembles a second issue? [Coverage, Spec §FR-002, Spec §FR-005–FR-006, Spec §SC-002]
-- [ ] CHK018 Do the requirements define the boundary between a reference and surrounding prose, including adjacent punctuation and shorthand embedded inside a longer token? [Gap, Spec §FR-003–FR-004, Contract §Request body]
+- [x] CHK018 Do the requirements define the boundary between a reference and surrounding prose, including adjacent punctuation and shorthand embedded inside a longer token? [Gap, Spec §FR-003–FR-004, Contract §Request body]
 
 ## Non-Functional Requirements
 

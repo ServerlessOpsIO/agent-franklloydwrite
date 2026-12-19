@@ -18,6 +18,8 @@ The backslash before `|` in the table is Markdown table escaping, not Slack inpu
 
 For a bare URL, accept a sentence-ending period after an otherwise valid issue URL: `Please work on https://github.com/example/project/issues/42.` selects issue 42. Reject `https://github.com/example/project/issues/42.extra` as an invalid path; do not recover issue 42 from its prefix.
 
+For unlinked shorthand, `example/project#42`, `example/project#42.`, `example/project#42. extra`, and `example/project#42.extra` all select issue 42. A period after the issue number can separate sentences even without a space. Do not count `example/project#42extra` as a reference. This shorthand rule does not change the bare URL rule above.
+
 Use only the current user's authored body and its link destinations, not generated previews or attachments, the contents of native forwards/shares, thread history, or separately constructed prompt text. Count distinct supported references before checking permissions on any repository or looking up any candidate on GitHub.
 
 ## Replies and effects

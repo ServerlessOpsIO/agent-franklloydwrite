@@ -58,7 +58,7 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - **FR-001**: FrankLloydWrite MUST accept all five issue input patterns in the acceptance scenarios within a Slack work request.
 - **FR-002**: When an issue input has an embedded link, the agent MUST use the link destination rather than the displayed text, even if the displayed text names a different issue. A destination that is not a GitHub issue MUST NOT be replaced by an issue inferred from the label.
 - **FR-003**: For a URL without an embedded link, the agent MUST recognize the GitHub issue with or without surrounding Slack angle brackets, whether received as literal `<` and `>` or as `&lt;` and `&gt;`.
-- **FR-004**: For an unlinked `owner/repo#number` reference, the agent MUST use the owner, repository, and issue number in that reference to identify the GitHub issue.
+- **FR-004**: For an unlinked `owner/repo#number` reference, the agent MUST use the owner, repository, and issue number in that reference to identify the GitHub issue. Count `example/project#42`, `example/project#42.`, `example/project#42. extra`, and `example/project#42.extra` as references to issue 42; do not count `example/project#42extra`.
 - **FR-005**: The agent MUST NOT accept a direct repository spec reference as a work target or let it override an issue. With no valid issue input, the agent MUST ask the user for a GitHub issue link or reference without starting work.
 - **FR-006**: If a request contains supported references to more than one distinct GitHub issue, the agent MUST ask the user to specify one before checking whether any of the issues can be opened, without starting work.
 
