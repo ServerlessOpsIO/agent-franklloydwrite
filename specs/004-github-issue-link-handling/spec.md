@@ -8,6 +8,12 @@
 
 **Input**: Fix how FrankLloydWrite identifies GitHub issues in Slack work requests, and remove direct repository-spec input as a way to assign work.
 
+## Clarifications
+
+### Session 2026-12-19
+
+- Q: If a Slack work request names two different GitHub issues but only one can be opened, should the agent ask the user to choose or proceed with the accessible issue? → A: Ask the user to choose whenever the message contains supported references to distinct GitHub issues, before checking whether either issue can be opened.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Assign work from Slack using a GitHub issue (Priority: P1)
@@ -32,7 +38,7 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 
 - If a link label looks like a valid issue but its embedded destination is not a GitHub issue, the agent does not fall back to the label. For example, a label of `example/project#42` linking to `https://github.com/example/project/pull/42` is not a valid issue input.
 - If the message contains only a direct reference to a repository spec, such as `specs/004-github-issue-link-handling/spec.md`, or no supported issue input, the agent does not start work and asks for a GitHub issue link or reference.
-- If a message contains a repository spec reference alongside one valid issue input, only the issue determines the work to start. If the message identifies more than one distinct valid issue, the agent asks the user to specify one and does not start work until the target is clear.
+- If a message contains a repository spec reference alongside one valid issue input, only the issue determines the work to start. If the message contains supported references to more than one distinct GitHub issue, the agent asks the user to specify one before checking whether any of the issues can be opened and does not start work until the target is clear.
 
 ## Requirements *(mandatory)*
 
@@ -43,7 +49,7 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 - **FR-003**: For a URL without an embedded link, the agent MUST recognize the GitHub issue with or without surrounding Slack angle brackets, whether received as literal `<` and `>` or as `&lt;` and `&gt;`.
 - **FR-004**: For an unlinked `owner/repo#number` reference, the agent MUST use the owner, repository, and issue number in that reference to identify the GitHub issue.
 - **FR-005**: The agent MUST NOT accept a direct repository spec reference as a work target or let it override an issue. With no valid issue input, the agent MUST ask the user for a GitHub issue link or reference without starting work.
-- **FR-006**: If a request identifies more than one distinct valid GitHub issue, the agent MUST ask the user to specify one without starting work.
+- **FR-006**: If a request contains supported references to more than one distinct GitHub issue, the agent MUST ask the user to specify one before checking whether any of the issues can be opened, without starting work.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -56,7 +62,7 @@ As a Slack user, I want FrankLloydWrite to find the issue I give it, whether I p
 
 - **SC-001**: In five separate Slack work requests, one per supported pattern, the agent uses the intended GitHub issue on the first request in all five cases with no reformatting or resubmission by the user. Repeat case 3 for each listed wrapping variant; all variants must select the same issue.
 - **SC-002**: Neither conflicting-label example selects the issue shown in the label, and the example with a pull request as the link destination does not start work or fall back to the label.
-- **SC-003**: In the spec-only, missing-issue, and multiple-issue cases, zero work starts occur and the user receives guidance on what issue input to provide. In the mixed spec-and-issue case, only the issue is used as the work target.
+- **SC-003**: In the spec-only, missing-issue, and multiple-issue cases, zero work starts occur and the user receives guidance on what issue input to provide. In the multiple-issue case, the agent asks the user to choose before attempting to open any issue, including when only one would be accessible. In the mixed spec-and-issue case, only the issue is used as the work target.
 
 ## Assumptions
 
