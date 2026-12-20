@@ -25,17 +25,22 @@ def test_the_app_asks_for_its_own_rights_and_the_publisher_s_are_as_they_were(hu
     assert publisher_app.App.permissions is publisher_app.PERMISSIONS
 
 
+def test_the_workflow_is_the_agent_s_one_app_with_wider_rights_in_its_token(monkeypatch):
+    # The same client ID and key as the publisher, and no settings of its own.
+    assert (transport.ENV_CLIENT_ID, transport.ENV_KEY_SECRET) == (
+        publisher_app.ENV_CLIENT_ID, publisher_app.ENV_KEY_SECRET)
+    monkeypatch.setenv(publisher_app.ENV_CLIENT_ID, "Iv23liAGENT")
+    monkeypatch.setenv(publisher_app.ENV_KEY_SECRET, "arn:agent-key")
+    for app in (transport.ImplementationApp("ExampleOrg"), publisher_app.App("ExampleOrg")):
+        assert (app.client_id, app.secret_id) == ("Iv23liAGENT", "arn:agent-key")
+    assert not (ROOT / "apps/github/implementation-manifest.json").exists()
+
+
 def test_the_manifest_asks_for_exactly_what_the_workflow_uses():
-    manifest = json.loads((ROOT / "apps/github/implementation-manifest.json").read_text())
+    manifest = json.loads((ROOT / "apps/github/manifest.json").read_text())
     assert manifest["default_permissions"] == transport.PERMISSIONS
-    assert manifest["public"] is False and manifest["default_events"] == []
     for never in ("workflows", "administration", "actions"):
         assert never not in manifest["default_permissions"]
-    # The supporting app carries the agent's name with its role, and links straight to the project.
-    assert manifest["name"] == "FrankLloydWrite Builder"
-    assert manifest["hook_attributes"]["active"] is False
-    assert manifest["url"] == manifest["hook_attributes"]["url"] == (
-        "https://github.com/ServerlessOpsIO/agent-franklloydwrite")
 
 
 def test_there_is_no_way_to_merge_close_delete_or_force(hub):

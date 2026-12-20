@@ -43,8 +43,11 @@ class Gh:
 
 
 def test_the_manifest_asks_for_exactly_what_the_agent_uses():
+    from common.spec_implementation import github as implementing
     manifest = setup.load_manifest()
-    assert manifest["default_permissions"] == github_app.PERMISSIONS
+    # One app does both: publishing asks for a part of these in its token, implementing for all.
+    assert manifest["default_permissions"] == implementing.PERMISSIONS
+    assert github_app.PERMISSIONS.items() <= manifest["default_permissions"].items()
     assert manifest["public"] is False
     assert manifest["default_events"] == []
     assert manifest["hook_attributes"]["active"] is False
