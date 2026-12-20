@@ -59,8 +59,8 @@ override one:
 | `LogLevel` | `INFO` | Agent log level |
 | `MemoryEventExpiryDays` | `14` | Days a conversation's messages and its session record are kept, and so how long a session can be picked up again. Also how old a Slack thread may be before FrankLloydWrite asks for a new one, and so how long a session in a thread has to finish. |
 | `GitHubOrg` | `ServerlessOpsIO` | The GitHub organisation whose public repositories the agent may read. It reads no other. Set it to an empty string and the agent reads none. |
-| `GitHubAppClientId` | from the variable `X_GITHUB_APP_CLIENT_ID` | The client ID of the agent's GitHub App. Empty turns publishing off. |
-| `GitHubAppPrivateKey` | from the secret `X_GITHUB_APP_PRIVATE_KEY_B64` | The app's private key, base64 on one line. Empty turns publishing off. See [GitHub](11-github.md). |
+| `GitHubAppClientId` | from the variable `X_GITHUB_APP_CLIENT_ID` | The client ID of the agent's GitHub App. Empty turns publishing off, and the implementation workflow with it. |
+| `GitHubAppPrivateKey` | from the secret `X_GITHUB_APP_PRIVATE_KEY_B64` | The app's private key, base64 on one line. Empty turns publishing off, and the implementation workflow with it. See [GitHub](11-github.md). |
 
 `ModelId` has no default in `template.yaml`, so it must be set in `cfn-parameters.json`. It
 must be the name of a Claude model on the Anthropic API, which starts with `claude-`, such

@@ -79,7 +79,7 @@ apps/slack/           # The Slack app's definition
 scripts/slack_app/    # The program that applies the definition to Slack
 Pipfile               # Dependencies: the agent's in [packages]; test tools and what the
                       # functions import in [dev-packages]
-apps/github/manifest.json  # The agent's GitHub App: its name and its three permissions
+apps/github/manifest.json  # The agent's GitHub App: its name and its six permissions
 scripts/github_app_setup.py  # Creates the app and stores its client ID and key
 Pipfile.lock          # Exact versions that CI and the image install
 .dockerignore         # Limits the Docker build context to the Pipfile and src/agent/

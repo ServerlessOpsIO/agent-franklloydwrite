@@ -1,6 +1,8 @@
 # GitHub
 
 FrankLloydWrite works with repositories of the `ServerlessOpsIO` GitHub organisation in two ways.
+A third, implementing a spec from a GitHub issue, uses the same GitHub App as publishing and is
+described in [its own README](../../src/common/common/spec_implementation/README.md).
 
 - **Reading.** Once a person names a public repository, the agent may read its files to
   check what it is told. No credential, and nothing to set up.
@@ -135,7 +137,7 @@ GitHub will not create an app without a person agreeing in a browser, so this is
 hand, once. It does the rest:
 
 1. It opens a page on your own computer that sends `apps/github/manifest.json` to GitHub. The
-   manifest holds the app's name, its three permissions and that it has no webhook.
+   manifest holds the app's name, its six permissions and that it has no webhook.
 2. On GitHub, check the name and the permissions and choose **Create GitHub App**. The
    name is `FrankLloydWrite`. If GitHub says the name is taken, stop and find out who holds
    it: do not create the app under another name.
@@ -156,8 +158,10 @@ the app's page and follow step 4 below. If `X_GITHUB_APP_CLIENT_ID` is already s
 command stops, because an app seems to exist; `--replace` makes another anyway.
 
 To change what the app asks for, change `apps/github/manifest.json`. That affects only an app
-created afterwards: an existing app's permissions are changed on its settings page. A unit
-test keeps the manifest's permissions equal to the ones the agent asks for in its token.
+created afterwards: an existing app's permissions are changed on its settings page. After
+changing them there, accept the new permissions on the app's installation in the organisation.
+A unit test keeps the manifest's permissions equal to the ones the implementation workflow asks
+for in its token, of which publishing asks for three.
 
 ### By hand
 
@@ -176,6 +180,9 @@ In the organisation's settings, under **Developer settings**, **GitHub Apps**, c
 | Webhook | **Not active.** FrankLloydWrite receives nothing from GitHub. |
 | Repository permissions: **Contents** | Read and write |
 | Repository permissions: **Pull requests** | Read and write |
+| Repository permissions: **Issues** | Read and write. Only the implementation workflow uses it. |
+| Repository permissions: **Checks** | Read-only. Only the implementation workflow uses it. |
+| Repository permissions: **Commit statuses** | Read-only. Only the implementation workflow uses it. |
 | Repository permissions: **Metadata** | Read-only (GitHub selects it) |
 | Every other permission | No access |
 | Where can this app be installed? | Only on this account |
@@ -188,7 +195,8 @@ After creating it, note the **Client ID** shown on the app's page. It is not a s
 ### 2. Install it on chosen repositories only
 
 On the app's page choose **Install App**, pick the organisation, and select **Only select
-repositories**. Add the repositories that a session's document belongs in, and no others.
+repositories**. Add the repositories that a session's document belongs in, and those the implementation
+workflow should work in, and no others.
 
 **Contents: read and write is wider than what FrankLloydWrite does with it.** The permission
 allows any file on any unprotected branch of every repository the app is installed on.
@@ -260,7 +268,8 @@ requests and commits are listed under the app's name in each repository, and the
 organisation's audit log shows its activity.
 
 **To turn publishing off**: delete the secret or the variable, and run
-**Main**. The stack removes the secret and the agent's permission to read it.
+**Main**. The stack removes the secret and the agent's permission to read it. This turns the
+implementation workflow off too, because it acts as the same app.
 
 ## When a publication fails
 

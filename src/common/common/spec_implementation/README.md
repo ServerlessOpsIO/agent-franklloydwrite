@@ -50,15 +50,15 @@ to say that it was not taken up.
 | Parameter | What it is | Default |
 |---|---|---|
 | `SpecImplementationEnabled` | `true` turns the workflow on. | `false` |
-| `SpecImplementationAppClientId` | The client ID of the implementation GitHub App. Not a secret. | empty |
-| `SpecImplementationAppPrivateKey` | That App's private key, base64 on one line. | empty |
+| `GitHubAppClientId` | The client ID of the agent's GitHub App. Not a secret. | empty |
+| `GitHubAppPrivateKey` | That App's private key, base64 on one line. | empty |
 | `SpecRunnerTag` | The tag of the runner image to use. | empty |
 | `SpecImplementationProtectedPaths` | Paths no commit of the workflow may touch, separated by commas. | empty |
 
 The first four are required. With any of them missing, none of the workflow's resources are created.
 
-`cfn-parameters.json` passes `SpecImplementationEnabled` as `true` and none of the other required
-parameters, so the stacks that CI deploys still have the workflow off until those are given. Do not
+`cfn-parameters.json` passes `SpecImplementationEnabled` as `true` and the App's two parameters, but not
+`SpecRunnerTag`, so the stacks that CI deploys still have the workflow off until that is given. Do not
 turn it on in a deployment until the staging checklist in
 [`quickstart.md`](../../../../specs/002-speckit-implementation/quickstart.md) has passed there. Its results
 belong in [`validation.md`](../../../../specs/002-speckit-implementation/validation.md).
@@ -68,9 +68,14 @@ deployed from `main`). Elsewhere the workflow runs and reports on the issue only
 
 ## The GitHub App
 
-The workflow has its own GitHub App, `FrankLloydWrite Builder`, apart from `FrankLloydWrite`, the one
-that publishes documents. Its manifest is
-[`apps/github/implementation-manifest.json`](../../../../apps/github/implementation-manifest.json).
+The workflow acts as `FrankLloydWrite`, the agent's one GitHub App, which also publishes documents. It
+uses the same client ID and key, and has no settings of its own. The App's manifest is
+[`apps/github/manifest.json`](../../../../apps/github/manifest.json), and
+[the handbook](../../../../docs/handbook/11-github.md) says how the App is set up.
+
+The App holds these permissions. The workflow asks for all of them in its token. Publishing a document
+asks only for Contents, Pull requests and Metadata, and the agent's reading of an issue in a conversation
+asks for all six as read-only.
 
 | Permission | Access | Used for |
 |---|---|---|
@@ -81,7 +86,13 @@ that publishes documents. Its manifest is
 | Commit statuses | read | Required statuses |
 | Metadata | read | Branch rules and protection, collaborator permissions |
 
-Install it only on the repositories the workflow should work in. Where the App is installed is the only
+An App created before the workflow existed has only the publisher's three permissions. Add Issues,
+Checks and Commit statuses on the App's settings page, and then accept the new permissions on its
+installation in the organisation: until that is done, no issue can be opened and nothing starts.
+
+Install it only on the repositories the agent should work in. The same installation serves publishing
+and the workflow, so a repository a document may be published to is one the workflow may implement in.
+Where the App is installed is the only
 limit on which repositories of the organisation (`GitHubOrg`) the workflow works in: the deployment keeps
 no list of its own. A request for a repository of the organisation without the App is answered as an
 issue that could not be opened, and nothing is started. A request for a repository of any other owner is
