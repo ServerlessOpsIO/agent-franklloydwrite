@@ -1,10 +1,11 @@
 """What the workflow may ask of GitHub, and nothing more.
 
-The workflow acts as an app of its own, apart from the one that publishes a
-session's document: it has other rights, a key of its own, and works only in
-the repositories it is installed on. Its manifest is
-apps/github/implementation-manifest.json. The signing and the calls are those
-of common.github.app; the document publisher is not used and not changed.
+The workflow acts as the agent's one GitHub App, the same that publishes a
+session's document, with the same client ID and key. It asks for a token with
+rights of its own, wider than the publisher's, and works only in the
+repositories the app is installed on. The app's manifest is
+apps/github/manifest.json. The signing and the calls are those of
+common.github.app; the document publisher is not used and not changed.
 
 Every operation the workflow has is a method here, one for each, and there is
 no other way to reach GitHub. There is no method that merges, closes or
@@ -44,8 +45,9 @@ PERMISSIONS = {
     "metadata": "read",
 }
 
-ENV_CLIENT_ID = "SPEC_IMPLEMENTATION_APP_CLIENT_ID"
-ENV_KEY_SECRET = "SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN"
+# The agent's one app: the settings are the publisher's.
+ENV_CLIENT_ID = github_app.ENV_CLIENT_ID
+ENV_KEY_SECRET = github_app.ENV_KEY_SECRET
 
 PAGE = 100
 MAX_PAGES = 50  # A walk longer than this is not finished, and is reported as such.
@@ -100,7 +102,7 @@ class Uncertain(Exception):
 
 
 class ImplementationApp(github_app.App):
-    """The workflow's own app. It asks for its own rights and reads its own settings."""
+    """The agent's app as the workflow uses it. It asks for the workflow's rights."""
 
     permissions = PERMISSIONS
 

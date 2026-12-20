@@ -40,13 +40,21 @@ def mine(template):
 def test_the_workflow_is_off_unless_it_is_turned_on_and_fully_set_up(template):
     parameters = template["Parameters"]
     assert parameters["SpecImplementationEnabled"]["Default"] == "false"
-    for name in ("SpecImplementationAppClientId", "SpecImplementationAppPrivateKey", "SpecRunnerTag"):
-        assert parameters[name]["Default"] == ""
-    assert parameters["SpecImplementationAppPrivateKey"]["NoEcho"] is True
+    assert parameters["SpecRunnerTag"]["Default"] == ""
     needed = json.dumps(template["Conditions"]["ImplementSpecs"])
-    for name in ("SpecImplementationEnabled", "SpecImplementationAppClientId", "SpecImplementationAppPrivateKey",
-                 "SpecRunnerTag"):
+    # It acts as the agent's own GitHub App, so it needs that app set up, and nothing of its own.
+    for name in ("SpecImplementationEnabled", "PublishToGitHub", "SpecRunnerTag"):
         assert name in needed
+
+
+def test_the_workflow_has_no_github_app_of_its_own(template, mine):
+    text = (ROOT / "template.yaml").read_text() + (ROOT / "cfn-parameters.json").read_text()
+    for gone in ("SpecImplementationAppClientId", "SpecImplementationAppPrivateKey", "SpecImplementationAppKeyStore",
+                 "SPEC_IMPLEMENTATION_APP_CLIENT_ID", "SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN"):
+        assert gone not in text
+    for name in ("ServeSpecRunnerFunction", "FollowSpecImplementationFunction"):
+        variables = template["Resources"][name]["Properties"]["Environment"]["Variables"]
+        assert "GITHUB_APP_CLIENT_ID" in variables and "GITHUB_APP_KEY_SECRET_ARN" in variables
 
 
 def test_no_list_of_repositories_or_of_people_is_configured(template):

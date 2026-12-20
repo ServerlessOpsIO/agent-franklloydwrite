@@ -791,7 +791,7 @@ def notices():
 
 @pytest.fixture
 def app(github, clock):
-    """The workflow's own app, calling the stand-in."""
+    """The agent's app as the workflow uses it, calling the stand-in."""
     from fake_github import FakeSecrets, key_pem
     from common.spec_implementation import github as transport
 
