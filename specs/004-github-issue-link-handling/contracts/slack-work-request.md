@@ -1,6 +1,9 @@
 # Contract: Assign Work from Slack with One GitHub Issue
 
-This supersedes new-assignment input forms in [feature 002's contract](../../002-speckit-implementation/contracts/sdd-implement.md). The existing workflow enablement, verified-requester and repository restrictions, spec pairing, consent and execution gates still apply. There is no new endpoint or Slack command registration.
+This supersedes new-assignment input forms in [feature 002's contract](../../002-speckit-implementation/contracts/sdd-implement.md). The existing workflow enablement, verified-sender requirement, spec pairing, consent and execution gates still apply.
+
+> Amended 2026-12-19. The deployment keeps no list of repositories or of people. Any verified sender may ask. An issue may be in any repository of the deployment's GitHub organisation; whether the agent's GitHub App is installed there decides whether it opens.
+ There is no new endpoint or Slack command registration.
 
 ## Request body
 
@@ -20,18 +23,18 @@ For a bare URL, accept a sentence-ending period after an otherwise valid issue U
 
 For unlinked shorthand, `example/project#42`, `example/project#42.`, `example/project#42. extra`, and `example/project#42.extra` all select issue 42. A period after the issue number can separate sentences even without a space. Do not count `example/project#42extra` as a reference. This shorthand rule does not change the bare URL rule above.
 
-Use only the current user's authored body and its link destinations, not generated previews or attachments, the contents of native forwards/shares, thread history, or separately constructed prompt text. Count distinct supported references before checking permissions on any repository or looking up any candidate on GitHub.
+Use only the current user's authored body and its link destinations, not generated previews or attachments, the contents of native forwards/shares, thread history, or separately constructed prompt text. Count distinct supported references before checking the owner of any repository or looking up any candidate on GitHub.
 
 ## Replies and effects
 
 | Condition for a verified work request | Observable outcome | Side effects |
 |---|---|---|
 | No supported issue, including a spec-only request | Ask for a GitHub issue link or `owner/repo#number`. | No GitHub lookup, run, or start. |
-| More than one distinct issue, even if one is inaccessible or unapproved | Ask the sender to specify one GitHub issue. | No GitHub lookup, run, or start. |
-| Exactly one issue plus ignored material, or repeated presentations of one issue | Select that issue only; continue through existing approval and gates. | No second selection or extra run due to a duplicate. |
-| Exactly one issue in a repository not approved here | Do not open the issue. Say the deployment cannot work on the supplied issue/repo without claiming whether the issue exists. | No GitHub lookup, run, or start. |
-| Approved issue cannot be opened; GitHub explicitly indicates a temporary failure | Say the supplied issue could not be opened and suggest retrying later. | Read attempt only; no run, GitHub write, or runner start. |
-| Approved issue cannot be opened; no explicit temporary GitHub response | Say the supplied issue could not be opened without claiming whether it exists; do not suggest retry on this basis. | Read attempt only; no run, GitHub write, or runner start. |
-| Approved issue opens | Continue existing pair resolution and readiness/consent flow, which can still block; describe work as queued rather than started until the existing start evidence exists. | Existing workflow only. |
+| More than one distinct issue, even if one is inaccessible or in another owner's repository | Ask the sender to specify one GitHub issue. | No GitHub lookup, run, or start. |
+| Exactly one issue plus ignored material, or repeated presentations of one issue | Select that issue only; continue through the owner check and existing gates. | No second selection or extra run due to a duplicate. |
+| Exactly one issue in a repository outside the deployment's GitHub organisation | Do not open the issue. Say the deployment works only in repositories of its organisation, without claiming whether the issue exists. | No GitHub lookup, run, or start. |
+| Issue in the organisation cannot be opened; GitHub explicitly indicates a temporary failure | Say the supplied issue could not be opened and suggest retrying later. | Read attempt only; no run, GitHub write, or runner start. |
+| Issue in the organisation cannot be opened, including where the agent's GitHub App is not installed on the repository; no explicit temporary GitHub response | Say the supplied issue could not be opened without claiming whether it exists; do not suggest retry on this basis. | Read attempt only; no run, GitHub write, or runner start. |
+| Issue in the organisation opens | Continue existing pair resolution and readiness/consent flow, which can still block; describe work as queued rather than started until the existing start evidence exists. | Existing workflow only. |
 
 Override/resume phrases may still name the spec of an already identified run; neither is a means of assigning new work. Replies are defined by meaning, not exact wording.
