@@ -108,12 +108,12 @@ class Workflow:
             names.append("ready_comment")
         return names
 
-    def send(self, run, code, **detail):
+    def send(self, run, code, to=None, **detail):
         """Send the requester one message where they asked, once. Return what is known of it (`notices`)."""
         if self.notify is None:
             return Sent(UNDELIVERED, "no_way")
         try:
-            return self.notify(run.reply_context, code, dict(
+            return self.notify(to or run.reply_context, code, dict(
                 detail, spec=wording.target(run.repository, run.spec_dir), branch=(run.branch or {}).get("name"),
                 again=wording.again(run.repository, run.issue_number)))
         except Exception:

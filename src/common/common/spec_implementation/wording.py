@@ -227,6 +227,10 @@ def notice(code, detail):
                 if optional else "")
         return (f"The pull request for `{spec}` is ready for review: {detail.get('pull')}. Its required checks "
                 f"passed, or none are required.{also} I have not merged it and will not.")
+    if code == "withdrawn":
+        return (f"The pull request for `{spec}` is not ready for review for now: {detail.get('pull')}. A correction "
+                "was pushed to it, so its readiness is withdrawn until the correction is verified. I will say here "
+                "when it is ready again.")
     if code == "checks_pending":
         return (f"The required checks of the pull request for `{spec}` ({detail.get('pull')}) have been pending "
                 f"for {detail.get('hours')} hours. I have stopped looking and have not reported it ready. To have "

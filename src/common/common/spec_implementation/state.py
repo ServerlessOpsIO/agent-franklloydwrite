@@ -113,6 +113,7 @@ class Run:
     directives: Dict[str, Any] = field(default_factory=dict)  # review comments, by ID, without their text
     blocker: Optional[Dict[str, Any]] = None
     unreported: List[Dict[str, Any]] = field(default_factory=list)  # milestones not yet confirmed on the issue
+    notices: List[Dict[str, Any]] = field(default_factory=list)     # `ready` and `withdrawn`, and what became of each
 
     # --- when it is next looked at, and by whom ---
     due_at: Optional[float] = None
