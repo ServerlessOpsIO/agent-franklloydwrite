@@ -1,0 +1,62 @@
+# Feature Specification: Single GitHub App
+
+**Feature Branch**: `feature/005-single-github-app`
+
+**Created**: 2026-12-25
+
+**Status**: Draft
+
+**Input**: The agent owner wants to use one existing GitHub App for both basic GitHub interactions and spec implementation. Remove the separate implementation App credentials and run the same checks against the shared credentials.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Configure one GitHub App for the agent (Priority: P1)
+
+As the agent owner, I want to configure one GitHub App so the agent can perform its usual GitHub interactions and carry out authorized spec implementation without a second App or credential pair.
+
+**Why this priority**: It removes a deployment dependency without taking away either GitHub workflow.
+
+**Independent Test**: Configure only the shared App credentials, install the App on an approved test repository with the access needed for both workflows, and fulfill the existing non-credential prerequisites. Run a basic GitHub interaction and an authorized spec implementation request, and verify that both use the same App.
+
+**Acceptance Scenarios**:
+
+1. **Given** a deployment with only the shared App credentials and the existing prerequisites met, **when** the agent interacts with GitHub for basic tasks and for authorized spec implementation, **then** both workflows complete their expected GitHub actions as the same App without needing a second credential pair.
+2. **Given** a deployment being updated from a two-App setup, **when** the owner reviews the updated deployment inputs and operator guidance, **then** only the shared credential pair is offered and documented for both workflows, and neither retired input is required or supported.
+3. **Given** the previous checks for the implementation App credentials, **when** the equivalent checks run against the shared credentials, **then** the cases that previously passed still pass and the cases that previously failed still fail, including a missing client ID and a missing private key tested separately.
+4. **Given** complete shared credentials, **when** spec implementation is disabled, another prerequisite is missing, or a request falls outside existing authorization or repository limits, **then** spec implementation stays unavailable or the request is refused as before.
+5. **Given** an otherwise eligible request, **when** GitHub denies a required action because the App lacks installation or permission on the target repository, **then** the workflow handles the denial as before without switching Apps or relaxing access rules.
+6. **Given** an authorized run reaches the work runner, **when** the runner's available credentials are inspected, **then** no GitHub App credentials are available to it.
+
+### Edge Cases
+
+- If either shared credential is missing, spec implementation remains unavailable even if the other credential and all non-credential prerequisites are present. There is no fallback to the retired credentials.
+- If both shared credentials are present but the App is not installed on the target repository or lacks required access, the affected action fails under the workflow's existing error handling. The agent does not switch Apps or treat the failure as authorization to proceed.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: The deployment MUST expose only `GitHubAppClientId` and `GitHubAppPrivateKey` as GitHub App credential inputs and MUST remove `SpecImplementationAppClientId` and `SpecImplementationAppPrivateKey` from the deployment template and active operator guidance.
+- **FR-002**: Basic GitHub interactions and every operation that formerly used the implementation App MUST use the App identified by the shared credential pair, with no fallback to a separate App.
+- **FR-003**: Every existing check of the former implementation App client ID and private key MUST be run against the corresponding shared input with the same expected outcome. A missing shared client ID or private key MUST prevent spec implementation from enabling, and the shared private key MUST retain its existing secret protection.
+- **FR-004**: Sharing the App MUST NOT change the default-off behavior, non-credential prerequisites, requester authorization, or repository limits of spec implementation, and MUST NOT grant the runner access to GitHub App credentials.
+- **FR-005**: If GitHub denies an action because the shared App is not installed on the target repository or lacks permission, the affected workflow MUST handle the denial as before, without using another App or relaxing access rules.
+
+### Key Entities
+
+- **Shared GitHub App**: The existing App used by the agent for basic GitHub interactions and authorized spec implementation.
+- **Shared credential pair**: The client ID and confidential private key for that App, supplied once per deployment.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: The owner configures exactly one App and one credential pair for both workflows, down from two, with zero separate implementation App credentials to supply.
+- **SC-002**: All existing implementation App credential checks pass when run against the shared credentials, with no loss of coverage for missing credentials or protection of the private key.
+- **SC-003**: In an acceptance run on an approved test repository, both a basic GitHub interaction and an authorized spec implementation request complete their expected GitHub actions using the same App. No previously disallowed request in the regression checks becomes allowed.
+
+## Assumptions
+
+- The replacement App already exists. For each enabled workflow, the owner installs it on the intended repositories with the access already required by that workflow; this change does not introduce new actions or relax existing safeguards.
+- Existing deployments update their configuration to use the shared inputs and stop supplying the retired inputs. A compatibility alias, automated migration, and retirement of the old App in GitHub are out of scope.
+- The change is limited to App consolidation; existing GitHub workflows and their non-credential behavior are otherwise unchanged.
