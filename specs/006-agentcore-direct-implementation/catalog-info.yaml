@@ -1,0 +1,32 @@
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: agent-franklloydwrite-spec-006
+  title: 006 - Run Spec Kit implementation directly in AgentCore
+  description: As the agent’s owner I want the agent instance to perform implementation work and not dispatch to a workflow runner.
+  annotations:
+    github.com/project-slug: ServerlessOpsIO/agent-franklloydwrite
+    serverlessops.io/spec-dir: specs/006-agentcore-direct-implementation
+    serverlessops.io/spec-number: '006'
+    serverlessops.io/spec-issue: '26'
+    serverlessops.io/spec-type: feature
+    backstage.io/source-location: url:https://github.com/ServerlessOpsIO/agent-franklloydwrite/tree/main/specs/006-agentcore-direct-implementation/
+    backstage.io/techdocs-ref: dir:.
+  tags:
+  - speckit
+  links:
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/blob/main/specs/006-agentcore-direct-implementation/spec.md
+    title: Specification
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/blob/main/specs/006-agentcore-direct-implementation/plan.md
+    title: Implementation plan
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/issues/26
+    title: Spec tracking issue
+    icon: github
+spec:
+  type: doc-spec
+  owner: group:00gjdgxs1ur6lsu
+  system: default/engineering-agents
+  dependsOn:
+  - component:default/agent-franklloydwrite
