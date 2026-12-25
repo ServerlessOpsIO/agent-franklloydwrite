@@ -8,7 +8,7 @@
 | `AgentExecutionRole` | `AWS::IAM::Role` | What the agent may do: write its logs, traces and metrics, pull its image, use its memory and read its secrets. |
 | `AgentMemory` | `AWS::BedrockAgentCore::Memory` | Keeps each conversation as the SDK holds it, and its session record, so the agent can continue a session. |
 | `AnthropicApiKeyStore` | `AWS::SecretsManager::Secret` | The Anthropic API key, readable only by the agent. |
-| `GitHubAppKeyStore` | `AWS::SecretsManager::Secret` | The private key of the agent's GitHub App, readable only by the agent. Exists only once publishing is set up. |
+| `GitHubAppKeyStore` | `AWS::SecretsManager::Secret` | The private key of the agent's GitHub App, and the only copy in the stack. Exists only once the app's client ID and key are both given. Readable by the agent and, where spec implementation is on, by its two coordinator functions. |
 
 The model is not an AWS resource. The agent calls the Anthropic API over the internet, which
 the runtime's public network mode allows.
@@ -29,6 +29,14 @@ secrets exist. A branch stack does not.
 | Three log groups | `AWS::Logs::LogGroup` | One per function, kept 30 days. The API's access log is kept 7. |
 
 How a message travels through these is in [Slack messaging](09-slack-messaging.md).
+
+A stack with spec implementation turned on also has that workflow's resources: its two
+coordinator functions, `FollowSpecImplementation` and `ServeSpecRunner`, its records, and the
+runner with a network of its own. No stack CI deploys has it on. The coordinators act on
+GitHub as the agent's one app and may read its key. The runner, which runs a repository's
+own code, may not: its role allows nothing, and it is started with a broker's address, a
+job's token and the model's name. The Slack functions are not given the app either. See the
+[operator's page](../../src/common/common/spec_implementation/README.md).
 
 The image repository is not in the template. The workflows create it in the CI/CD account as
 `<owner>/<repository>` and apply `.github/workflows/ecr-policy.json`, which lets principals in
@@ -79,7 +87,7 @@ apps/slack/           # The Slack app's definition
 scripts/slack_app/    # The program that applies the definition to Slack
 Pipfile               # Dependencies: the agent's in [packages]; test tools and what the
                       # functions import in [dev-packages]
-apps/github/manifest.json  # The agent's GitHub App: its name and its three permissions
+apps/github/manifest.json  # The agent's one GitHub App: its name and the permissions it asks for
 scripts/github_app_setup.py  # Creates the app and stores its client ID and key
 Pipfile.lock          # Exact versions that CI and the image install
 .dockerignore         # Limits the Docker build context to the Pipfile and src/agent/
