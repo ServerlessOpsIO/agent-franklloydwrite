@@ -53,3 +53,15 @@ def test_a_port_is_only_on_this_machine_and_closes_when_nobody_listens_behind_it
     with socket.create_connection(("127.0.0.1", port), 5) as here:
         here.settimeout(5)
         assert here.recv(1) == b""
+
+
+def test_one_that_takes_no_more_does_not_cost_the_other_its_answer():
+    """As when a server refuses a long upload: it says why, and stops listening."""
+    (client, one), (other, server) = socket.socketpair(), socket.socketpair()
+    server.close()
+    client.sendall(b"more than it wants")
+    forward.copy(one, other)
+    one.sendall(b"too long")  # what the other direction still has to pass on
+    assert client.recv(100) == b"too long"
+    for held in (client, one, other):
+        held.close()

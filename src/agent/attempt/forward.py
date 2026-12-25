@@ -12,18 +12,28 @@ import threading
 PIECE = 64 * 1024
 
 
+def _end(side, how):
+    try:
+        side.shutdown(how)
+    except OSError:
+        pass  # It has ended already.
+
+
 def copy(source, target):
     """Pass on what one side says until it has said all of it."""
-    try:
-        while piece := source.recv(PIECE):
+    while True:
+        try:
+            piece = source.recv(PIECE)
+        except OSError:
+            _end(target, socket.SHUT_RDWR)  # Who was listened to is gone. The other is not kept waiting.
+            return
+        if not piece:
+            _end(target, socket.SHUT_WR)
+            return
+        try:
             target.sendall(piece)
-        target.shutdown(socket.SHUT_WR)
-    except OSError:
-        for side in (source, target):  # one side is gone, and so is the connection
-            try:
-                side.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
+        except OSError:
+            return  # It takes no more, and may still have an answer on its way.
 
 
 def join(one, other):
