@@ -15,6 +15,7 @@
 - Q: What should happen to spec implementation runs that are still open when the deployment switches from the old implementation App to the shared App? → A: No cutover handling is needed for existing implementation runs because the separate implementation App was never set up.
 - Q: After consolidation, should each GitHub workflow keep its current token permissions, or should both workflows receive the combined permissions of the shared App? → A: Keep each workflow’s existing token permission limits, including any narrower read-only access it already uses.
 - Q: Should this change update the repository’s GitHub App registration files, or only document how to configure an App that already exists? → A: Retain one supported registration manifest that requests the permissions for both workflows by default.
+- Q: What live staging checks should be required to accept the single GitHub App change? → A: Run one basic GitHub interaction and one authorized spec implementation request through its ready-for-review notice with the shared App. Cover failure and correction paths with automated regression tests. Existing rollout prerequisites stay in place.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -24,7 +25,7 @@ As the agent owner, I want to configure one GitHub App so the agent can perform 
 
 **Why this priority**: It removes a deployment dependency without taking away either GitHub workflow.
 
-**Independent Test**: Configure only the shared App credentials, install the App on an approved test repository with the access needed for both workflows, and fulfill the existing non-credential prerequisites. Run a basic GitHub interaction and an authorized spec implementation request, and verify that both use the same App.
+**Independent Test**: In staging, configure only the shared App credentials, install the App on an approved test repository with the access needed for both workflows, and fulfill the existing rollout prerequisites. Run one basic GitHub interaction and one authorized spec implementation request through its ready-for-review notice, and verify that both use the same App. Cover failure and correction paths with automated regression tests.
 
 **Acceptance Scenarios**:
 
@@ -62,7 +63,7 @@ As the agent owner, I want to configure one GitHub App so the agent can perform 
 
 - **SC-001**: The owner configures exactly one App and one credential pair for both workflows, down from two, with zero separate implementation App credentials to supply.
 - **SC-002**: All existing implementation App credential checks pass when run against the shared credentials, with no loss of coverage for missing credentials or protection of the private key.
-- **SC-003**: In an acceptance run on an approved test repository, both a basic GitHub interaction and an authorized spec implementation request complete their expected GitHub actions using the same App. No previously disallowed request in the regression checks becomes allowed.
+- **SC-003**: In live staging on an approved test repository, one basic GitHub interaction and one authorized spec implementation request complete using the same App, with the implementation request reaching its ready-for-review notice. Automated regression tests cover failure and correction paths, and no previously disallowed request in the regression checks becomes allowed. Existing rollout prerequisites still apply.
 
 ## Assumptions
 
