@@ -407,3 +407,20 @@ def test_a_publication_github_denies_is_refused_and_nothing_else_is_tried(rememb
     deployed.deployment.check_one_app()
     assert all(asked == {"repositories": ["billing"], "permissions": NARROW} for asked in deployed.token_requests)
     assert len([path for _, path, _ in deployed.calls if path.endswith("/access_tokens")]) <= 1
+
+
+# --- the workflow's use of the app changes nothing here (spec 007) ----------------------
+
+
+def test_the_publisher_stays_with_the_one_organisation_it_was_given():
+    hub = FakeGitHub()
+    hub.add("billing")
+    app = app_for(hub)
+    assert type(app) is github_app.App and app.exact is False and app.permissions == {
+        "contents": "write", "pull_requests": "write", "metadata": "read"}
+    repo = app.open("billing").connect()
+    assert repo._base() == f"{github_app.API}/repos/{hub.org}/billing" and list(app._tokens) == ["billing"]
+    # An owner in the name is not one: it is still looked for in the organisation, and is not there.
+    with pytest.raises(github_app.Failed):
+        app.open("OtherOrg/billing").connect()
+    assert all(path.startswith((f"/repos/{hub.org}/", "/app/")) for _, path, _ in hub.calls)

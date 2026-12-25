@@ -12,14 +12,17 @@ A person asks by the issue. The spec's side (`BY_SPEC`) is what a
 confirmation names, for a run that already exists.
 """
 
+from types import SimpleNamespace
+
 import pytest
 
-from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING, QUEUED
+from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING, QUEUED, READY
 from common.spec_implementation import evidence as evidences
 from common.spec_implementation import github as transport
 from common.spec_implementation import jobs, resolve
-from conftest import (BRANCH, ERROR_TEXT, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, PLAN_PULL, REPO, RESUME,
-                      SKILL_PATH, SLUG, SPEC, SPEC_DIR, WORK_REQUEST, blocked, checkpoint, taken)
+from conftest import (BOT, BRANCH, ERROR_TEXT, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, PLAN_PULL, REPO, RESUME,
+                      SKILL_PATH, SLUG, SPEC, SPEC_DIR, WORK_REQUEST, FakeGitHub, Owners, blocked, checkpoint, complete,
+                      first_group, planned, second_group, send, taken)
 
 SPEC_MD = f"{SPEC_DIR}/spec.md"
 BY_ISSUE = resolve.Request(ORG, REPO, issue_number=ISSUE)
@@ -29,7 +32,7 @@ SIDES = [BY_ISSUE, BY_SPEC]
 
 @pytest.fixture
 def hub(app):
-    return transport.GitHub(app, REPO)
+    return transport.GitHub(app, SLUG)
 
 
 def the_run(workflow):
@@ -126,8 +129,7 @@ def test_the_app_failing_to_set_itself_up_is_the_issue_not_opening(workflow, req
                                                                   temporary):
     github.fail(on=on, **failure)
     reads = stopped(workflow, github, tick, workflow.handle(WORK_REQUEST, requester), temporary=temporary)
-    # The issue was never reached. (An app that is not installed looks once at whether the repository is public.)
-    assert reads in ([], [""])
+    assert reads == []  # the issue was never reached, and nothing was looked at without the app
 
 
 def issue_json(github, **changes):
@@ -545,13 +547,13 @@ def test_a_run_that_finds_another_attempt_under_way_keeps_its_turn(workflow, req
 
 def test_a_job_that_was_accepted_and_never_started_the_command_is_not_a_start(workflow, requester, tick, notices, clock):
     run = started(workflow, requester, tick)
-    assert run.state == IMPLEMENTING and run.invocations == [] and notices.codes() == []
+    assert run.state == IMPLEMENTING and run.invocations == [] and notices.codes() == ["started"]
     clock.advance(jobs.JOB_SECONDS + 1)
     tick()
     run = the_run(workflow)
     assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("invoke", "time_limit")
-    assert run.invocations == [] and notices.codes() == ["blocked"]
-    assert notices.sent[0][2]["confirmed"] == ["branch", "start_comment"]
+    assert run.invocations == [] and notices.codes() == ["started", "blocked"]
+    assert notices.sent[1][2]["confirmed"] == ["branch", "start_comment"]
 
 
 def test_work_reported_without_starting_the_command_is_refused(workflow, requester, tick):
@@ -602,3 +604,67 @@ def test_a_runner_s_second_report_of_a_blocker_is_not_a_second_notice(workflow, 
     assert taken(workflow.runner.step())
     assert workflow.runner.step() == {"error": "finished"}
     assert notices.codes() == ["started", "blocked"]
+
+
+# --- a repository of another owner (spec 007) ---------------------------------
+
+
+@pytest.fixture
+def theirs(clock, github, app, monkeypatch):
+    """A repository that has the same name, number and spec as the first, and another owner."""
+    hub = planned(FakeGitHub(clock, org="Acme", repo_id=2002, installation=5151))
+    monkeypatch.setattr(app, "send", Owners(github, hub).send)
+    yield hub
+    hub.check_rules()
+
+
+def test_another_owner_s_repository_is_worked_on_from_the_request_to_its_one_pull_request(
+        workflow, requester, github, theirs, tick, look):
+    workflow.runner.github = theirs
+    outcome = workflow.handle(f"Please work on acme/Shop#{ISSUE}", requester)
+    assert outcome.code == "queued" and outcome.detail["spec"] == f"Acme/shop:{SPEC_DIR}"
+    tick()
+    run = workflow.store.load(2002, SPEC_DIR)
+    assert run.state == IMPLEMENTING and run.repository == "Acme/shop"  # as GitHub calls it
+    workflow.runner.invoke()
+    assert taken(send(workflow.runner, first_group(), second_group(), complete())[-1])
+    for _ in range(3):
+        look()
+    run = workflow.store.load(2002, SPEC_DIR)
+    assert run.state == READY and run.pr["url"].startswith("https://github.com/Acme/shop/pull/")
+    [pull] = theirs.open_pulls()
+    assert pull["user"] == BOT and not pull["merged"]
+    # Nothing of the first repository was so much as read, and no token was given for it.
+    assert github.calls == [] and the_run(workflow) is None
+    assert all(asked["repositories"][0].lower() == "shop" for asked in theirs.token_requests)
+
+
+def test_a_name_that_is_now_another_repository_s_is_not_worked_in(workflow, requester, github, tick, notices):
+    workflow.handle(ISSUE_REQUEST, requester)
+    github.repo_id = 3003  # the one that was asked about is gone, and another has its name
+    before = github.writes()
+    tick()
+    workflow.runner.github.repo_id = 1001
+    run = the_run(workflow)
+    assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("repository", "another_repository")
+    assert github.writes() == before == [] and workflow.runner.launched == [] and notices.codes() == ["blocked"]
+
+
+@pytest.mark.parametrize("when", ["result", "attempt gone", "checks"])
+def test_later_steps_ask_too_whether_it_is_still_that_repository(workflow, requester, github, tick, look, when):
+    started(workflow, requester, tick)
+    workflow.runner.invoke()
+    if when == "checks":
+        assert taken(send(workflow.runner, first_group(), second_group(), complete())[-1])
+    before = github.writes()
+    github.repo_id = 3003
+    monkey, workflow.runner.github = workflow.runner.github, SimpleNamespace(repo_id=1001, commits=github.commits)
+    if when == "result":
+        assert send(workflow.runner, first_group())[0]["blocker"]["reason"] == "another_repository"
+    elif when == "attempt gone":
+        workflow.runner.dead = True
+        look(700)
+    else:
+        look()
+    workflow.runner.github = monkey
+    assert the_run(workflow).blocker["reason"] == "another_repository" and github.writes() == before

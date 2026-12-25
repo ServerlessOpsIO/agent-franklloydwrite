@@ -7,9 +7,9 @@ a person waits. What it can answer:
 
 - the request names no GitHub issue, or more than one: it is asked for one,
   and nothing is fetched. A spec named in the request is not a target;
-- the one issue is in a repository this deployment does not work in: said so,
-  and nothing is fetched;
-- the issue cannot be opened: said so, without saying whether it exists, and
+- the issue cannot be opened: said so, without saying whether it exists or
+  whether the app is installed there, which is all that decides where the
+  workflow works, and
   with the advice to try again only when GitHub itself says it is unavailable
   for now. It is tried once, before anything else is read, and nothing is
   read after it;
@@ -22,15 +22,18 @@ a person waits. What it can answer:
   shown and used once;
 - existing work that is not this workflow's, or that changed under it: said
   so. No words make that go on;
-- otherwise the run is queued.
+- otherwise the run is queued. That is a place in the queue, and not a start.
 
 A queued run is begun by a tick (`begin`), which holds the run
-while it works: it checks that an attempt can be made here, isolated, and that
+while it works: it checks that GitHub still has the same repository under the
+run's name, that an attempt can be made here, isolated, and that
 the repository's command is in the pinned checkout, makes the branch, records
-the start on the issue and confirms that it is there, and only then starts an
-attempt. A step that fails stops
-the start there. The requester is told the command was started when the attempt
-proves it was, and not before; and told of a blocker with what had been
+the start on the issue and reads it back from there. Then the requester is
+told of the start, where they asked, and only then is an attempt started.
+A step that fails stops the start there, except for that message: whatever
+becomes of it, the issue has the start and the work goes on. That the command
+runs is kept on the run and in the log, and is not a message of its own. The
+requester is told of a blocker with what had been
 confirmed by then, and nothing more.
 """
 
@@ -71,28 +74,35 @@ class NoRoom(Exception):
 class Workflow:
     """The coordinator: everything the workflow decides, wired to where it runs."""
 
-    def __init__(self, store, app, executor, notify, clock, repositories):
+    def __init__(self, store, app, executor, notify, clock):
         self.store = store
         self.app = app
         self.executor = executor      # makes attempts (see `able`), or None where none can be made
         self.notify = notify          # notify(reply context, code, detail) -> what is known of it, or None
         self.clock = clock
-        self.repositories = {slug.lower() for slug in repositories}
         self.journal = journals.Journal(store)
         self.protected = ()           # paths this deployment adds to what is never written
-        self._hubs = {}
+        self._hubs = {}               # owner/name in lower case -> the operations on it
 
     # --- parts ----------------------------------------------------------------
 
     def hub(self, slug):
-        """Return the operations on one approved repository."""
-        name = slug.split("/", 1)[1]
+        """Return the operations on one repository. Whether the app may use them is GitHub's answer."""
+        name = slug.lower()
         if name not in self._hubs:
-            self._hubs[name] = transport.GitHub(self.app, name)
+            self._hubs[name] = transport.GitHub(self.app, slug)
         return self._hubs[name]
 
-    def approved(self, request):
-        return request.slug.lower() in self.repositories and request.owner.lower() == self.app.org.lower()
+    def recorded(self, run):
+        """Return the operations on a recorded run's repository, once GitHub has said that it is still that one.
+
+        A name can pass to another repository. Raises Blocked when it did, and
+        Unavailable when GitHub could not be asked just now.
+        """
+        hub = self.hub(run.repository)
+        if hub.about()["id"] != run.repository_id:
+            raise Blocked("repository", "another_repository")
+        return hub
 
     def confirmed(self, run):
         """Return the steps of the run that GitHub is known to have, by name and in order."""
@@ -133,7 +143,7 @@ class Workflow:
         kind, answer = "request", None
         if resolve.is_request(text):
             # How many issues the message names is settled first, from the message alone: before
-            # any repository is looked at, and whether or not this deployment works in it.
+            # any repository is looked at.
             try:
                 request = resolve.parse(text)
             except resolve.Ambiguous:
@@ -141,15 +151,13 @@ class Workflow:
             except resolve.Invalid:
                 answer = Outcome("missing_issue", wording.missing_issue())
             else:
-                answer = self.request(request, requester) if self.approved(request) else \
-                    Outcome("not_approved", wording.not_approved(request.slug))
+                answer = self.request(request, requester)
         else:
             found = resolve.confirmation(text)
             if found is None:
                 return None
             kind, request = found
-            answer = self.confirm(kind, request, requester) if self.approved(request) else \
-                Outcome("not_approved", wording.not_approved(request.slug))
+            answer = self.confirm(kind, request, requester)
         # What was asked and who asked are not logged: only what it came to.
         logs.outcome("asked", kind=kind, code=answer.code)
         return answer
@@ -191,12 +199,24 @@ class Workflow:
             "step": step, "reason": held, "branch": found["branch"], "pulls": existing["pulls"],
             "confirmed": confirmed})
 
-    def _fill(self, run, requester, target, evidence, found):
-        """Put what was just read, and who asked, on a run's record."""
-        run.repository = target.spec.repository_slug
+    @staticmethod
+    def _asked_by(run, requester):
+        """Put who asks, and where to answer them, on a run's record. Only a request does this: a confirmation
+        changes neither.
+
+        Who they are in Slack says nothing about who they are on GitHub. An ID
+        that was verified earlier stays with the same person and the same
+        generation, and with no other.
+        """
+        if run.requester_principal != requester.principal:
+            run.requester_github_user_id = None
         run.requester_principal = requester.principal
-        run.requester_github_user_id = requester.github_user_id
         run.reply_context = dict(requester.reply_context)
+
+    @staticmethod
+    def _fill(run, target, evidence, found):
+        """Put what was just read on a run's record."""
+        run.repository = target.spec.repository_slug
         run.issue_id, run.issue_number = target.issue.issue_id, target.issue.issue_number
         run.issue_type = target.issue.normalized_type
         run.main_sha = target.spec.main_sha
@@ -220,7 +240,8 @@ class Workflow:
         detail = {"spec": spec, "branch": name, "issue": run.issue_number, "plan_verified": verified}
         if resumed:
             detail["resumed"] = True
-        return Outcome("queued", wording.queued(spec, name, run.issue_number, verified, resumed), detail)
+        return Outcome("queued", wording.queued(spec, name, run.issue_number, verified, resumed,
+                                                journals.START in run.milestones), detail)
 
     @staticmethod
     def _not_opened(request, temporary=False):
@@ -228,7 +249,7 @@ class Workflow:
                        {"issue": request.issue_number, "temporary": temporary})
 
     def request(self, request, requester):
-        """Answer a request for new work on the one issue it names, in an approved repository."""
+        """Answer a request for new work on the one issue it names."""
         hub = self.hub(request.slug)
         # The issue itself, once, before anything else is read. If it does not open, nothing is.
         opening = hub.open_issue(request.issue_number)
@@ -260,7 +281,8 @@ class Workflow:
         if held != branches.OWNED:
             # Nothing of an earlier run is left on GitHub: this is a new run of the target.
             run = Run(repository_id=target.spec.repository_id, spec_dir=target.spec.spec_dir)
-        self._fill(run, requester, target, evidence, found)
+        self._asked_by(run, requester)
+        self._fill(run, target, evidence, found)
         # A new request is a new question. An earlier yes does not answer it.
         run.override_decision = run.resume_decision = None
         run.state, run.due_at = (AWAITING_CONSENT, None) if needed else (QUEUED, self.clock())
@@ -308,7 +330,7 @@ class Workflow:
         needed = ([] if evidences.verified(evidence) else [OVERRIDE]) + ([RESUME] if held == branches.OWNED else [])
         changed = kind in needed and shown[kind] != now[kind]
 
-        self._fill(run, requester, target, evidence, found)
+        self._fill(run, target, evidence, found)
         if kind in needed and not changed:
             grant(run, kind, requester.principal, now[kind], self.clock())
         outstanding = [gate for gate in needed if not granted(run, gate, now[gate])]
@@ -354,7 +376,7 @@ class Workflow:
         if run.job:
             run.job["finished"] = True  # its attempt is no longer heard
         run.state, run.due_at = BLOCKED, None
-        notices.supersede(run, notices.READY)
+        notices.supersede(run, notices.READY, notices.STARTED)
         run.blocker = {"step": blocked.step, "reason": blocked.reason, "detail": dict(blocked.detail),
                        "source": source, "at": self.clock(), "told": False}
         self.store.save(run)
@@ -368,11 +390,11 @@ class Workflow:
 
     # --- what an attempt reports ------------------------------------------------
 
-    def invoked(self, run, job):
-        """The attempt proved the command was started. That, and nothing earlier, is reported as the start."""
+    @staticmethod
+    def invoked(run, job):
+        """The attempt proved the command was started. That is progress, kept and logged, and told to nobody:
+        the start was told when the issue had it."""
         logs.outcome("command_started", run, mode=job["mode"], job_id=job["job_id"], sha=job["checkout_sha"])
-        if job["mode"] == MODE_IMPLEMENTATION:
-            self.tell(run, "started", command=job["command"], mode=job["mode"])
 
     def result(self, run, job, result):
         """Take an attempt's result for a held run. Return the acknowledgement, or None while it is held."""
@@ -406,14 +428,36 @@ def able(workflow):
     workflow.executor.check()
 
 
+def _start(workflow, run, hub, name):
+    """Have the run's start on its issue, confirmed, and tell the requester of it. Raises Blocked without it.
+
+    Nothing is worked on or published before the issue has the start. The
+    message follows from the issue and holds nothing up: it is kept with the
+    milestone, once for a generation, and sent now if it is due. A run whose
+    start was confirmed before there was such a message is not given one.
+    """
+    if journals.START not in run.milestones:
+        failures = [] if evidences.verified(run.plan_evidence) else evidences.failures(run.plan_evidence)
+        try:
+            workflow.journal.started(run, hub, wording.start_comment(run.spec_dir, name, failures, run.issue_number))
+        except journals.ReportingFailed as failed:
+            raise Blocked("start_comment", failed.reason, **failed.detail) from None
+        notices.record(run, notices.STARTED, journals.START, None, workflow.clock(), issue=run.issue_number)
+        workflow.store.save(run)
+    notices.tell(workflow, run, notices.STARTED)
+
+
 def begin(workflow, run):
     """Start the first attempt at a queued run. The caller holds the run.
 
-    In order, and stopping at the first that fails: an attempt can be made
-    here, the command is in the checkout, the branch is the run's own, the
-    start is confirmed on the issue, a job is issued and an attempt started.
+    In order, and stopping at the first that fails: the repository is still
+    the run's, an attempt can be made here, the command is in the checkout,
+    the branch is the run's own, the start is confirmed on the issue, a job is
+    issued and an attempt started. Work that is all done and only has to be
+    delivered needs no attempt, and needs the start on the issue all the same.
     """
-    hub = workflow.hub(run.repository)
+    notices.abandoned(run)
+    hub = workflow.recorded(run)
     name = branches.name(run.issue_type, run.spec_dir.rsplit("/", 1)[-1])
     journal, intents = workflow.journal, workflow.store.intents(run)
     resumed = bool(run.branch) or any(intent.get("action") == branches.ACTION for intent in intents)
@@ -423,6 +467,8 @@ def begin(workflow, run):
         if run.branch is None:
             branches.prepare(journal, hub, run, name)
         from common.spec_implementation import delivery
+        if delivery.owed(run):
+            _start(workflow, run, hub, name)
         if delivery.resume(workflow, run, hub):
             return  # all of its work is pushed: it needs its pull request, not an attempt
         sha = branches.reconcile(run, hub, workflow.store.intents(run))
@@ -435,17 +481,13 @@ def begin(workflow, run):
         raise Blocked("checkout", "too_large")
 
     branches.prepare(journal, hub, run, name)
-    failures = [] if evidences.verified(run.plan_evidence) else evidences.failures(run.plan_evidence)
-    try:
-        journal.comment(run, hub, journals.START,
-                        wording.start_comment(run.spec_dir, name, failures, run.issue_number))
-    except journals.ReportingFailed as failed:
-        # Without the start on the issue, the command is not started.
-        raise Blocked("start_comment", failed.reason, **failed.detail) from None
+    _start(workflow, run, hub, name)
 
     job = jobs.issue(run, MODE_IMPLEMENTATION, sha, skill, workflow.clock())
     run.job, run.state, run.blocker = job, IMPLEMENTING, None
-    run.due_at, run.backoff = min(job["expires_at"], workflow.clock() + ATTEMPT_SECONDS), 0
+    now = workflow.clock()
+    run.due_at = min(job["expires_at"], now + ATTEMPT_SECONDS, notices.next_at(run, now) or job["expires_at"])
+    run.backoff = 0
     workflow.store.save(run)  # the job is the run's before an attempt can ask for it
     if not workflow.executor.start(run, job, archive):
         raise Blocked("launch", "attempt_unavailable")

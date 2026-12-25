@@ -80,8 +80,8 @@ class Run:
 
     # --- who asked, and where to answer them ---
     requester_principal: str = ""
-    requester_github_user_id: Optional[int] = None
-    reply_context: Dict[str, Any] = field(default_factory=dict)
+    requester_github_user_id: Optional[int] = None  # verified by earlier versions only; no request sets it
+    reply_context: Dict[str, Any] = field(default_factory=dict)  # where they asked, wherever they confirm
 
     # --- what was resolved ---
     issue_id: Optional[int] = None
@@ -113,7 +113,7 @@ class Run:
     directives: Dict[str, Any] = field(default_factory=dict)  # review comments, by ID, without their text
     blocker: Optional[Dict[str, Any]] = None
     unreported: List[Dict[str, Any]] = field(default_factory=list)  # milestones not yet confirmed on the issue
-    notices: List[Dict[str, Any]] = field(default_factory=list)     # `ready` and `withdrawn`, and what became of each
+    notices: List[Dict[str, Any]] = field(default_factory=list)     # what they are told once, and what became of it
 
     # --- when it is next looked at, and by whom ---
     due_at: Optional[float] = None

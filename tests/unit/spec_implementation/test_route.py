@@ -28,7 +28,7 @@ OTHER_URL = f"https://github.com/{SLUG}/issues/99"
 def reading(github, clock):
     """The app as a conversation has it: the same app, asking only to read."""
     from fake_github import FakeSecrets, key_pem
-    return transport.ReadingApp(ORG, client_id="Iv23liIMPLEMENT", secret_id="arn:secret",
+    return transport.ReadingApp(client_id="Iv23liIMPLEMENT", secret_id="arn:secret",
                                 secrets=FakeSecrets(key_pem()), send=github.send, clock=clock, sleep=clock.sleep)
 
 
@@ -37,7 +37,7 @@ def on(monkeypatch, reading, table, clock):
     """Turn the workflow on, as a deployment does. Nobody is named anywhere as one who may ask."""
     monkeypatch.setenv(si.ENV_ENABLED, "true")
     monkeypatch.setattr(identity, "secret", lambda: SECRET)
-    wired = implementation.build(state.Store(table, clock), reading, {SLUG.lower()}, clock)
+    wired = implementation.build(state.Store(table, clock), reading, clock)
     monkeypatch.setattr(implementation, "_workflow", wired)
     return wired
 
@@ -304,11 +304,11 @@ def test_without_an_ingress_secret_no_one_is_verified(on, clock, github, monkeyp
 @pytest.mark.parametrize("said", ["sdd-implement ExampleOrg/another#3",
                                   "Please work on https://github.com/ExampleOrg/another/issues/3",
                                   f"Please work on AnotherOrg/shop#{ISSUE}"])
-def test_a_repository_the_deployment_has_not_approved_is_not_read(on, clock, github, said):
+def test_a_repository_without_the_app_reads_as_an_issue_that_does_not_open(on, clock, github, said):
     code, text = route(clock, payload(clock, said))
-    assert code == "not_approved" and "another" in text.lower()
-    assert "no issue" not in text.lower() and "not exist" not in text.lower()
-    assert github.calls == []
+    assert code == "issue_not_opened" and "another" in text.lower()
+    assert "no issue" not in text.lower() and "not exist" not in text.lower() and "install" not in text.lower()
+    assert [call.rsplit("/", 1)[1] for call in github.asked()] == ["installation"]  # and nothing without the app
 
 
 # --- an issue that will not open (spec 004: SC-004) -------------------------------
@@ -344,8 +344,7 @@ def deployed(monkeypatch, github, table, clock):
     clock.now = time.time()  # the workflow a deployment makes reads the real time
     monkeypatch.setenv(si.ENV_ENABLED, "true")
     monkeypatch.setenv("SPEC_IMPLEMENTATION_TABLE", "records")
-    monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", SLUG)
-    monkeypatch.setenv("GITHUB_ORG", ORG)
+    monkeypatch.delenv("GITHUB_ORG", raising=False)
     monkeypatch.setattr(identity, "secret", lambda: SECRET)
     monkeypatch.setattr(state, "DynamoTable", lambda name: table)
     monkeypatch.setattr(implementation, "_workflow", None)

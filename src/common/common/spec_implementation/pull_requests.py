@@ -55,7 +55,8 @@ def _record(run, pull, head, now):
     if pull.get("state") != OPEN:
         raise Blocked(STEP, "closed", pull=number)
     if base.get("ref") != BASE or source.get("ref") != run.branch["name"] \
-            or (source.get("repo") or {}).get("id") != run.repository_id or source.get("sha") != head:
+            or (source.get("repo") or {}).get("id") != run.repository_id \
+            or (base.get("repo") or {}).get("id") != run.repository_id or source.get("sha") != head:
         raise Blocked(STEP, "not_as_opened", pull=number)
     return {"id": pull["id"], "number": number, "url": pull.get("html_url"), "base_ref": BASE,
             "head_ref": run.branch["name"], "observed_head_sha": head, "state": OPEN,

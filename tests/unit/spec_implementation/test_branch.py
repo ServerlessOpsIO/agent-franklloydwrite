@@ -12,7 +12,7 @@ from conftest import BOT, BRANCH, REPO, SLUG, SPEC_DIR
 
 @pytest.fixture
 def hub(app):
-    return transport.GitHub(app, REPO)
+    return transport.GitHub(app, SLUG)
 
 
 @pytest.fixture

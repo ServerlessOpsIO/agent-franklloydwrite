@@ -6,6 +6,9 @@ how to be that app and how to call GitHub, and nothing about what is published:
 - The app's key is read from Secrets Manager and kept in memory for five minutes.
 - A short proof of identity is signed with it, and exchanged for a token that
   lasts an hour and is narrowed to one repository.
+- Whose repository it is comes from the one organisation the app was made for.
+  A use that sets `exact` names the owner with each repository instead, and is
+  then about that one repository and nothing else.
 - Every call is made here. A failure is turned into one key, a reason a person
   can act on, at the place it happens. Only the key travels on.
 - Writes are made one at a time, a second apart, as GitHub asks.
@@ -157,6 +160,10 @@ class App:
     # What a token is asked to allow. Another use of the app, with other rights, says so here.
     permissions = PERMISSIONS
 
+    # Whether a repository is named with its owner, `<owner>/<name>`. If so, GitHub is asked for the
+    # app's installation on exactly that one, and never looks at one without the app.
+    exact = False
+
     def __init__(self, org, client_id=None, secret_id=None, secrets=None, send=send,
                  clock=time.time, sleep=time.sleep):
         self.org = org
@@ -167,7 +174,7 @@ class App:
         self.clock = clock
         self.sleep = sleep
         self._key = None        # (PEM bytes, when it was read)
-        self._tokens = {}       # repository's name in lower case -> (token, slug, expires at)
+        self._tokens = {}       # what `_held_as` calls a repository -> (token, slug, expires at)
         self._last_write = None
 
     @property
@@ -219,7 +226,28 @@ class App:
 
     def open(self, repository):
         """Return a way to call GitHub about one repository, with its time started."""
+        self.target(repository)
         return Repository(self, repository)
+
+    def target(self, repository):
+        """Return (owner, name) of a repository. Raises ValueError for one that does not name its owner and must."""
+        if not self.exact:
+            return self.org, repository
+        owner, _, name = repository.partition("/")
+        if not owner or not NAME.match(name):
+            raise ValueError("a repository is named as <owner>/<name>")
+        return owner, name
+
+    def address(self, repository):
+        """Return where GitHub answers about one repository."""
+        owner, name = self.target(repository)
+        return f"{API}/repos/{urllib.parse.quote(owner, safe='')}/{urllib.parse.quote(name, safe='')}"
+
+    def _held_as(self, repository):
+        """Return what a token is kept under. One that names its owner is kept for that one and those rights alone."""
+        if not self.exact:
+            return repository.lower()
+        return repository.lower(), tuple(sorted(self.permissions.items()))
 
     def _call(self, method, url, bearer, body, deadline, write=False):
         """Make one call within what is left of the time. Return (status, headers, parsed body)."""
@@ -261,17 +289,18 @@ class App:
 
     def _token(self, repository, deadline):
         """Return (token, the app's account name) for one repository."""
-        held = self._tokens.get(repository.lower())
+        held = self._tokens.get(self._held_as(repository))
         if held and held[2] - self.clock() > TOKEN_MARGIN_SECONDS:
             return held[0], held[1]
 
-        quoted = urllib.parse.quote(repository, safe="")
         proof = self.proof()
         status, headers, found = self._call(
-            "GET", f"{API}/repos/{self.org}/{quoted}/installation", proof, None, deadline)
+            "GET", f"{self.address(repository)}/installation", proof, None, deadline)
+        if status == 404 and self.exact:
+            raise Failed("not_visible")  # nothing is looked at without the app, not even what is public
         if status == 404:
             # GitHub will not say whether it is missing or private. A public one can be seen.
-            seen, _, about = self._call("GET", f"{API}/repos/{self.org}/{quoted}", None, None, deadline)
+            seen, _, about = self._call("GET", self.address(repository), None, None, deadline)
             public = seen == 200 and isinstance(about, dict) and about.get("private") is False
             raise Failed("not_installed" if public else "not_visible")
         if status != 200 or not isinstance(found, dict):
@@ -281,11 +310,11 @@ class App:
 
         status, headers, given = self._call(
             "POST", f"{API}/app/installations/{found.get('id')}/access_tokens", proof,
-            {"repositories": [repository], "permissions": self.permissions}, deadline)
+            {"repositories": [self.target(repository)[1]], "permissions": self.permissions}, deadline)
         if status != 201 or not isinstance(given, dict) or not given.get("token"):
             raise _failed(status, headers)
         slug = f"{found.get('app_slug')}[bot]"
-        self._tokens[repository.lower()] = (given["token"], slug, _expiry(given.get("expires_at")))
+        self._tokens[self._held_as(repository)] = (given["token"], slug, _expiry(given.get("expires_at")))
         return given["token"], slug
 
 
@@ -300,7 +329,7 @@ class Repository:
         self.bot = None  # the app's account name, as GitHub shows it on what the app made
 
     def _base(self):
-        return f"{API}/repos/{self.app.org}/{urllib.parse.quote(self.name, safe='')}"
+        return self.app.address(self.name)
 
     def connect(self):
         """Prove who the agent is and get a token for this repository."""

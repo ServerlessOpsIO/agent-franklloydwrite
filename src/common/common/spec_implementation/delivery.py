@@ -35,7 +35,7 @@ branch that moved, a push GitHub refused) stops the run.
 """
 
 from common.spec_implementation import MODE_IMPLEMENTATION, WATCHING, Blocked, jobs
-from common.spec_implementation import checkpoints, logs, publisher, pull_requests, watch
+from common.spec_implementation import checkpoints, logs, notices, publisher, pull_requests, watch
 from common.spec_implementation.github import Unavailable
 
 
@@ -150,8 +150,8 @@ def result(workflow, run, job, result):
                       source="skill" if job.get("invoked") else "attempt")
         return {"job_id": job["job_id"], "blocked": True}
 
-    hub = workflow.hub(run.repository)
     try:
+        hub = workflow.recorded(run)
         ack = checkpoints.duplicate(job, result)
         if ack is None and run.publishing:
             _acknowledge(workflow, run, publisher.settle(workflow, run, hub))
@@ -184,17 +184,21 @@ def follow(workflow, run):
 
     One whose work is all pushed and whose pull request is not open yet gets
     its pull request. Any other is waiting on its attempt, for as long as that
-    is alive.
+    is alive. A message about the start that did not arrive is tried again
+    meanwhile, and changes nothing about either.
     """
+    notices.abandoned(run)
+    notices.tell(workflow, run, notices.STARTED)
     if run.completion and run.pr is None:
-        _open(workflow, run, workflow.hub(run.repository))
+        _open(workflow, run, workflow.recorded(run))
         return
     job = run.job
     if job is None or job.get("finished"):
         raise Blocked("implement", "no_job")
     why = lapsed(workflow, run, job)
     if why is None:
-        run.due_at, run.backoff = min(job["expires_at"], workflow.store.alive_until(run, job["job_id"])), 0
+        until = min(job["expires_at"], workflow.store.alive_until(run, job["job_id"]))
+        run.due_at, run.backoff = min(until, notices.next_at(run, workflow.clock()) or until), 0
         workflow.store.save(run)
         return
     _taken_over(workflow, run, job, why)
@@ -215,7 +219,7 @@ def _taken_over(workflow, run, job, why):
     is opened. Otherwise the run stops with what is confirmed, and goes on
     only when the requester says so. The command is not started again here.
     """
-    hub = workflow.hub(run.repository)
+    hub = workflow.recorded(run)
     if run.publishing:
         _acknowledge(workflow, run, publisher.settle(workflow, run, hub))
     workflow.store.end_attempt(run, job["job_id"])
@@ -230,6 +234,11 @@ def completed(run, job):
     """Say whether the job's validated end is published, and all that is missing is what comes after it."""
     last = job["acks"][-1] if job.get("acks") else {}
     return last.get("status") == jobs.COMPLETE and last.get("sha") == run.branch["recorded_head"]
+
+
+def owed(run):
+    """Say whether a stopped run has something to deliver: a commit, a pull request, or one to go on following."""
+    return bool(run.publishing or run.completion or run.pr)
 
 
 def resume(workflow, run, hub):

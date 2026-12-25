@@ -6,6 +6,7 @@ Nothing here reaches GitHub or AWS. There is:
 - a stand-in for GitHub that answers the calls the workflow makes, keeps every
   call, and fails the test on a call it does not know, a forced update, a
   write to the default branch or to a workflow file, and a merge;
+- several of those joined as one GitHub, for repositories of different owners;
 - a table held in memory;
 - a stand-in for an attempt, which plays the target repository's skill from a
   script and records what it was asked to run;
@@ -92,9 +93,10 @@ class Clock:
 class FakeGitHub:
     """One repository on GitHub, as the workflow's app sees it."""
 
-    def __init__(self, clock, org=ORG, name=REPO, repo_id=1001):
+    def __init__(self, clock, org=ORG, name=REPO, repo_id=1001, installation=4242):
         self.clock = clock
         self.org, self.name, self.repo_id = org, name, repo_id
+        self.installation = installation
         self.default = "main"
         self.installed = True
         self.commits = {}      # sha -> {"files", "parents", "message", "author"}
@@ -321,9 +323,9 @@ class FakeGitHub:
 
         if re.fullmatch(r"/app/installations/\d+/access_tokens", path) and method == "POST":
             self.token_requests.append(body)
-            if body.get("repositories") != [self.name]:
+            if [name.lower() for name in body.get("repositories") or []] != [self.name.lower()]:
                 return self._error(422)
-            token = f"ghs_fake_{len(self.tokens) + 1}_SECRET-TOKEN"
+            token = f"ghs_fake_{self.repo_id}_{len(self.tokens) + 1}_SECRET-TOKEN"
             self.tokens[token] = True
             return 201, {"token": token, "expires_at": "2099-01-01T00:00:00Z"}
 
@@ -334,7 +336,7 @@ class FakeGitHub:
         if rest == "/installation" and method == "GET":
             if not (mine and self.installed):
                 return self._error(404, "Not Found")
-            return 200, {"id": 4242, "app_slug": BOT_SLUG, "suspended_at": None}
+            return 200, {"id": self.installation, "app_slug": BOT_SLUG, "suspended_at": None}
         if bearer is None or not mine:
             return self._error(404, "Not Found")
         if bearer not in self.tokens:
@@ -552,6 +554,25 @@ class FakeGitHub:
         return held.getvalue()
 
 
+class Owners:
+    """One GitHub with several repositories on it. What a call names decides which stand-in answers.
+
+    A token is good only at the stand-in that gave it, so one used for another
+    repository is refused, as GitHub would.
+    """
+
+    def __init__(self, *hubs):
+        self.hubs = hubs
+
+    def send(self, method, url, headers, body, timeout):
+        for hub in self.hubs:
+            slug = f"{hub.org}/{hub.name}"
+            theirs = rf"/repos/{slug}(/|\?|$)|/app/installations/{hub.installation}/|/{slug}/legacy"
+            if re.search(theirs, url, re.IGNORECASE):
+                return hub.send(method, url, headers, body, timeout)
+        return 404, {}, json.dumps({"message": ERROR_TEXT}).encode()
+
+
 class MemoryTable:
     """The workflow's table, held in memory. It keeps the rules of the real one's conditions."""
 
@@ -765,7 +786,13 @@ def clock():
 def github(clock):
     """A repository as a finished Plan phase leaves it: the spec and its tasks on main, a typed
     issue that names the spec, and a merged pull request from the spec's plan branch."""
-    hub = FakeGitHub(clock)
+    hub = planned(FakeGitHub(clock))
+    yield hub
+    hub.check_rules()
+
+
+def planned(hub):
+    """Arrange a repository as a finished Plan phase leaves it."""
     hub.push("main", {
         f"{SPEC_DIR}/spec.md": f"# Checkout flow\n\nRelated Issue: #{ISSUE}\n",
         f"{SPEC_DIR}/tasks.md": TASKS,
@@ -773,12 +800,11 @@ def github(clock):
         "src/cart.py": "TOTAL = 0\n",
     }, message="plan")
     hub.add_issue(ISSUE, body=f"Build the checkout.\n\nSpec: {SPEC_DIR}\n\n"
-                              f"Plan: https://github.com/{SLUG}/pull/{PLAN_PULL}\n")
+                              f"Plan: https://github.com/{hub.org}/{hub.name}/pull/{PLAN_PULL}\n")
     hub.add_pull(PLAN_PULL, head=f"plan/{SPEC}", merged=True)
     hub.allow(REQUESTER, "read")
     hub.allow(WRITER, "write")
-    yield hub
-    hub.check_rules()
+    return hub
 
 
 @pytest.fixture
@@ -798,7 +824,7 @@ def app(github, clock):
     from common.spec_implementation import github as transport
 
     return transport.ImplementationApp(
-        ORG, client_id="Iv23liIMPLEMENT", secret_id="arn:secret", secrets=FakeSecrets(key_pem()),
+        client_id="Iv23liIMPLEMENT", secret_id="arn:secret", secrets=FakeSecrets(key_pem()),
         send=github.send, clock=clock, sleep=clock.sleep)
 
 
@@ -810,7 +836,7 @@ def workflow(github, app, clock, table, notices):
 
     store = state.Store(table, clock)
     runner = FakeRunner(github, lambda: wired)
-    wired = Workflow(store=store, app=app, executor=runner, notify=notices, clock=clock, repositories={SLUG})
+    wired = Workflow(store=store, app=app, executor=runner, notify=notices, clock=clock)
     wired.runner = runner
     return wired
 
@@ -833,14 +859,14 @@ def tick(workflow):
 @pytest.fixture
 def requester():
     from common.spec_implementation.identity import Requester
-    return Requester(principal="slack:T1:U1", github_user_id=REQUESTER["id"],
+    return Requester(principal="slack:T1:U1",
                      reply_context={"kind": "slack", "channel": "C1", "thread": "111.222"})
 
 
 @pytest.fixture
 def other_requester():
     from common.spec_implementation.identity import Requester
-    return Requester(principal="slack:T1:U2", github_user_id=STRANGER["id"],
+    return Requester(principal="slack:T1:U2",
                      reply_context={"kind": "slack", "channel": "C1", "thread": "111.333"})
 
 
@@ -875,8 +901,7 @@ def restarted(workflow):
     from common.spec_implementation import state
     from common.spec_implementation.start import Workflow
     again = Workflow(store=state.Store(workflow.store.table, workflow.clock), app=workflow.app,
-                     executor=workflow.executor, notify=workflow.notify, clock=workflow.clock,
-                     repositories=workflow.repositories)
+                     executor=workflow.executor, notify=workflow.notify, clock=workflow.clock)
     again.runner = workflow.runner
     return again
 

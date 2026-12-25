@@ -1,4 +1,4 @@
-"""What is kept of each `ready` and `withdrawn` notice, and when one may be sent.
+"""What is kept of each `started`, `ready` and `withdrawn` notice, and when one may be sent.
 
 "Slack transition notice" in specs/006-agentcore-direct-implementation/data-model.md.
 """
@@ -9,7 +9,7 @@ import pytest
 
 from common.spec_implementation import WATCHING, notices, state
 from common.spec_implementation.notices import (DELIVERED, EXHAUSTED, KEPT, MOST_ATTEMPTS, PENDING, READY, SENDING,
-                                                SUPERSEDED, UNCERTAIN, UNDELIVERED, WAITS, WITHDRAWN, Outcome)
+                                                STARTED, SUPERSEDED, UNCERTAIN, UNDELIVERED, WAITS, WITHDRAWN, Outcome)
 from conftest import SPEC_DIR
 
 OLD, NEW = "a" * 40, "b" * 40
@@ -183,3 +183,65 @@ def test_a_withdrawal_links_the_pull_request_and_says_what_is_waited_for():
     from common.spec_implementation import wording
     said = wording.notice("withdrawn", {"spec": "acme/shop: specs/001", "pull": PULL})
     assert PULL in said and "not ready for review" in said and "withdrawn" in said and "verified" in said
+
+
+# --- the start (spec 007) -------------------------------------------------------------
+
+
+@pytest.fixture
+def new(workflow):
+    """A run at its very start: there is no pull request, and no commit."""
+    return workflow.store.create(state.Run(
+        1001, SPEC_DIR, repository="acme/shop", state="queued", requester_principal="slack:T1:U1",
+        reply_context={"kind": "slack", "channel": "C1", "thread": "1.2"}))
+
+
+def started(run, workflow):
+    return notices.record(run, STARTED, "start", None, workflow.clock(), issue=7)
+
+
+def test_a_start_is_kept_without_a_pull_request_once_for_each_generation(new, workflow):
+    held = started(new, workflow)
+    assert (held["id"], held["state"], held["attempts"]) == ("started:1:start", PENDING, 0)
+    assert (held["pull"], held["url"], held["head"]) == (None, None, None) and held["to"] == new.reply_context
+    held["state"] = DELIVERED
+    assert started(new, workflow) is held and len(new.notices) == 1
+    new.generation = 2
+    assert started(new, workflow)["id"] == "started:2:start"
+
+
+def test_a_start_goes_where_the_work_was_asked_for_and_is_tried_no_more_than_the_others(new, workflow, clock):
+    seen = answers(workflow, *[Outcome(UNDELIVERED, "not_reached")] * MOST_ATTEMPTS)
+    held = started(new, workflow)
+    notices.tell(workflow, new, STARTED)
+    notices.tell(workflow, new, STARTED)  # not due again yet
+    assert len(seen) == 1 and seen[0][3] == [SENDING]
+    for wait in WAITS:
+        clock.advance(wait)
+        notices.tell(workflow, new, STARTED)
+    clock.advance(10 ** 6)
+    notices.tell(workflow, new, STARTED)
+    assert (held["state"], held["attempts"], len(seen)) == (EXHAUSTED, 3, 3)
+    assert all(to == {"kind": "slack", "channel": "C1", "thread": "1.2"} for to, *_ in seen)
+
+
+def test_a_start_that_was_not_sent_is_given_up_once_there_is_newer_news(run, workflow):
+    held = started(run, workflow)
+    ready(run, workflow)
+    assert held["state"] == SUPERSEDED and held["due_at"] is None
+
+
+def test_an_interrupted_start_is_uncertain_and_is_not_sent_again(new, workflow, clock):
+    held = started(new, workflow)
+    held["state"] = SENDING
+    notices.abandoned(new)
+    notices.tell(workflow, new, STARTED)
+    assert (held["state"], held["reason"]) == (UNCERTAIN, "interrupted")
+
+
+def test_a_start_says_what_the_issue_says_and_not_that_the_command_runs():
+    from common.spec_implementation import wording
+    said = wording.notice("started", {"spec": "acme/shop:specs/x", "branch": "feature/x", "issue": 7})
+    assert "acme/shop:specs/x" in said and "#7" in said and "`feature/x`" in said and "has started" in said
+    for never in ("running", "speckit", "ready", "complete", "None"):
+        assert never not in said

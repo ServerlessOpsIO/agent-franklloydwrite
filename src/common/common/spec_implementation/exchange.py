@@ -96,12 +96,12 @@ class Exchange:
         record = review.of_job(run, job)
         if record is None or record.get("job_id") != job["job_id"]:
             raise Refused("discarded")
-        hub = self.workflow.hub(run.repository)
         try:
+            hub = self.workflow.recorded(run)
             asked, _ = review.verify(run, hub, record, self.workflow.clock())
             where = review.location(hub, record)
-        except review.Discarded:
-            raise Refused("discarded") from None
+        except (review.Discarded, Blocked):
+            raise Refused("discarded") from None  # whoever holds the run next finds the same, and says so
         except Unavailable:
             raise Refused(UNAVAILABLE) from None
         return {"directive": asked, **({"location": where} if where else {})}

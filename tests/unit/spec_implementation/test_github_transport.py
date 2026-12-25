@@ -8,12 +8,13 @@ import pytest
 from common.github import app as publisher_app
 from common.spec_implementation import BLOCKED, state
 from common.spec_implementation import github as transport
-from conftest import BOT, ERROR_TEXT, ISSUE, ISSUE_REQUEST, ORG, PLAN_PULL, REPO, SLUG, SPEC_DIR, WRITER
+from conftest import (BOT, ERROR_TEXT, ISSUE, ISSUE_REQUEST, ORG, PLAN_PULL, REPO, SLUG, SPEC_DIR, WRITER, FakeGitHub,
+                      Owners, planned)
 
 
 @pytest.fixture
 def hub(app):
-    return transport.GitHub(app, REPO)
+    return transport.GitHub(app, SLUG)
 
 
 # What the coordinator's token may do, written out: it does not follow what the app is granted.
@@ -39,9 +40,8 @@ def deployed(monkeypatch, github, table, clock):
     from common.spec_implementation import dispatch
     clock.now = time.time()  # the workflow a deployment makes reads the real time
     deployment = Deployment(monkeypatch, github, clock)
-    monkeypatch.setenv("GITHUB_ORG", ORG)
+    monkeypatch.delenv("GITHUB_ORG", raising=False)  # whose repository it is comes from the request
     monkeypatch.setenv("SPEC_IMPLEMENTATION_TABLE", "records")
-    monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", SLUG)
     monkeypatch.setattr(state, "DynamoTable", lambda name: table)
     monkeypatch.setattr(implementation, "_worker", None)
     deployment.build = lambda: implementation.worker(SimpleNamespace)  # an attempt is played, where there is one
@@ -52,7 +52,7 @@ def deployed(monkeypatch, github, table, clock):
 def test_the_coordinator_is_the_shared_app_with_its_own_token_for_one_repository(deployed, github):
     wired = deployed.build()
     assert type(wired.app) is transport.ImplementationApp and wired.app.set_up
-    hub = transport.GitHub(wired.app, REPO)
+    hub = transport.GitHub(wired.app, SLUG)
     hub.about()
     deployed.check_one_app()
     assert github.token_requests == [{"repositories": [REPO], "permissions": WRITE_PROFILE}]
@@ -66,17 +66,17 @@ def test_the_retired_settings_are_no_app_at_all(deployed, github, monkeypatch):
         monkeypatch.delenv(name)
     for name in RETIRED:
         monkeypatch.setenv(name, "Iv23liRETIRED")
-    for made in (transport.ImplementationApp(ORG), transport.ReadingApp(ORG)):
+    for made in (transport.ImplementationApp(), transport.ReadingApp()):
         assert not made.set_up
         with pytest.raises(transport.Unavailable) as failed:
-            transport.GitHub(made, REPO).about()
+            transport.GitHub(made, SLUG).about()
         assert failed.value.reason == "not_set_up"
     assert github.calls == [] and deployed.secrets.asked == []
 
 
 @pytest.mark.parametrize("on, reason", [("/installation", "not_visible"), ("/access_tokens", "cannot_write")])
 def test_a_write_the_app_is_denied_is_refused_and_no_other_app_or_token_is_tried(deployed, github, on, reason):
-    hub = transport.GitHub(deployed.build().app, REPO)
+    hub = transport.GitHub(deployed.build().app, SLUG)
     github.fail(on=on, status=404 if on == "/installation" else 403)
     with pytest.raises(transport.Refused) as refused:
         hub.post_comment(ISSUE, "started")
@@ -281,11 +281,6 @@ def test_what_a_person_may_do_comes_with_github_s_own_id_for_them(hub):
     assert hub.permission("nobody")["permission"] == "none"
 
 
-def test_the_repositories_a_deployment_approves():
-    assert transport.approved(" ExampleOrg/Shop, exampleorg/tools ,") == {"exampleorg/shop", "exampleorg/tools"}
-    assert transport.approved("") == set()
-
-
 def test_the_checkout_is_fetched_without_the_token(hub, github, monkeypatch):
     seen = []
     send = github.send
@@ -299,3 +294,68 @@ def test_the_checkout_is_fetched_without_the_token(hub, github, monkeypatch):
     assert archive[:2] == b"\x1f\x8b"
     assert seen[-1][0].startswith("https://codeload.github.test/") and seen[-1][1] is None
     assert ORG in seen[-1][0]
+
+
+# --- whose repository it is (spec 007) ----------------------------------------------
+
+
+@pytest.fixture
+def theirs(clock):
+    """A repository of another owner that has the same name."""
+    hub = planned(FakeGitHub(clock, org="Acme", repo_id=2002, installation=5151))
+    yield hub
+    hub.check_rules()
+
+
+@pytest.fixture
+def both(app, github, theirs, monkeypatch):
+    monkeypatch.setattr(app, "send", Owners(github, theirs).send)
+    return transport.GitHub(app, SLUG), transport.GitHub(app, "Acme/shop")
+
+
+def test_the_same_name_under_two_owners_is_two_repositories_with_a_token_each(both, github, theirs):
+    ours, other = both
+    assert (ours.about()["id"], other.about()["id"]) == (1001, 2002)
+    other.post_comment(ISSUE, "for them")
+    assert github.issue_comments(ISSUE) == [] and len(theirs.issue_comments(ISSUE)) == 1
+    for hub in (github, theirs):
+        assert hub.token_requests == [{"repositories": ["shop"], "permissions": WRITE_PROFILE}]
+    assert not set(github.tokens) & set(theirs.tokens)
+
+
+def test_the_pull_requests_of_a_branch_are_looked_for_under_the_repository_s_own_owner(both, github, theirs):
+    theirs.push("feature/x", {"a.txt": "a"})
+    theirs.add_pull(31, head="feature/x")
+    ours, other = both
+    assert [pull["number"] for pull in other.open_pulls("feature/x")] == [31] and ours.open_pulls("feature/x") == []
+    [asked] = [path for _, path, _ in theirs.calls if path.startswith("/repos/Acme/shop/pulls?")]
+    assert "head=Acme%3Afeature%2Fx" in asked
+
+
+def test_a_repository_is_one_however_it_is_spelled_and_is_then_called_what_github_calls_it(app, github):
+    hub = transport.GitHub(app, "exampleorg/SHOP")
+    assert hub.about()["slug"] == SLUG and hub.slug == SLUG
+    transport.GitHub(app, SLUG).about()
+    assert len(github.token_requests) == 1
+    hub.open_pulls("feature/x")
+    assert f"head={ORG}%3Afeature" in github.calls[-1][1]
+
+
+@pytest.mark.parametrize("said", [
+    {"id": 1001, "full_name": "ExampleOrg/store", "default_branch": "main"},   # another repository
+    {"id": 1001, "full_name": "Acme/shop", "default_branch": "main"},          # another owner's
+    {"id": None, "full_name": SLUG, "default_branch": "main"},
+    {"id": True, "full_name": SLUG, "default_branch": "main"},
+    {"full_name": SLUG, "default_branch": "main"},
+    {"id": 1001}, [], None,
+])
+def test_an_answer_that_is_not_about_the_repository_asked_for_is_not_used(hub, github, said):
+    github.answer(f"GET /repos/{SLUG}", said)
+    assert unavailable(hub, lambda hub: hub.about()).temporary is False
+    assert hub.slug == SLUG
+
+
+def test_a_repository_that_moved_is_not_followed(hub, github):
+    github.fail(on=f"GET /repos/{SLUG}", status=301, after=1, headers={"location": "https://api.github.com/x"})
+    assert unavailable(hub, lambda hub: hub.about()).reason == "moved"
+    assert github.asked()[-1] == f"GET /repos/{SLUG}"

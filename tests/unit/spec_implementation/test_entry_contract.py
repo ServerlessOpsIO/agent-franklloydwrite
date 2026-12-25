@@ -1,7 +1,8 @@
 """The request, the two consents and the start: what a caller sees, and what is done for it.
 
 FR-001 to FR-006, FR-012 and FR-013 of spec 002. How a request names its
-issue is spec 004's: one GitHub issue, and never a spec.
+issue is spec 004's: one GitHub issue, and never a spec. Which repositories
+there are to work in is spec 007's: those the app is installed on.
 """
 
 import pytest
@@ -9,7 +10,7 @@ import pytest
 from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING, QUEUED
 from common.spec_implementation import journal as journals
 from common.spec_implementation import resolve
-from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, PLAN_PULL, REPO, RESUME,
+from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, PLAN_PULL, REPO, REQUESTER, RESUME,
                       SHORT_REQUEST, SKILL_PATH, SLUG, SPEC, SPEC_DIR, SPEC_REQUEST, WORK_REQUEST, blocked, taken)
 
 
@@ -111,14 +112,24 @@ def test_text_that_is_not_for_the_workflow_is_left_to_the_conversation(workflow,
     assert github.calls == []
 
 
-def test_a_repository_the_deployment_has_not_approved_is_refused_before_fetching(workflow, requester, github, tick):
-    for text in (f"sdd-implement {ORG}/another#3", f"Please work on AnotherOrg/{REPO}#{ISSUE}",
-                 f"sdd-implement https://github.com/{ORG}/another/issues/3"):
-        outcome = workflow.handle(text, requester)
-        assert outcome.code == "not_approved"
-        # It says where it does not work, and nothing about the issue.
-        assert "#3" not in outcome.text and "issue" not in outcome.text.lower()
-    nothing_was_begun(workflow, github, tick)
+@pytest.mark.parametrize("slug, number", [(f"{ORG}/another", 3), (f"AnotherOrg/{REPO}", ISSUE)])
+def test_a_repository_without_the_app_is_an_issue_that_does_not_open_and_nothing_else_is_tried(
+        workflow, requester, github, tick, slug, number):
+    outcome = workflow.handle(f"sdd-implement https://github.com/{slug}/issues/{number}", requester)
+    assert outcome.code == "issue_not_opened" and outcome.detail == {"issue": number, "temporary": False}
+    # The app is asked for on that one repository, and that is all: no look without it, and no token.
+    assert github.asked() == [] or github.asked() == [f"GET /repos/{slug}/installation"]
+    assert github.token_requests == [] and workflow.store.table.items == {}
+    tick()
+    assert workflow.runner.launched == [] and github.writes() == []
+
+
+def test_no_setting_says_where_the_workflow_works(workflow, requester, monkeypatch):
+    monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", "SomeoneElse/entirely")
+    monkeypatch.setenv("SPEC_IMPLEMENTATION_PRINCIPALS", '{"slack:T9:U9": 1}')
+    monkeypatch.setenv("GITHUB_ORG", "SomeoneElse")
+    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert the_run(workflow).repository == SLUG
 
 
 # --- a verified Plan starts ---------------------------------------------------
@@ -130,10 +141,12 @@ def test_a_verified_request_is_queued_without_touching_github_and_says_so(workfl
     assert outcome.code == "queued"
     assert outcome.detail == {"spec": f"{SLUG}:{SPEC_DIR}", "branch": BRANCH, "issue": ISSUE, "plan_verified": True}
     assert "queued" in outcome.text and "started" not in outcome.text and "complete" not in outcome.text
+    # It is a place in the queue and no more: the issue does not say so yet, and that comes first.
+    assert "not on the issue yet" in outcome.text and workflow.notify.sent == []
     assert github.writes() == [] and workflow.runner.launched == []
     run = the_run(workflow)
     assert run.state == QUEUED and run.issue_number == ISSUE and run.issue_type == "feature"
-    assert run.requester_principal == requester.principal and run.requester_github_user_id == 101
+    assert run.requester_principal == requester.principal and run.requester_github_user_id is None
     assert run.reply_context == requester.reply_context
     assert run.main_sha == github.branches["main"] and run.planned_task_ids == ["T001", "T002", "T003"]
 
@@ -149,16 +162,18 @@ def test_the_start_is_recorded_on_the_issue_before_the_command_is_started(workfl
     assert run.branch == {"name": BRANCH, "starting_sha": run.main_sha, "recorded_head": run.main_sha,
                           "owner_run_id": run.run_id}
 
-    # A job was handed to a runner, which is not yet the command being started.
-    assert len(workflow.runner.launched) == 1 and run.invocations == [] and notices.codes() == []
+    # They are told of the start as it is on the issue. A job was handed to a runner, which is not yet the
+    # command being started, and nobody is told that it was.
+    assert len(workflow.runner.launched) == 1 and run.invocations == [] and notices.codes() == ["started"]
+    context, _, detail = notices.sent[0]
+    assert context == requester.reply_context and detail["branch"] == BRANCH and detail["issue"] == ISSUE
+    assert run.milestones[journals.START] == comment["id"]
     job = workflow.runner.job()
     assert (job["command"], job["mode"], job["branch"], job["checkout_sha"]) == (
         "/speckit-implement", "implementation", BRANCH, run.main_sha)
 
     assert workflow.runner.invoke() == {"recorded": True}
-    assert notices.codes() == ["started"]
-    context, _, detail = notices.sent[0]
-    assert context == requester.reply_context and detail["branch"] == BRANCH and detail["command"] == "/speckit-implement"
+    assert notices.codes() == ["started"]  # that the command runs is kept, and is not another message
     [evidence] = the_run(workflow).invocations
     assert evidence["command"] == "/speckit-implement" and evidence["skill_path"] == SKILL_PATH
 
@@ -175,6 +190,26 @@ def test_ticks_and_requests_that_come_twice_start_one_run(workflow, requester, o
     assert [path for _, path in github.changes()].count(f"/repos/{SLUG}/git/refs") == 1
     assert the_run(workflow).requester_principal == requester.principal  # the second asker did not take it over
     assert the_run(workflow).reply_context == requester.reply_context  # and what is told still goes to the first
+
+
+def test_a_github_id_that_comes_with_a_request_is_not_kept(workflow, requester, github):
+    import dataclasses
+    claims = dataclasses.replace(requester, github_user_id=REQUESTER["id"])
+    assert workflow.handle(ISSUE_REQUEST, claims).code == "queued"
+    assert the_run(workflow).requester_github_user_id is None
+
+
+def test_a_confirmation_from_another_conversation_leaves_the_answer_where_the_work_was_asked_for(
+        workflow, requester, github, tick, notices):
+    import dataclasses
+    unverify(github)
+    assert workflow.handle(ISSUE_REQUEST, requester).code == "awaiting_consent"
+    elsewhere = dataclasses.replace(requester, reply_context=dict(requester.reply_context, channel="C2", thread="9.9"))
+    assert workflow.handle(OVERRIDE, elsewhere).code == "queued"
+    assert the_run(workflow).reply_context == requester.reply_context
+    tick()
+    [(context, code, _)] = notices.sent
+    assert code == "started" and context == requester.reply_context
 
 
 # --- the Plan gate ------------------------------------------------------------
@@ -205,7 +240,7 @@ def test_nothing_but_the_exact_instruction_for_this_target_is_consent(workflow, 
     unverify(github)
     workflow.handle(ISSUE_REQUEST, requester)
     outcome = workflow.handle(text, requester)
-    assert outcome is None or outcome.code in ("not_outstanding", "not_approved")
+    assert outcome is None or outcome.code in ("not_outstanding", "unresolved")
     tick()
     assert the_run(workflow).state == AWAITING_CONSENT and the_run(workflow).override_decision is None
     assert github.writes() == [] and workflow.runner.launched == []
@@ -403,7 +438,8 @@ def test_a_runner_that_cannot_be_started_is_a_blocker_not_a_start(workflow, requ
     tick()
     run = the_run(workflow)
     assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("launch", "attempt_unavailable")
-    assert notices.codes() == ["blocked"] and notices.sent[0][2]["confirmed"] == ["branch", "start_comment"]
+    assert notices.codes() == ["started", "blocked"]
+    assert notices.sent[1][2]["confirmed"] == ["branch", "start_comment"]
 
 
 def test_the_start_comment_is_the_app_s_and_nothing_else_is_posted(workflow, requester, github, tick):

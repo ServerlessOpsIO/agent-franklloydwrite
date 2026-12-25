@@ -7,6 +7,13 @@ itself has been granted, and the publisher's tokens go on asking for less. The
 signing and the calls are those of common.github.app; the document publisher
 is not used and not changed.
 
+Where the workflow may work is where the app is installed, and there is no
+other list. A repository is always named with its owner, and GitHub is asked
+for the app's installation on that one: the same name under another owner is
+another repository, with another token. Nothing is ever looked at without the
+app, with another identity or with wider rights, and an address that GitHub
+says has moved is not followed.
+
 Every operation the workflow has is a method here, one for each, and there is
 no other way to reach GitHub. There is no method that merges, closes or
 deletes anything, none that moves a branch by force, and none that writes to
@@ -28,7 +35,6 @@ else is read: it opened, it did not, or GitHub is unavailable for now.
 """
 
 import base64
-import os
 import urllib.parse
 
 from dataclasses import dataclass
@@ -44,8 +50,6 @@ PERMISSIONS = {
     "statuses": "read",
     "metadata": "read",
 }
-
-ENV_REPOSITORIES = "SPEC_IMPLEMENTATION_REPOSITORIES"
 
 PAGE = 100
 MAX_PAGES = 50  # A walk longer than this is not finished, and is reported as such.
@@ -100,9 +104,13 @@ class Uncertain(Exception):
 
 
 class ImplementationApp(github_app.App):
-    """The agent's app, asking for the rights the workflow needs and no others."""
+    """The agent's app, asking for the rights the workflow needs and no others, one repository at a time."""
 
     permissions = PERMISSIONS
+    exact = True
+
+    def __init__(self, **parts):
+        super().__init__(None, **parts)  # no organisation: each repository is named with its owner
 
 
 class ReadingApp(ImplementationApp):
@@ -112,16 +120,15 @@ class ReadingApp(ImplementationApp):
     permissions = {name: "read" for name in PERMISSIONS}
 
 
-def approved(text=None):
-    """Return the repositories this deployment lets the workflow work in, as lower-case owner/name."""
-    text = os.environ.get(ENV_REPOSITORIES, "") if text is None else text
-    return {part.strip().lower() for part in text.split(",") if part.strip()}
-
-
 def _why(status, headers):
     """Return one fixed word for a read that was not answered as hoped."""
     reason = github_app._reason(status, headers)
     return "forbidden" if reason == "cannot_write" else reason
+
+
+def _whole(value):
+    """Say whether a value is an ID or a number as GitHub gives one."""
+    return type(value) is int and value > 0  # True is no number here
 
 
 def _seconds(headers):
@@ -132,12 +139,11 @@ def _seconds(headers):
 
 
 class GitHub:
-    """The workflow's operations on one repository."""
+    """The workflow's operations on one repository, named `<owner>/<name>`."""
 
-    def __init__(self, app, repository):
+    def __init__(self, app, slug):
         self.app = app
-        self.repository = repository
-        self.slug = f"{app.org}/{repository}"
+        self.slug = slug  # as it was written, until GitHub has said how it is spelled (`about`)
         self._handle = None
         self.bot = None
 
@@ -146,7 +152,7 @@ class GitHub:
     def _open(self):
         """Return a connection with time left on it. One lasts for one publication's time."""
         if self._handle is None or self._handle.deadline - self.app.clock() < github_app.CALL_SECONDS:
-            self._handle = self.app.open(self.repository)
+            self._handle = self.app.open(self.slug)
         self._handle.connect()
         self.bot = self._handle.bot
         return self._handle
@@ -205,9 +211,19 @@ class GitHub:
     # --- reading --------------------------------------------------------------
 
     def about(self):
-        """Return the repository's own ID, name and default branch."""
+        """Return the repository's own ID, name and default branch.
+
+        An answer that is not about the repository asked for, or does not say
+        which one it is about, is not used.
+        """
         found = self._read("", absent=())
-        return {"id": found["id"], "slug": found["full_name"], "default_branch": found["default_branch"]}
+        found = found if isinstance(found, dict) else {}
+        slug, default = found.get("full_name"), found.get("default_branch")
+        if not _whole(found.get("id")) or not isinstance(slug, str) or slug.lower() != self.slug.lower() \
+                or not isinstance(default, str):
+            raise Unavailable("another_repository")
+        self.slug = slug
+        return {"id": found["id"], "slug": slug, "default_branch": default}
 
     def issue(self, number):
         return self._read(f"/issues/{int(number)}")
@@ -230,9 +246,8 @@ class GitHub:
                                 unavailable.reason)
         if found is None:
             return IssueOpening(number, NOT_OPENED, "not_visible")
-        whole = lambda value: type(value) is int and value > 0  # noqa: E731
-        if not isinstance(found, dict) or not whole(found.get("id")) or found.get("number") != number \
-                or not whole(found.get("number")):
+        if not isinstance(found, dict) or not _whole(found.get("id")) or found.get("number") != number \
+                or not _whole(found.get("number")):
             return IssueOpening(number, NOT_OPENED, "unreadable")
         if "pull_request" in found:
             return IssueOpening(number, NOT_OPENED, "not_an_issue")
@@ -263,7 +278,7 @@ class GitHub:
         return self._read(f"/pulls/{int(number)}")
 
     def open_pulls(self, branch):
-        head = urllib.parse.quote(f"{self.app.org}:{branch}", safe="")
+        head = urllib.parse.quote(f"{self.slug.partition('/')[0]}:{branch}", safe="")
         return self._walk(f"/pulls?state=open&head={head}")
 
     def branch_head(self, branch):

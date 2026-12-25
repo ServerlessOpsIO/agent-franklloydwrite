@@ -44,9 +44,15 @@ def state_of(workflow, comment):
 
 
 @pytest.fixture
-def people(github, opened):
+def people(github, workflow, opened):
     """The pull request is open, and besides the requester and a writer there are a maintainer,
-    an admin, someone who may only read, and a reviewer who was asked to review it."""
+    an admin, someone who may only read, and a reviewer who was asked to review it.
+
+    Who the requester is on GitHub was verified when this run began. No request made now does that (spec 007).
+    """
+    run = the_run(workflow)
+    run.requester_github_user_id = REQUESTER["id"]
+    workflow.store.save(run)
     github.allow(MAINTAINER, "maintain")
     github.allow(ADMIN, "admin")
     github.allow(READER, "read")

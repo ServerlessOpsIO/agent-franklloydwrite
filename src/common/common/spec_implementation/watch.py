@@ -208,9 +208,7 @@ def _holds(workflow, run, hub, head):
 
 def withdraw(workflow, run):
     """Tell the requester that the pull request is no longer ready, if that is due."""
-    notice = notices.due(run, notices.WITHDRAWN, workflow.clock())
-    if notice is not None:
-        notices.send(workflow, run, notice)
+    notices.tell(workflow, run, notices.WITHDRAWN)
 
 
 def only_tell(workflow, run):
@@ -433,7 +431,7 @@ def _closed(workflow, run, pull):
     merged = bool(pull.get("merged") or pull.get("merged_at"))
     run.pr["state"] = "merged" if merged else "closed"
     run.state, run.due_at = CLOSED, None
-    notices.supersede(run, notices.READY, notices.WITHDRAWN)
+    notices.supersede(run, notices.READY, notices.WITHDRAWN, notices.STARTED)
     workflow.store.save(run)
     logs.outcome("pull_request_closed", run, pull=run.pr["number"], merged=merged)
     if not run.watch.get("closed_told") and workflow.tell(run, "closed", pull=_url(run), merged=merged):
@@ -457,7 +455,7 @@ def follow(workflow, run):
     Unavailable when GitHub could not be asked just now.
     """
     from common.spec_implementation import delivery
-    hub, now, watch = workflow.hub(run.repository), workflow.clock(), run.watch
+    hub, now, watch = workflow.recorded(run), workflow.clock(), run.watch
     notices.abandoned(run)
     _settle(workflow, run, hub)
 
@@ -477,6 +475,7 @@ def follow(workflow, run):
     _recover(workflow, run, hub)
     _retry(workflow, run, hub, head)
     withdraw(workflow, run)
+    notices.tell(workflow, run, notices.STARTED)
 
     job = _in_hand(run)
     why = delivery.lapsed(workflow, run, job) if job is not None else None

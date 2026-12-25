@@ -172,9 +172,31 @@ class Journal:
     def comment(self, run, hub, kind, body, head=None):
         """Post one milestone on the run's issue, once. Return the comment's ID.
 
-        Raises ReportingFailed when it cannot be confirmed. The caller decides
-        what that stops: an unconfirmed start stops the work; the others do not.
+        Raises ReportingFailed when it cannot be confirmed. That stops nothing
+        by itself. The start, which work waits for, is posted by `started`.
         """
+        made = self._post(run, hub, kind, body, head)
+        run.milestones[step_of(kind, head)] = made
+        return made
+
+    def started(self, run, hub, body):
+        """Post the start on the run's issue, once, and read it back from there. Return the comment's ID.
+
+        It is among the run's milestones only once it was read back, and is
+        then never asked about again. Raises ReportingFailed when it is not on
+        the issue, and Unavailable when GitHub cannot say just now: it is then
+        looked for later, and not posted a second time.
+        """
+        if START in run.milestones:
+            return run.milestones[START]
+        made = self._post(run, hub, START, body)
+        if hub.comment(made) is None:
+            self._unsettled(run, self.store.intent(run, COMMENT, START))
+            raise ReportingFailed(START, "unconfirmed")
+        run.milestones[START] = made
+        return made
+
+    def _post(self, run, hub, kind, body, head=None):
         mark, step = marker(run.run_id, kind, head), step_of(kind, head)
         failed = None
         try:
@@ -187,5 +209,4 @@ class Journal:
             failed = blocked
         if failed is not None:
             raise ReportingFailed(step, failed.reason, **failed.detail)
-        run.milestones[step] = made
         return made
