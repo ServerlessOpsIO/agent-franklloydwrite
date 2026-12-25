@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from common.spec_implementation import dispatch, jobs
+
 ROOT = Path(__file__).resolve().parents[3]
 MINE = ("Spec", "ServeSpec", "FollowSpec")
 
@@ -173,6 +175,54 @@ def test_the_agent_checks_a_sender_only_where_the_workflow_is_on(template):
         if "SpecImplementationIngressSecret" in _refs(held[0])]
     assert condition == "ImplementSpecs" and statement["Action"] == "secretsmanager:GetSecretValue"
     assert list(_refs(statement["Resource"])) == ["SpecImplementationIngressSecret"]
+
+
+# --- the agent does the work (spec 006) -----------------------------------------------
+
+
+def _reading(template, holder, secret):
+    """Return the one statement that lets a resource read a secret, and the condition it is under."""
+    [found] = [held for held in _statements(template["Resources"][holder]) if secret in _refs(held[0])]
+    return found
+
+
+def test_the_agent_finds_what_is_due_and_nothing_wider(template):
+    [(statement, condition)] = [held for held in _statements(template["Resources"]["AgentExecutionRole"])
+                                if "/index/due" in json.dumps(held[0])]
+    assert (statement["Action"], condition) == ("dynamodb:Query", "ImplementSpecs")
+    assert statement["Resource"] == {"Sub": "${SpecImplementationTable.Arn}/index/due"}
+
+
+def test_the_agent_can_tell_the_schedule_s_wake_up_and_knows_what_is_protected(template):
+    given = _environment(template["Resources"]["AgentRuntime"])
+    for name, value in {"SPEC_IMPLEMENTATION_WAKEUP_SECRET_ARN": "SpecImplementationWakeupSecret",
+                        "SPEC_IMPLEMENTATION_PROTECTED_PATHS": "SpecImplementationProtectedPaths"}.items():
+        assert given[name] == {"If": ["ImplementSpecs", {"Ref": value}, {"Ref": "AWS::NoValue"}]}, name
+    statement, condition = _reading(template, "AgentExecutionRole", "SpecImplementationWakeupSecret")
+    assert condition == "ImplementSpecs" and statement["Resource"] == {"Ref": "SpecImplementationWakeupSecret"}
+
+
+def test_the_agent_reads_the_slack_token_only_where_it_tells_requesters_in_slack(template):
+    given = _environment(template["Resources"]["AgentRuntime"])["SLACK_BOT_TOKEN_SECRET_ARN"]
+    assert given == {"If": ["ImplementSpecsFromSlack", {"Ref": "SlackBotTokenStore"}, {"Ref": "AWS::NoValue"}]}
+    statement, condition = _reading(template, "AgentExecutionRole", "SlackBotTokenStore")
+    assert condition == "ImplementSpecsFromSlack" and statement["Resource"] == {"Ref": "SlackBotTokenStore"}
+    assert statement["Action"] == "secretsmanager:GetSecretValue"
+
+
+def test_a_session_lives_long_enough_for_an_attempt_only_where_there_are_any(template):
+    held = template["Resources"]["AgentRuntime"]["Properties"]["LifecycleConfiguration"]
+    condition, on, off = held["MaxLifetime"]["If"]
+    assert condition == "ImplementSpecs" and off == 1800 and held["IdleRuntimeSessionTimeout"] == 300
+    assert jobs.JOB_SECONDS + dispatch.TICK_SECONDS + 600 < on <= 8 * 60 * 60  # the most AgentCore allows
+
+
+def test_a_wake_up_and_a_person_are_signed_for_with_different_secrets(template):
+    resources = template["Resources"]
+    assert "SpecImplementationIngressSecret" in _refs(resources["AnswerSlackMessageFunction"])
+    assert "SpecImplementationWakeupSecret" not in _refs(resources["AnswerSlackMessageFunction"])
+    for function in COORDINATORS:
+        assert "SpecImplementationIngressSecret" not in _refs(resources[function])
 
 
 def test_both_coordinators_are_the_same_program(mine):

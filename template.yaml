@@ -328,7 +328,7 @@ Resources:
                 Resource: !Ref AnthropicApiKeyStore
               # The agent may read the key of its GitHub App, only where the app
               # is configured. It publishes with it and, for sdd-implement, reads
-              # GitHub with it.
+              # GitHub in a conversation and writes to it on a wake-up.
               - !If
                 - GitHubAppConfigured
                 - Sid: GitHubAppKey
@@ -337,8 +337,8 @@ Resources:
                   Resource: !Ref GitHubAppKeyStore
                 - !Ref AWS::NoValue
               # For sdd-implement the agent reads and writes the workflow's
-              # records and checks who is asking. It starts no runner and holds
-              # no model key for one.
+              # records, finds the runs that are due, and checks who is asking
+              # and that a wake-up is the schedule's.
               - !If
                 - ImplementSpecs
                 - Sid: SpecImplementationRecords
@@ -352,10 +352,33 @@ Resources:
                 - !Ref AWS::NoValue
               - !If
                 - ImplementSpecs
+                - Sid: SpecImplementationDueRuns
+                  Effect: Allow
+                  Action: dynamodb:Query
+                  Resource: !Sub '${SpecImplementationTable.Arn}/index/due'
+                - !Ref AWS::NoValue
+              - !If
+                - ImplementSpecs
                 - Sid: SpecImplementationIngress
                   Effect: Allow
                   Action: secretsmanager:GetSecretValue
                   Resource: !Ref SpecImplementationIngressSecret
+                - !Ref AWS::NoValue
+              - !If
+                - ImplementSpecs
+                - Sid: SpecImplementationWakeup
+                  Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: !Ref SpecImplementationWakeupSecret
+                - !Ref AWS::NoValue
+              # It tells the requester in Slack how the work went, only where
+              # this stack is the one connected to Slack.
+              - !If
+                - ImplementSpecsFromSlack
+                - Sid: SpecImplementationNotices
+                  Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: !Ref SlackBotTokenStore
                 - !Ref AWS::NoValue
 
   # Runtime and memory names allow only letters, digits and underscores, with a
@@ -374,10 +397,12 @@ Resources:
         ContainerConfiguration:
           ContainerUri: !Sub '${ContainerRepo}/${ContainerOrg}/${ContainerImage}:${ContainerTag}'
       # Sessions end after 5 idle minutes and live for at most 30, which keeps
-      # idle compute low. Raise both for agents that run long tasks.
+      # idle compute low. Where specs are implemented, a session may live for 3
+      # hours: an attempt has 2, and the session says it is busy while one is
+      # under way. A session with nothing to do still ends after 5 minutes.
       LifecycleConfiguration:
         IdleRuntimeSessionTimeout: 300
-        MaxLifetime: 1800
+        MaxLifetime: !If [ImplementSpecs, 10800, 1800]
       EnvironmentVariables:
         MODEL_ID: !Ref ModelId
         ANTHROPIC_API_KEY_SECRET_ARN: !Ref AnthropicApiKeyStore
@@ -396,6 +421,9 @@ Resources:
         SPEC_IMPLEMENTATION_REPOSITORIES: !If [ImplementSpecs, !Ref SpecImplementationRepositories, !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_PRINCIPALS: !If [ImplementSpecs, !Ref SpecImplementationPrincipals, !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_INGRESS_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationIngressSecret, !Ref AWS::NoValue]
+        SPEC_IMPLEMENTATION_WAKEUP_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationWakeupSecret, !Ref AWS::NoValue]
+        SPEC_IMPLEMENTATION_PROTECTED_PATHS: !If [ImplementSpecs, !Ref SpecImplementationProtectedPaths, !Ref AWS::NoValue]
+        SLACK_BOT_TOKEN_SECRET_ARN: !If [ImplementSpecsFromSlack, !Ref SlackBotTokenStore, !Ref AWS::NoValue]
 
   # Short-term conversation memory: the events of each session are kept for
   # MemoryEventExpiryDays. The agent keeps two kinds of event in it: its state,
@@ -697,6 +725,18 @@ Resources:
     Condition: ImplementSpecs
     Properties:
       Description: "Signs who Slack said wrote a message, for sdd-implement."
+      GenerateSecretString:
+        PasswordLength: 64
+        ExcludePunctuation: true
+
+  # What the scheduled function signs a wake-up with and the agent checks. It
+  # is not the ingress secret: the schedule cannot speak for a person, and the
+  # Slack worker cannot wake the agent. Made here; no person is given it.
+  SpecImplementationWakeupSecret:
+    Type: AWS::SecretsManager::Secret
+    Condition: ImplementSpecs
+    Properties:
+      Description: "Signs the schedule's wake-up of the agent, for sdd-implement."
       GenerateSecretString:
         PasswordLength: 64
         ExcludePunctuation: true
