@@ -14,6 +14,7 @@
 
 - Q: What should happen to spec implementation runs that are still open when the deployment switches from the old implementation App to the shared App? → A: No cutover handling is needed for existing implementation runs because the separate implementation App was never set up.
 - Q: After consolidation, should each GitHub workflow keep its current token permissions, or should both workflows receive the combined permissions of the shared App? → A: Keep each workflow’s existing token permission limits, including any narrower read-only access it already uses.
+- Q: Should this change update the repository’s GitHub App registration files, or only document how to configure an App that already exists? → A: Retain one supported registration manifest that requests the permissions for both workflows by default.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -28,7 +29,7 @@ As the agent owner, I want to configure one GitHub App so the agent can perform 
 **Acceptance Scenarios**:
 
 1. **Given** a deployment with only the shared App credentials and the existing prerequisites met, **when** the agent interacts with GitHub for basic tasks and for authorized spec implementation, **then** both workflows complete their expected GitHub actions as the same App without needing a second credential pair.
-2. **Given** the shared-App deployment configuration, **when** the owner reviews the updated deployment inputs and operator guidance, **then** only the shared credential pair is offered and documented for both workflows, and neither retired input is required or supported.
+2. **Given** the shared-App deployment configuration, **when** the owner reviews the updated deployment inputs and operator guidance, **then** only the shared credential pair is offered and documented for both workflows, neither retired input is required or supported, and one supported GitHub App registration manifest requests the permissions for both workflows by default.
 3. **Given** the previous checks for the implementation App credentials, **when** the equivalent checks run against the shared credentials, **then** the cases that previously passed still pass and the cases that previously failed still fail, including a missing client ID and a missing private key tested separately.
 4. **Given** complete shared credentials, **when** spec implementation is disabled, another prerequisite is missing, or a request falls outside existing authorization or repository limits, **then** spec implementation stays unavailable or the request is refused as before.
 5. **Given** an otherwise eligible request, **when** GitHub denies a required action because the App lacks installation or permission on the target repository, **then** the workflow handles the denial as before without switching Apps or relaxing access rules.
@@ -48,6 +49,7 @@ As the agent owner, I want to configure one GitHub App so the agent can perform 
 - **FR-003**: Every existing check of the former implementation App client ID and private key MUST be run against the corresponding shared input with the same expected outcome. A missing shared client ID or private key MUST prevent spec implementation from enabling, and the shared private key MUST retain its existing secret protection.
 - **FR-004**: Sharing the App MUST NOT change the default-off behavior, non-credential prerequisites, requester authorization, or repository limits of spec implementation, and MUST NOT grant the runner access to GitHub App credentials.
 - **FR-005**: If GitHub denies an action because the shared App is not installed on the target repository or lacks permission, the affected workflow MUST handle the denial as before, without using another App or relaxing access rules.
+- **FR-006**: The repository MUST retain one supported GitHub App registration manifest, which requests the permissions for both workflows by default. The manifest's requested permissions do not change the workflow token limits in FR-002.
 
 ### Key Entities
 
