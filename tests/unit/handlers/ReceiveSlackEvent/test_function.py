@@ -520,3 +520,19 @@ def test_a_forward_a_share_or_a_file_with_no_comment_queues_no_words(
 
     [(message, _)] = queued(queue_url)
     assert message.text == '' and slack_shares.MARKER not in message.to_json()
+
+
+### A request for an implementation gets in no other way (spec 007, FR-001)
+@pytest.mark.parametrize('spoil', [
+    lambda headers: headers.update({'X-Slack-Signature': 'v0=' + '0' * 64}),
+    lambda headers: headers.pop('X-Slack-Signature'),
+    lambda headers: headers.update({'X-Slack-Request-Timestamp': str(int(time.time()) - 3600)}),
+])
+def test_a_request_for_work_that_slack_did_not_sign_is_not_queued(
+    mock_fn, mention_event, mock_context, queue_url, spoil
+):
+    event = signed(mention_event, slack_event(text=AUTHORED[1]))
+    spoil(event['headers'])
+
+    assert mock_fn.handler(event, mock_context)['statusCode'] == 401
+    assert queued(queue_url) == []

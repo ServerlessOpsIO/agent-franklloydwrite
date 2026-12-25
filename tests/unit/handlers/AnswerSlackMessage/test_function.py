@@ -998,3 +998,38 @@ def test_what_others_wrote_earlier_is_in_the_prompt_and_never_in_what_is_signed(
     asked = agent.asked[0]
     assert slack_shares.MARKER in asked['prompt']
     assert asked['origin']['said'] == 'Please work on this one'
+
+
+### Membership is all it takes to ask for an implementation (spec 007, FR-001)
+WORK_REQUEST = f'<@{BOT}> sdd-implement https://github.com/ExampleOrg/shop/issues/7'
+
+
+def test_a_members_request_reaches_the_agent_signed_with_nothing_said_of_a_github_account(
+    mock_fn, mock_event, mock_context, agent
+):
+    from common.spec_implementation import identity
+    secret = b's' * 40
+    mock_fn.handler(mention(mock_event, text=WORK_REQUEST), mock_context)
+
+    [asked] = agent.asked
+    origin = asked['origin']
+    # As agentcore.ask signs it, and as the agent then checks it: no list and no link is needed.
+    assertion = identity.sign(
+        secret, identity.slack_principal(origin['team'], asked['user']),
+        identity.slack_reply(origin['team'], origin['channel'], origin['thread']), asked['session'], 1000,
+        said=origin['said'])
+    who = identity.verify({identity.FIELD: assertion}, asked['session'], secret, 1000)
+    assert (who.principal, who.github_user_id) == ('slack:T0123ABCD:U0123ABCD', None)
+    assert who.said == 'sdd-implement https://github.com/ExampleOrg/shop/issues/7'
+
+
+@pytest.mark.parametrize('membership', [False, SlackUnavailable('ratelimited')])
+@pytest.mark.parametrize('written', [WORK_REQUEST, f'<@{BOT}> Proceed with ExampleOrg/shop:specs/x despite the unverified Plan'])
+def test_a_request_from_anyone_not_known_to_be_a_full_member_never_reaches_the_agent(
+    mock_fn, mock_event, mock_context, slack, agent, membership, written
+):
+    slack.member = membership
+    for event in (mention(mock_event, text=written), direct_message(mock_event, text=written),
+                  thread_reply(mock_event, text=written)):
+        mock_fn.handler(event, mock_context)
+    assert agent.asked == [] and slack.posts == []

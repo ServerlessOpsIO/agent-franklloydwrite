@@ -19,7 +19,7 @@ import common.spec_implementation as si
 from common.spec_implementation import github as transport
 from common.spec_implementation import identity, state, wakeup
 from common.spec_implementation.notices import DELIVERED, UNDELIVERED, Outcome
-from conftest import (ISSUE, ISSUE_REQUEST, ORG, REQUESTER, REVIEWER, SLUG, blocked, complete, correct,
+from conftest import (ISSUE, ISSUE_REQUEST, ORG, REVIEWER, SLUG, blocked, complete, correct,
                       first_group, head_of, second_group, send, taken, the_run)
 
 INGRESS, WAKE = b"an-ingress-secret-of-at-least-32-bytes", b"a-wake-up-secret-of-at-least-32-bytes"
@@ -74,7 +74,6 @@ def deployed(story, github, table, clock, monkeypatch, workflow):
     from common.slack import implementation_notices
     from common.spec_implementation import dispatch
     monkeypatch.setenv(si.ENV_ENABLED, "true")
-    monkeypatch.setenv(identity.ENV_PRINCIPALS, json.dumps({"slack:T1:U1": REQUESTER["id"]}))
     monkeypatch.setattr(identity, "secret", lambda: INGRESS)
     monkeypatch.setattr(wakeup, "secret", lambda: WAKE)
     monkeypatch.setattr(implementation.time, "time", clock)

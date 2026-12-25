@@ -1,14 +1,11 @@
 """Who is asking: only what the verified ingress signed counts."""
 
-import json
-
 import pytest
 
 from common.spec_implementation import identity
 
 SECRET = b"an-ingress-secret-of-thirty-two-bytes-or-more"
 SESSION = "slack-T1-C1-1731790000-111111-and-some-more"
-KNOWN = {"slack:T1:U1": 101, "service:ci": 202}
 REPLY = identity.slack_reply("T1", "C1", "111.222")
 NOW = 1_800_000_000
 
@@ -17,23 +14,56 @@ def signed(principal="slack:T1:U1", reply=REPLY, session=SESSION, secret=SECRET,
     return {**payload, identity.FIELD: identity.sign(secret, principal, reply, session, now)}
 
 
-def reason(payload, session=SESSION, secret=SECRET, known=KNOWN, now=NOW):
+def reason(payload, session=SESSION, secret=SECRET, now=NOW):
     with pytest.raises(identity.Unverified) as refused:
-        identity.verify(payload, session, secret, known, now)
+        identity.verify(payload, session, secret, now)
     return refused.value.reason
 
 
-def test_a_signed_sender_is_bound_to_their_github_user_id():
-    who = identity.verify(signed(), SESSION, SECRET, KNOWN, NOW + 10)
-    assert who == identity.Requester("slack:T1:U1", 101, REPLY)
+@pytest.mark.parametrize("principal", ["slack:T1:U1", "slack:T1:U9", "slack:T1:W2ABC"])
+def test_any_member_slack_verified_may_ask_and_nothing_is_said_of_who_they_are_on_github(principal, monkeypatch):
+    # What an earlier deployment was given to say who may ask is not read, whatever it says.
+    monkeypatch.setenv("SPEC_IMPLEMENTATION_PRINCIPALS", '{"slack:T1:U1": 101}')
+    who = identity.verify(signed(principal), SESSION, SECRET, NOW + 10)
+    assert who == identity.Requester(principal, REPLY)
+    assert who.github_user_id is None
 
 
-def test_a_service_can_be_a_principal_too():
-    assert identity.verify(signed("service:ci", {"kind": "service"}), SESSION, SECRET, KNOWN, NOW).github_user_id == 202
+def test_a_direct_message_has_no_thread_and_is_as_good():
+    reply = identity.slack_reply("T1", "D1", None)
+    assert identity.verify(signed(reply=reply), SESSION, SECRET, NOW).reply_context == reply
+
+
+@pytest.mark.parametrize("principal, reply", [
+    ("service:ci", {"kind": "service"}),
+    ("service:ci", REPLY),                                  # a service that says it is answered in Slack
+    ("slack:T1:U1", {"kind": "service"}),
+    ("slack:T1:U1", {**REPLY, "kind": "console"}),
+    ("slack:T1", REPLY), ("slack::U1", REPLY), ("slack:T1:", REPLY), ("slack:T1:U1:U2", REPLY), ("ana", REPLY),
+])
+def test_only_a_person_in_slack_answered_in_slack_may_ask(principal, reply):
+    """A genuine signature is not enough: another caller that can sign is not a way in."""
+    assert reason(signed(principal, reply)) == "not_slack"
+
+
+@pytest.mark.parametrize("reply", [
+    identity.slack_reply("T2", "C1", "111.222"), identity.slack_reply(None, "C1", "111.222"),
+    identity.slack_reply("", "C1", "111.222"), {"kind": "slack", "channel": "C1", "thread": "111.222"},
+])
+def test_the_place_for_the_answer_is_in_the_senders_own_workspace(reply):
+    assert reason(signed(reply=reply)) == "wrong_workspace"
+
+
+@pytest.mark.parametrize("reply", [
+    identity.slack_reply("T1", None, "111.222"), identity.slack_reply("T1", "", None),
+    identity.slack_reply("T1", ["C1"], None), identity.slack_reply("T1", "C1", 111.222),
+])
+def test_a_place_that_is_none_is_not_accepted(reply):
+    assert reason(signed(reply=reply)) == "no_place"
 
 
 def test_what_the_payload_says_about_the_speaker_counts_for_nothing():
-    # Every field a caller could write, naming someone who is in the list.
+    # Every field a caller could write.
     payload = {"prompt": "sdd-implement x/y:specs/z", "slackUserId": "U1", "actorId": "slack:T1:U1",
                "speakerName": "ana", "githubUserId": 101, "principal": "slack:T1:U1"}
     assert reason(payload) == "unsigned"
@@ -57,20 +87,8 @@ def test_an_old_assertion_is_not_accepted():
     assert reason(signed(now=NOW + 3600)) == "expired"  # nor one from the future
 
 
-def test_a_sender_the_deployment_has_not_listed_is_not_approved():
-    assert reason(signed("slack:T1:U9")) == "unmapped"
-    assert reason(signed("slack:T2:U1")) == "unmapped"  # the same user ID in another workspace
-
-
 def test_with_no_secret_nobody_is_verified():
     assert reason(signed(), secret=None) == "not_set_up"
-
-
-def test_the_list_takes_only_whole_positive_numbers():
-    text = json.dumps({"slack:T1:U1": 101, "slack:T1:U2": "102", "slack:T1:U3": True, "slack:T1:U4": 0,
-                       "slack:T1:U5": 1.5})
-    assert identity.principals(text) == {"slack:T1:U1": 101}
-    assert identity.principals("") == {} and identity.principals("[1]") == {} and identity.principals("{") == {}
 
 
 class Secrets:
@@ -114,9 +132,9 @@ def said(words, **more):
 
 
 def test_the_senders_own_message_is_signed_and_given_back():
-    who = identity.verify(said("sdd-implement x/y:specs/z", prompt="something longer"), SESSION, SECRET, KNOWN, NOW)
+    who = identity.verify(said("sdd-implement x/y:specs/z", prompt="something longer"), SESSION, SECRET, NOW)
     assert who.said == "sdd-implement x/y:specs/z"
-    assert identity.verify(signed(), SESSION, SECRET, KNOWN, NOW).said is None  # nothing signed, nothing given
+    assert identity.verify(signed(), SESSION, SECRET, NOW).said is None  # nothing signed, nothing given
 
 
 def test_a_message_changed_added_or_removed_after_signing_is_refused():
@@ -135,4 +153,4 @@ def test_a_message_changed_added_or_removed_after_signing_is_refused():
 
 
 def test_an_empty_message_is_a_message_and_not_the_lack_of_one():
-    assert identity.verify(said(""), SESSION, SECRET, KNOWN, NOW).said == ""
+    assert identity.verify(said(""), SESSION, SECRET, NOW).said == ""

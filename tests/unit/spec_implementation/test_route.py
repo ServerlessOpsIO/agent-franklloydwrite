@@ -13,8 +13,8 @@ import common.spec_implementation as si
 from common.spec_implementation import github as transport
 from common.spec_implementation import identity, state
 import slack_shares
-from conftest import (ERROR_TEXT, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, REQUESTER, SHORT_REQUEST, SLUG,
-                      SPEC_DIR, SPEC_REQUEST, WORK_REQUEST)
+from conftest import (ERROR_TEXT, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, SHORT_REQUEST, SLUG, SPEC_DIR,
+                      SPEC_REQUEST, WORK_REQUEST)
 
 SECRET = b"an-ingress-secret-of-thirty-two-bytes-or-more"
 SESSION = "slack-T1-C1-1731790000-111111-and-some-more"
@@ -34,9 +34,8 @@ def reading(github, clock):
 
 @pytest.fixture
 def on(monkeypatch, reading, table, clock):
-    """Turn the workflow on, as a deployment does, with one person on its list."""
+    """Turn the workflow on, as a deployment does. Nobody is named anywhere as one who may ask."""
     monkeypatch.setenv(si.ENV_ENABLED, "true")
-    monkeypatch.setenv(identity.ENV_PRINCIPALS, json.dumps({PRINCIPAL: REQUESTER["id"]}))
     monkeypatch.setattr(identity, "secret", lambda: SECRET)
     wired = implementation.build(state.Store(table, clock), reading, {SLUG.lower()}, clock)
     monkeypatch.setattr(implementation, "_workflow", wired)
@@ -60,7 +59,6 @@ def route(clock, body, session=SESSION):
 def test_a_deployment_that_has_not_turned_it_on_routes_nothing(clock, monkeypatch, github, said):
     monkeypatch.delenv(si.ENV_ENABLED, raising=False)
     monkeypatch.setattr(identity, "secret", lambda: SECRET)
-    monkeypatch.setenv(identity.ENV_PRINCIPALS, json.dumps({PRINCIPAL: REQUESTER["id"]}))
     assert route(clock, payload(clock, said)) is None
     assert github.calls == []
 
@@ -81,7 +79,7 @@ def test_a_verified_request_is_taken_up_and_only_read(on, clock, github, said):
     assert code == "queued" and SPEC_DIR in text
     run = on.store.load(1001, SPEC_DIR)
     assert run.state == si.QUEUED
-    assert (run.requester_principal, run.requester_github_user_id) == (PRINCIPAL, REQUESTER["id"])
+    assert (run.requester_principal, run.requester_github_user_id) == (PRINCIPAL, None)
     assert run.reply_context == REPLY
     # Nothing was written, and the token that read could not have written.
     assert github.writes() == []
@@ -260,10 +258,40 @@ def test_an_assertion_for_another_conversation_or_by_another_key_is_refused(on, 
     assert github.calls == []
 
 
-def test_a_verified_sender_who_is_not_on_the_list_is_told_so(on, clock, github):
-    assert route(clock, payload(clock, ISSUE_REQUEST, principal="slack:T1:U9")) == (
-        "not_permitted", implementation.NOT_PERMITTED_TEXT)
+LISTS = [None, "", "{}", "not json", '{"slack:T1:U1": 101}']
+
+
+@pytest.mark.parametrize("held", LISTS)
+def test_any_verified_member_may_ask_whatever_an_old_list_says(on, clock, github, monkeypatch, held):
+    if held is not None:
+        monkeypatch.setenv("SPEC_IMPLEMENTATION_PRINCIPALS", held)
+    code, _ = route(clock, payload(clock, ISSUE_REQUEST, principal="slack:T1:U9"))
+    run = on.store.load(1001, SPEC_DIR)
+    assert code == "queued" and (run.requester_principal, run.requester_github_user_id) == ("slack:T1:U9", None)
     assert route(clock, payload(clock, "hello", principal="slack:T1:U9")) is None
+
+
+@pytest.mark.parametrize("principal, reply", [
+    ("service:ci", {"kind": "service"}), ("service:ci", REPLY), (PRINCIPAL, {"kind": "service"}),
+    (PRINCIPAL, {**REPLY, "team": "T2"}), ("slack:T2:U1", REPLY),
+])
+def test_a_caller_that_can_sign_and_is_not_a_person_in_this_workspace_is_refused(on, clock, github, principal, reply):
+    for said in (ISSUE_REQUEST, OVERRIDE):
+        body = {"prompt": said, identity.FIELD: identity.sign(SECRET, principal, reply, SESSION, clock(), said=said)}
+        assert route(clock, body) == ("not_verified", implementation.NOT_VERIFIED_TEXT)
+    body = {"prompt": "hello", identity.FIELD: identity.sign(SECRET, principal, reply, SESSION, clock(), said="hello")}
+    assert route(clock, body) is None  # and any other message is the model's, as ever
+    assert github.calls == [] and on.store.load(1001, SPEC_DIR) is None
+
+
+def test_a_wake_up_is_not_a_request_and_a_request_is_not_a_wake_up(on, clock, github, monkeypatch):
+    """Each has a secret of its own, and neither passes for the other."""
+    from common.spec_implementation import wakeup
+    other = b"a-wake-up-secret-of-thirty-two-bytes-or-more"
+    monkeypatch.setattr(wakeup, "secret", lambda: other)
+    assert route(clock, payload(clock, ISSUE_REQUEST, secret=other))[0] == "not_verified"
+    with pytest.raises(wakeup.Refused):
+        implementation.wake(payload(clock, ISSUE_REQUEST), SESSION, lambda: pytest.fail("nothing is made"), clock())
     assert github.calls == []
 
 
@@ -315,7 +343,6 @@ def deployed(monkeypatch, github, table, clock):
     from fake_github import Deployment
     clock.now = time.time()  # the workflow a deployment makes reads the real time
     monkeypatch.setenv(si.ENV_ENABLED, "true")
-    monkeypatch.setenv(identity.ENV_PRINCIPALS, json.dumps({PRINCIPAL: REQUESTER["id"]}))
     monkeypatch.setenv("SPEC_IMPLEMENTATION_TABLE", "records")
     monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", SLUG)
     monkeypatch.setenv("GITHUB_ORG", ORG)
@@ -358,15 +385,9 @@ def test_an_app_that_is_denied_starts_nothing_says_the_same_and_tries_no_other(d
     assert implementation.workflow().store.load(1001, SPEC_DIR) is None
 
 
-@pytest.mark.parametrize("principals, said, expected", [
-    ({}, ISSUE_REQUEST, "not_permitted"),                               # nobody is on the list
-    ({"slack:T1:U9": 1}, ISSUE_REQUEST, "not_permitted"),               # someone else is
-    ({PRINCIPAL: 101}, "Please work on ExampleOrg/another#3", "not_approved"),
-])
-def test_having_the_app_lets_in_nobody_and_no_repository_that_was_kept_out(deployed, clock, github, monkeypatch,
-                                                                          principals, said, expected):
-    monkeypatch.setenv(identity.ENV_PRINCIPALS, json.dumps(principals))
-    assert route(clock, payload(clock, said))[0] == expected
+def test_a_caller_who_is_not_verified_costs_no_use_of_the_app(deployed, clock, github):
+    assert route(clock, {"prompt": ISSUE_REQUEST})[0] == "not_verified"
+    assert route(clock, payload(clock, ISSUE_REQUEST, principal="service:ci"))[0] == "not_verified"
     assert github.calls == [] and deployed.issuers == [] and deployed.secrets.asked == []
 
 
