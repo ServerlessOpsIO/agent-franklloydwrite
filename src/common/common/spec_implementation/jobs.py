@@ -36,7 +36,7 @@ MAX_ARTIFACT_BYTES = 5 * 1024 * 1024
 MAX_CHECKOUT_BYTES = 200 * 1024 * 1024
 
 # Where the one command may be defined in a checkout. Nothing else is that command.
-SKILL_PATHS = (".claude/skills/specify-implement/SKILL.md", ".claude/commands/specify-implement.md")
+SKILL_PATHS = (".claude/skills/speckit-implement/SKILL.md", ".claude/commands/speckit-implement.md")
 
 TASK_ID = re.compile(r"^T\d{3,5}$")
 SHA = re.compile(r"^[0-9a-f]{40}$")

@@ -189,7 +189,7 @@ def test_a_required_failure_gets_one_correction_and_the_new_head_is_what_is_chec
 
     runner = workflow.runner
     job = runner.job()
-    assert (job["mode"], job["command"], job["checkout_sha"]) == ("ci_correction", "/specify-implement", before)
+    assert (job["mode"], job["command"], job["checkout_sha"]) == ("ci_correction", "/speckit-implement", before)
     assert job["scope"]["reference"] == {"check": "build"}
     status, answer = correct(runner)
     assert status == 200 and answer["ack"]["sha"] == head(github) != before

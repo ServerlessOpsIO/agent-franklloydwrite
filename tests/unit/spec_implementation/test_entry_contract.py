@@ -153,14 +153,14 @@ def test_the_start_is_recorded_on_the_issue_before_the_command_is_started(workfl
     assert len(workflow.runner.launched) == 1 and run.invocations == [] and notices.codes() == []
     job = workflow.runner.job()
     assert (job["command"], job["mode"], job["branch"], job["checkout_sha"]) == (
-        "/specify-implement", "implementation", BRANCH, run.main_sha)
+        "/speckit-implement", "implementation", BRANCH, run.main_sha)
 
     assert workflow.runner.invoke() == (200, {"recorded": True})
     assert notices.codes() == ["started"]
     context, _, detail = notices.sent[0]
-    assert context == requester.reply_context and detail["branch"] == BRANCH and detail["command"] == "/specify-implement"
+    assert context == requester.reply_context and detail["branch"] == BRANCH and detail["command"] == "/speckit-implement"
     [evidence] = the_run(workflow).invocations
-    assert evidence["command"] == "/specify-implement" and evidence["skill_path"] == SKILL_PATH
+    assert evidence["command"] == "/speckit-implement" and evidence["skill_path"] == SKILL_PATH
 
 
 def test_ticks_and_requests_that_come_twice_start_one_run(workflow, requester, other_requester, github, tick):

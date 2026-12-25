@@ -35,7 +35,7 @@ def archive(files, links=(), top="ExampleOrg-shop-abc1234"):
 def root(tmp_path):
     found = checkpoint.extract(archive({
         "README.md": "# A shop\n", "src/cart.py": "TOTAL = 0\n", f"{SPEC_DIR}/tasks.md": TASKS,
-        ".gitignore": "build/\n", jobs.SKILL_PATHS[0]: "---\nname: specify-implement\n---\nDo the tasks.\n",
+        ".gitignore": "build/\n", jobs.SKILL_PATHS[0]: "---\nname: speckit-implement\n---\nDo the tasks.\n",
     }), tmp_path / "checkout")
     assert checkpoint.prepare(found, "feature/checkout-flow")
     return found
@@ -80,9 +80,9 @@ def test_the_command_is_found_only_where_it_may_be_defined(root):
     assert path == jobs.SKILL_PATHS[0]
     assert digest == hashlib.sha256((root / path).read_bytes()).hexdigest()
     (root / path).unlink()
-    like = root / ".claude/skills/speckit-implement/SKILL.md"
+    like = root / ".claude/skills/specify-implement/SKILL.md"
     like.parent.mkdir(parents=True)
-    like.write_text("---\nname: speckit-implement\n---\n")
+    like.write_text("---\nname: specify-implement\n---\n")
     assert checkpoint.skill(root) is None  # a like-named skill is not the command
 
 

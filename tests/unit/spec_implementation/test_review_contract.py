@@ -69,7 +69,7 @@ def test_an_explicit_request_from_someone_who_may_make_it_is_carried_out(workflo
 
     runner = workflow.runner
     job = runner.job()
-    assert (job["mode"], job["command"], job["checkout_sha"]) == ("review_correction", "/specify-implement", before)
+    assert (job["mode"], job["command"], job["checkout_sha"]) == ("review_correction", "/speckit-implement", before)
     assert job["scope"]["reference"] == {"comment": asked["id"]} and job["scope"]["directive"] == ASKED
     status, answer = correct(runner)
     assert status == 200 and answer["ack"]["sha"] == head_of(github) != before

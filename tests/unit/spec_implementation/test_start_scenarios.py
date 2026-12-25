@@ -494,7 +494,7 @@ def started(workflow, requester, tick):
 
 
 def test_without_the_command_in_the_pinned_checkout_nothing_is_begun(workflow, requester, github, tick, notices):
-    github.push("main", {SKILL_PATH: None, ".claude/skills/speckit-implement/SKILL.md": "---\nname: speckit-implement\n---\n"})
+    github.push("main", {SKILL_PATH: None, ".claude/skills/specify-implement/SKILL.md": "---\nname: specify-implement\n---\n"})
     workflow.handle(ISSUE_REQUEST, requester)
     tick()
     run = the_run(workflow)

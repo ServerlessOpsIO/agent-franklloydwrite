@@ -67,7 +67,7 @@ def runner(github, broker, run):
 
 def test_a_runner_is_told_its_job_and_nothing_that_could_publish(runner, run, github):
     job = runner.job()
-    assert job["command"] == TARGET_SKILL == "/specify-implement"
+    assert job["command"] == TARGET_SKILL == "/speckit-implement"
     assert (job["mode"], job["branch"], job["spec_dir"]) == ("implementation", BRANCH, SPEC_DIR)
     assert job["checkout_sha"] == job["expected_parent"] == github.branches["main"]
     assert (job["run_id"], job["generation"], job["lease_epoch"]) == (run.run_id, 1, run.lease_epoch)
@@ -134,21 +134,21 @@ def test_the_start_of_the_command_is_recorded_once_with_what_was_started(runner,
     assert runner.invoke() == (200, {"recorded": True})
     held = coordinator.store.again(run)
     [evidence] = held.invocations
-    assert evidence["command"] == "/specify-implement" and evidence["mode"] == "implementation"
+    assert evidence["command"] == "/speckit-implement" and evidence["mode"] == "implementation"
     assert evidence["skill_path"] == SKILL_PATH and evidence["checkout_sha"] == github.branches["main"]
     assert evidence["branch"] == BRANCH and evidence["job_id"] == run.job["job_id"]
     assert coordinator.started == [run.job["job_id"]]
 
 
 @pytest.mark.parametrize("change, reason", [
-    ({"command": "/speckit-implement"}, "wrong_command"),   # a like-named command is not the command
-    ({"command": "specify-implement"}, "wrong_command"),
+    ({"command": "/specify-implement"}, "wrong_command"),   # a like-named command is not the command
+    ({"command": "speckit-implement"}, "wrong_command"),
     ({"invoked": False}, "not_invoked"),
-    ({"skill_path": ".claude/skills/speckit-implement/SKILL.md"}, "wrong_skill"),
+    ({"skill_path": ".claude/skills/specify-implement/SKILL.md"}, "wrong_skill"),
     ({"skill_digest": "0" * 64}, "wrong_skill_digest"),     # not the file that was pinned
 ])
 def test_a_start_of_anything_but_the_pinned_command_is_not_a_start(broker, runner, coordinator, run, change, reason):
-    claimed = {"command": "/specify-implement", "skill_path": SKILL_PATH, "invoked": True,
+    claimed = {"command": "/speckit-implement", "skill_path": SKILL_PATH, "invoked": True,
                "skill_digest": hashlib.sha256(SKILL.encode()).hexdigest(), **change}
     answer = broker.handle("POST", "/invoked", runner.launched[-1],
                            {"job_id": run.job["job_id"], "invocation": claimed})
@@ -201,7 +201,7 @@ def test_a_result_with_numbers_that_are_not_the_job_s_is_stale(runner, coordinat
     ({"artifact": {"key": "jobs/another-job/x.json", "digest": "0" * 64}}, "foreign_artifact"),
     ({"artifact": {"key": "x", "digest": "short"}}, "bad_artifact"),
     ({"reference": {"check": "build"}}, "wrong_scope"),
-    ({"invocation": {"command": "/speckit-implement", "invoked": True}}, "wrong_command"),
+    ({"invocation": {"command": "/specify-implement", "invoked": True}}, "wrong_command"),
 ])
 def test_a_result_that_is_not_of_the_contract_s_shape_is_refused(runner, coordinator, override, reason):
     runner.invoke()
