@@ -10,7 +10,7 @@ from common.spec_implementation import dispatch, jobs
 from src.handlers.FollowSpecImplementation import function as follow
 
 ROOT = Path(__file__).resolve().parents[3]
-MINE = ("Spec", "ServeSpec", "FollowSpec")
+MINE = ("Spec", "FollowSpec")
 
 
 class _Tags(yaml.SafeLoader):
@@ -43,8 +43,7 @@ def mine(template):
 # --- one GitHub App (spec 005) ------------------------------------------------------
 
 READY = {"GitHubAppClientId": "Iv23liSHARED", "GitHubAppPrivateKey": "a2V5", "SpecImplementationEnabled": "true",
-         "SpecImplementationRepositories": "ExampleOrg/shop", "SpecRunnerTag": "abc123"}
-COORDINATORS = ("ServeSpecRunnerFunction",)
+         "SpecImplementationRepositories": "ExampleOrg/shop"}
 
 
 def _holds(template, condition, given):
@@ -72,7 +71,6 @@ def _holds(template, condition, given):
     ({"SpecImplementationEnabled": None}, True, False),          # not given: the default is off
     ({"SpecImplementationEnabled": "false"}, True, False),
     ({"SpecImplementationRepositories": ""}, True, False),
-    ({"SpecRunnerTag": ""}, True, False),
     ({"GitHubAppClientId": ""}, False, False),
     ({"GitHubAppPrivateKey": ""}, False, False),
     ({"GitHubAppClientId": "", "GitHubAppPrivateKey": ""}, False, False),
@@ -91,8 +89,7 @@ def test_the_one_pair_is_the_only_app_a_deployment_is_given(template):
     assert (client["Default"], client["AllowedPattern"]) == ("", "^[A-Za-z0-9._-]{0,64}$")
     assert (key["Default"], key["NoEcho"]) == ("", True)
     assert parameters["SpecImplementationEnabled"]["Default"] == "false"
-    for name in ("SpecImplementationRepositories", "SpecRunnerTag"):
-        assert parameters[name]["Default"] == ""
+    assert parameters["SpecImplementationRepositories"]["Default"] == ""
     text = (ROOT / "template.yaml").read_text()
     for retired in ("SpecImplementationApp", "SPEC_IMPLEMENTATION_APP", "implementation-manifest"):
         assert retired not in text, retired
@@ -102,7 +99,7 @@ def test_ci_passes_the_shared_pair_from_where_it_did_and_turns_nothing_on():
     passed = (ROOT / "cfn-parameters.json").read_text()
     assert '"GitHubAppClientId": $vars.X_GITHUB_APP_CLIENT_ID,' in passed
     assert '"GitHubAppPrivateKey": $secrets.X_GITHUB_APP_PRIVATE_KEY_B64,' in passed
-    assert "SpecImplementation" not in passed and "SpecRunnerTag" not in passed
+    assert "SpecImplementation" not in passed and "SpecRunner" not in passed
 
 
 def test_the_key_is_in_one_store_and_nowhere_else(template):
@@ -120,26 +117,19 @@ def _environment(resource):
     return properties.get("EnvironmentVariables") or properties.get("Environment", {}).get("Variables", {})
 
 
-def test_only_the_agent_and_the_two_coordinators_are_given_the_app(template):
+def test_only_the_agent_is_given_the_app(template):
     resources = template["Resources"]
     shared = {"GITHUB_APP_CLIENT_ID": {"Ref": "GitHubAppClientId"},
               "GITHUB_APP_KEY_SECRET_ARN": {"Ref": "GitHubAppKeyStore"}}
-    # The agent has it wherever the app is configured, whether or not the workflow is on.
+    # It has it wherever the app is configured, whether or not the workflow is on.
     agent = _environment(resources["AgentRuntime"])
     for name, value in shared.items():
         assert agent[name] == {"If": ["GitHubAppConfigured", value, {"Ref": "AWS::NoValue"}]}, name
-    # The coordinators exist only where the workflow is on, which the app is part of.
-    for function in COORDINATORS:
-        given = _environment(resources[function])
-        assert {name: given.get(name) for name in shared} == shared, function
-        assert resources[function]["Condition"] == "ImplementSpecs"
-    # Nothing else names it: not the Slack functions, not the runner's roles, task or log.
+    # Nothing else names it: not the Slack functions, and not the schedule's.
     naming = {name for name, resource in resources.items()
               if name != "GitHubAppKeyStore"
               and any(held in json.dumps(resource) for held in ("GitHubAppClientId", "GitHubAppKeyStore"))}
-    assert naming == {"AgentRuntime", "AgentExecutionRole", *COORDINATORS}
-    assert {name for name, resource in resources.items()
-            if any(f'"{held}"' in json.dumps(resource) for held in shared)} == {"AgentRuntime", *COORDINATORS}
+    assert naming == {"AgentRuntime", "AgentExecutionRole"}
 
 
 def _statements(node, inside=None):
@@ -158,16 +148,11 @@ def _statements(node, inside=None):
             yield from _statements(item, inside)
 
 
-@pytest.mark.parametrize("holder, inside", [
-    ("AgentExecutionRole", "GitHubAppConfigured"), *((name, None) for name in COORDINATORS)])
-def test_each_may_read_that_one_secret_by_name_and_is_told_so_once(template, holder, inside):
-    granted = [(statement, condition) for statement, condition in _statements(template["Resources"][holder])
-               if "GitHubAppKeyStore" in _refs(statement)]
-    [(statement, condition)] = granted
+def test_the_agent_may_read_that_one_secret_by_name_and_is_told_so_once(template):
+    [(statement, condition)] = [held for held in _statements(template["Resources"]["AgentExecutionRole"])
+                                if "GitHubAppKeyStore" in _refs(held[0])]
     assert (statement["Effect"], statement["Action"]) == ("Allow", "secretsmanager:GetSecretValue")
-    assert condition == inside
-    named = statement["Resource"] if isinstance(statement["Resource"], list) else [statement["Resource"]]
-    assert {"Ref": "GitHubAppKeyStore"} in named and all(set(one) == {"Ref"} for one in named)
+    assert condition == "GitHubAppConfigured" and statement["Resource"] == {"Ref": "GitHubAppKeyStore"}
 
 
 def test_the_agent_checks_a_sender_only_where_the_workflow_is_on(template):
@@ -222,8 +207,7 @@ def test_a_wake_up_and_a_person_are_signed_for_with_different_secrets(template):
     resources = template["Resources"]
     assert "SpecImplementationIngressSecret" in _refs(resources["AnswerSlackMessageFunction"])
     assert "SpecImplementationWakeupSecret" not in _refs(resources["AnswerSlackMessageFunction"])
-    for function in COORDINATORS:
-        assert "SpecImplementationIngressSecret" not in _refs(resources[function])
+    assert "SpecImplementationIngressSecret" not in _refs(resources["FollowSpecImplementationFunction"])
 
 
 def test_the_schedule_can_wake_this_agent_and_do_nothing_else(template):
@@ -250,7 +234,14 @@ def test_a_wake_up_is_waited_for_and_never_repeated(template):
 
 
 def test_every_resource_of_the_workflow_exists_only_where_it_is_on(mine):
-    assert len(mine) > 20
+    assert {name: resource["Type"] for name, resource in mine.items()} == {
+        "SpecImplementationIngressSecret": "AWS::SecretsManager::Secret",
+        "SpecImplementationWakeupSecret": "AWS::SecretsManager::Secret",
+        "SpecImplementationTable": "AWS::DynamoDB::Table",
+        "FollowSpecImplementationFunction": "AWS::Serverless::Function",
+        "FollowSpecImplementationFunctionLogGroup": "AWS::Logs::LogGroup",
+        "SpecImplementationTickRule": "AWS::Events::Rule",
+        "SpecImplementationTickPermission": "AWS::Lambda::Permission"}
     for name, resource in mine.items():
         assert resource.get("Condition") == "ImplementSpecs", name
 
@@ -296,27 +287,25 @@ def _guarded(node, name):
     return walk(node, False)
 
 
-def test_the_runner_s_role_allows_nothing(mine):
-    role = mine["SpecRunnerTaskRole"]["Properties"]
-    assert set(role) == {"AssumeRolePolicyDocument"}
-    definition = mine["SpecRunnerTaskDefinition"]["Properties"]
-    assert definition["TaskRoleArn"] == {"GetAtt": "SpecRunnerTaskRole.Arn"}
-    [container] = definition["ContainerDefinitions"]
-    assert "Secrets" not in container and "Environment" not in container  # nothing is baked into a task
-
-
-def test_the_runner_s_network_has_no_way_out(template, mine):
+def test_nothing_of_a_runner_is_left(template):
+    """No second image, network, API, bucket or task, and nobody who could start one."""
+    text = (ROOT / "template.yaml").read_text()
+    for never in ("SpecRunner", "SPEC_RUNNER", "spec-runner", "BROKER", "Broker", "ARTIFACT_BUCKET", "ecs:RunTask", "ecs-tasks",
+                  "iam:PassRole", "s3:"):
+        assert never not in text, never
     kinds = {resource["Type"] for resource in template["Resources"].values()}
-    for never in ("AWS::EC2::InternetGateway", "AWS::EC2::NatGateway", "AWS::EC2::Route",
-                  "AWS::EC2::EgressOnlyInternetGateway", "AWS::EC2::VPCPeeringConnection"):
-        assert never not in kinds, never
-    for name in ("SpecRunnerSubnetA", "SpecRunnerSubnetB"):
-        assert mine[name]["Properties"]["MapPublicIpOnLaunch"] is False
-    assert "SecurityGroupIngress" not in mine["SpecRunnerSecurityGroup"]["Properties"]
-    assert mine["SpecRunnerApi"]["Properties"]["EndpointConfiguration"]["Type"] == "PRIVATE"
-    services = sorted(json.dumps(resource["Properties"]["ServiceName"]).split(".")[-1].strip('"}')
-                      for resource in mine.values() if resource["Type"] == "AWS::EC2::VPCEndpoint")
-    assert services == ["api", "dkr", "execute-api", "logs", "s3"]  # the registry, logs, artifacts, the broker
+    assert not [kind for kind in kinds if kind.startswith(("AWS::ECS::", "AWS::EC2::", "AWS::S3::"))]
+
+
+def test_no_right_of_the_agent_is_wider_than_it_was(template):
+    """What the workflow adds is named, and each of it is only there where the workflow is."""
+    added = [(statement, condition) for statement, condition in _statements(template["Resources"]["AgentExecutionRole"])
+             if condition in ("ImplementSpecs", "ImplementSpecsFromSlack")]
+    assert sorted(statement["Sid"] for statement, _ in added) == [
+        "SpecImplementationDueRuns", "SpecImplementationIngress", "SpecImplementationNotices",
+        "SpecImplementationRecords", "SpecImplementationWakeup"]
+    for statement, _ in added:
+        assert "*" not in json.dumps(statement), statement["Sid"]
 
 
 def test_the_tick_is_every_five_minutes_and_is_the_rule_the_function_acts_on(mine):
@@ -329,9 +318,7 @@ def test_the_tick_is_every_five_minutes_and_is_the_rule_the_function_acts_on(min
     assert permission["SourceArn"] == {"GetAtt": "SpecImplementationTickRule.Arn"}
 
 
-def test_artifacts_expire_and_records_are_kept(mine):
-    [rule] = mine["SpecImplementationArtifacts"]["Properties"]["LifecycleConfiguration"]["Rules"]
-    assert rule["Status"] == "Enabled" and rule["ExpirationInDays"] <= 7
+def test_records_are_kept(mine):
     table = mine["SpecImplementationTable"]
     assert table["DeletionPolicy"] == "Retain"
     [index] = table["Properties"]["GlobalSecondaryIndexes"]
