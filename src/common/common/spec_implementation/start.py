@@ -46,6 +46,8 @@ from common.spec_implementation import github as transport
 from common.spec_implementation import jobs, logs, resolve, wording
 from common.spec_implementation import journal as journals
 from common.spec_implementation.github import Unavailable
+from common.spec_implementation.notices import UNCERTAIN, UNDELIVERED
+from common.spec_implementation.notices import Outcome as Sent
 from common.spec_implementation.state import (ATTEMPT_SECONDS, OVERRIDE, RESUME, Conflict, Run, consume, grant,
                                               granted)
 
@@ -73,7 +75,7 @@ class Workflow:
         self.store = store
         self.app = app
         self.executor = executor      # makes attempts (see `able`), or None where none can be made
-        self.notify = notify          # notify(reply context, code, detail) -> whether they were told
+        self.notify = notify          # notify(reply context, code, detail) -> what is known of it, or None
         self.clock = clock
         self.repositories = {slug.lower() for slug in repositories}
         self.journal = journals.Journal(store)
@@ -106,16 +108,23 @@ class Workflow:
             names.append("ready_comment")
         return names
 
-    def tell(self, run, code, **detail):
-        """Tell the requester something where they asked. Return whether they were told."""
-        told = False
+    def send(self, run, code, **detail):
+        """Send the requester one message where they asked, once. Return what is known of it (`notices`)."""
+        if self.notify is None:
+            return Sent(UNDELIVERED, "no_way")
         try:
-            told = bool(self.notify(run.reply_context, code, dict(
+            return self.notify(run.reply_context, code, dict(
                 detail, spec=wording.target(run.repository, run.spec_dir), branch=(run.branch or {}).get("name"),
-                again=wording.again(run.repository, run.issue_number))))
+                again=wording.again(run.repository, run.issue_number)))
         except Exception:
-            pass  # Its text may quote the message. The run records that they were not told.
-        return told
+            return Sent(UNCERTAIN, "failed")  # its text may quote the message
+
+    def tell(self, run, code, **detail):
+        """Tell the requester something where they asked. Return False only when they certainly were not told.
+
+        A message that may have arrived counts as told: saying it again is worse.
+        """
+        return self.send(run, code, **detail).state != UNDELIVERED
 
     # --- a message in a conversation --------------------------------------------
 

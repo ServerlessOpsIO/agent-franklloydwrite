@@ -89,9 +89,9 @@ def test_a_write_the_app_is_denied_is_refused_and_no_other_app_or_token_is_tried
     (f"POST /repos/{SLUG}/issues/{ISSUE}/comments", "start_comment", ["/git/refs", f"/issues/{ISSUE}/comments"]),
 ])
 def test_a_required_step_github_denies_goes_no_further(deployed, github, requester, denied, step, made):
-    from conftest import FakeRunner
+    from conftest import FakeRunner, Notices
     wired = deployed.build()
-    wired.executor, wired.notify = FakeRunner(github, lambda: wired), lambda *told: True
+    wired.executor, wired.notify = FakeRunner(github, lambda: wired), Notices()
     assert wired.handle(ISSUE_REQUEST, requester).code == "queued"
     github.fail(on=denied, status=403)
     deployed.tick(wired)

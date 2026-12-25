@@ -52,13 +52,11 @@ def is_tick(event: Dict[str, Any]) -> bool:
 _workflow: Optional[Any] = None
 
 
-def notify(reply_context: Dict[str, Any], code: str, detail: Dict[str, Any]) -> bool:
-    '''Tell the requester something outside a reply, where they asked. Return whether they were told.'''
+def notify(reply_context: Dict[str, Any], code: str, detail: Dict[str, Any]) -> Any:
+    '''Tell the requester something outside a reply, where they asked. Return what is known of it.'''
+    from common.slack import implementation_notices
     from common.spec_implementation import wording
-    if reply_context.get('kind') != 'slack' or not os.environ.get('SLACK_BOT_TOKEN_SECRET_ARN'):
-        return False
-    from common.slack import api
-    return api.post(reply_context.get('channel'), reply_context.get('thread'), wording.notice(code, detail))
+    return implementation_notices.post(reply_context.get('channel'), reply_context.get('thread'), wording.notice(code, detail))
 
 
 def build() -> Any:

@@ -597,10 +597,11 @@ class Notices:
         self.failing = False
 
     def __call__(self, reply_context, code, detail):
+        from common.spec_implementation.notices import DELIVERED, UNDELIVERED, Outcome
         if self.failing:
-            return False
+            return Outcome(UNDELIVERED, "channel_not_found")
         self.sent.append((reply_context, code, dict(detail)))
-        return True
+        return Outcome(DELIVERED, receipt={"channel": reply_context.get("channel"), "ts": f"{len(self.sent)}.1"})
 
     def codes(self):
         return [code for _, code, _ in self.sent]
