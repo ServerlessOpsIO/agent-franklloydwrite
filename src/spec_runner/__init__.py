@@ -5,7 +5,7 @@ nothing but the workflow's broker. It is given a job's token and the broker's
 address, and no GitHub or AWS credential. It:
 
 1. asks the broker for its job and fetches the one commit the job pinned;
-2. starts the repository's own `/specify-implement`, and nothing in its place;
+2. starts the repository's own `/speckit-implement`, and nothing in its place;
 3. hands back what the skill changed, one finished group of tasks at a time,
    and waits for the coordinator to say each was published before the skill
    goes on;
