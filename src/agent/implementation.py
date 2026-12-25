@@ -41,7 +41,7 @@ import os
 import time
 
 import common.spec_implementation as si
-from common.spec_implementation import dispatch, identity, logs, resolve, wakeup
+from common.spec_implementation import dispatch, identity, logs, nudge, resolve, wakeup
 
 NOT_VERIFIED_TEXT = ("I take on work only when I can verify who is asking, and here I cannot. "
                      "I have read and changed nothing.")
@@ -51,6 +51,8 @@ NOT_PERMITTED_TEXT = ("You are not on this deployment's list of people who may a
                       "I have read and changed nothing.")
 
 ENV_PROTECTED = "SPEC_IMPLEMENTATION_PROTECTED_PATHS"  # paths no commit may touch, comma-separated
+
+DUE_NOW = ("queued", "resumed")  # answers that leave a run with something to do at once
 
 ROUTE = si.COMMAND  # what a routed request is called in the request's log record
 
@@ -109,6 +111,8 @@ def route(payload, session_id, now=None):
     if not addressed(said):
         return None
     outcome = workflow().handle(said, requester)
+    if outcome is not None and outcome.code in DUE_NOW:
+        nudge.send()  # so that it is begun now. Without it, the schedule finds it
     return (outcome.code, outcome.text) if outcome is not None else None
 
 
