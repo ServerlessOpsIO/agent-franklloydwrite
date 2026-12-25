@@ -94,6 +94,96 @@ def test_one_worker_holds_a_run_until_its_lease_runs_out(store, clock):
     assert store.load(1001, SPEC_DIR).lease_until is None
 
 
+def test_two_wake_ups_at_once_advance_a_run_once(table, clock):
+    one, other = state.Store(table, clock), state.Store(table, clock)
+    one.create(a_run(state=QUEUED, due_at=clock() - 1))
+    [mine], [theirs] = one.due(10)[0], other.due(10)[0]  # both are told that it is due
+    assert one.claim(mine) == 1
+    with pytest.raises(state.Conflict):
+        other.claim(theirs)
+    assert theirs.lease_epoch == 0 and theirs.lease_until is None  # the loser holds nothing, in memory either
+
+
+def test_a_worker_that_was_replaced_can_no_longer_change_the_run(store, clock):
+    store.create(a_run(state=QUEUED))
+    old = store.load(1001, SPEC_DIR)
+    store.claim(old)
+    clock.advance(state.LEASE_SECONDS + 1)
+    new = store.load(1001, SPEC_DIR)
+    store.claim(new)
+    old.state = BLOCKED
+    with pytest.raises(state.Conflict):
+        store.save(old)
+    assert store.load(1001, SPEC_DIR).state == QUEUED and store.holds(new)
+
+
+def test_what_is_due_is_asked_for_in_no_larger_part_than_the_most(store, clock):
+    for number in range(state.MAX_DUE + 3):
+        store.create(state.Run(repository_id=1001, spec_dir=f"specs/s{number}", state=QUEUED, due_at=clock() - 1))
+    found, cursor = store.due(10_000)
+    assert len(found) == state.MAX_DUE and cursor is not None
+    assert len(store.due(10_000, cursor)[0]) == 3
+    assert len(store.due(0)[0]) == 1  # and never none, which would look like the end
+
+
+def test_a_run_put_off_waits_twice_as_long_and_is_not_put_off_by_another_worker(store, clock):
+    store.create(a_run(state=WATCHING, due_at=clock()))
+    waits = []
+    for _ in range(8):
+        run = store.load(1001, SPEC_DIR)
+        store.claim(run)
+        run.pr = {"number": 1}  # half made, in memory only
+        store.defer(run)
+        assert run.pr is None
+        waits.append(run.due_at - clock())
+        store.release(run)
+    assert waits == [60, 120, 240, 480, 960, 1920, 3600, 3600]
+    run = store.load(1001, SPEC_DIR)
+    store.claim(run)
+    store.defer(run, retry_after=7200)
+    assert run.due_at == clock() + 7200  # no sooner than was asked for
+
+    clock.advance(state.LEASE_SECONDS + 1)
+    late, due = run, run.due_at
+    store.claim(store.load(1001, SPEC_DIR))
+    store.defer(late)
+    assert store.load(1001, SPEC_DIR).due_at == due  # the run is someone else's now
+
+
+# --- an attempt's own lease ---------------------------------------------------
+
+
+def test_an_attempt_is_alive_only_while_it_says_so(store, clock):
+    run = store.create(a_run(state=IMPLEMENTING, job={"job_id": "j1", "finished": False}))
+    assert not store.alive(run, "j1")
+    until = store.keep_alive(run, "j1")
+    assert until == clock() + state.ATTEMPT_SECONDS and store.alive(run, "j1")
+    clock.advance(state.ATTEMPT_SECONDS - 1)
+    assert store.alive(run, "j1") and not store.alive(run, "j2")
+    store.keep_alive(run, "j1")
+    clock.advance(state.ATTEMPT_SECONDS - 1)
+    assert store.alive(run, "j1")
+    clock.advance(1)
+    assert not store.alive(run, "j1")
+
+
+def test_saying_so_changes_nothing_a_publication_relies_on(store, clock):
+    run = store.create(a_run(state=IMPLEMENTING, job={"job_id": "j1", "finished": False}))
+    store.claim(run)
+    store.keep_alive(store.load(1001, SPEC_DIR), "j1")
+    run.commits.append({"created_sha": "a" * 40})
+    store.save(run)  # the version it read is still the run's
+    assert store.release(run) and store.intents(run) == []
+    assert store.due(10)[0] == []  # nor does it put anything in the index of due runs
+
+
+def test_an_attempt_that_is_over_leaves_nothing(store, table):
+    run = store.create(a_run(state=IMPLEMENTING, job={"job_id": "j1", "finished": False}))
+    store.keep_alive(run, "j1")
+    store.end_attempt(run, "j1")
+    assert not store.alive(run, "j1") and [sk for _, sk in table.items] == ["run"]
+
+
 def test_a_decision_is_for_one_gate_one_revision_and_one_use(store, clock):
     run = store.create(a_run(warning_revision="w1"))
     state.grant(run, state.OVERRIDE, "slack:T1:U1", "w1", clock())

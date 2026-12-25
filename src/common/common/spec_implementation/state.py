@@ -18,6 +18,11 @@ Three things guard a run against being worked on twice:
 - the job's own numbers: a runner's result is taken only for the job, the
   generation and the lease it was issued under.
 
+The work on a job goes on for much longer than a worker holds the run. So an
+attempt has a lease of its own, in a record beside the run's: it is renewed
+for as long as the attempt lives, and once it has lapsed the attempt is taken
+for dead. Renewing it does not touch the run's record.
+
 The table behind it is small: get, put with a condition, delete, query by key
 prefix, and the runs that are due. DynamoTable is the real one.
 """
@@ -32,7 +37,12 @@ from common.spec_implementation import AWAITING_CONSENT, SCHEDULED
 
 RUN = "run"
 INTENT = "intent#"
+ATTEMPT = "attempt#"
 LEASE_SECONDS = 300
+ATTEMPT_SECONDS = 300
+MAX_DUE = 25
+BACKOFF_FIRST = 60
+BACKOFF_MOST = 60 * 60
 DISPATCHER = ("dispatcher", "cursor")
 
 OVERRIDE = "override"
@@ -221,9 +231,26 @@ class Store:
         return run
 
     def due(self, limit, cursor=None):
-        """Return (runs whose time has come, where to go on from or None)."""
-        items, after = self.table.due(self.clock(), limit, cursor)
+        """Return (runs whose time has come, where to go on from or None), at most MAX_DUE of them."""
+        items, after = self.table.due(self.clock(), min(max(limit, 1), MAX_DUE), cursor)
         return [Run.from_item(item) for item in items if item], after
+
+    def defer(self, run, retry_after=None):
+        """Put a held run off: twice as long as last time, and no sooner than was asked for.
+
+        Whatever a step changed in memory before it stopped is dropped: the
+        run is as it is stored. One another worker has by now is left alone.
+        """
+        held = self.again(run)
+        if held is None or held.run_id != run.run_id or held.lease_epoch != run.lease_epoch:
+            return
+        held.backoff = min(max(held.backoff * 2, BACKOFF_FIRST), BACKOFF_MOST)
+        held.due_at = self.clock() + max(held.backoff, retry_after or 0)
+        try:
+            self.save(held)
+        except Conflict:
+            return
+        vars(run).update(vars(held))
 
     # --- leases ---
 
@@ -258,6 +285,31 @@ class Store:
         return bool(now and now.run_id == run.run_id and now.generation == run.generation
                     and now.lease_epoch == run.lease_epoch
                     and now.lease_until is not None and now.lease_until > self.clock())
+
+    # --- an attempt's own lease ---
+
+    @staticmethod
+    def _attempt_sk(run_id, job_id):
+        return f"{ATTEMPT}{run_id}#{job_id}"
+
+    def keep_alive(self, run, job_id, seconds=ATTEMPT_SECONDS):
+        """Say that the attempt at a job is alive. Return until when it is taken to be."""
+        until = self.clock() + seconds
+        self.table.put({"pk": run.pk, "sk": self._attempt_sk(run.run_id, job_id), "leased_until": until})
+        return until
+
+    def alive_until(self, run, job_id):
+        """Return until when an attempt is taken to be alive, or None when nothing says it is."""
+        held = self.table.get(run.pk, self._attempt_sk(run.run_id, job_id))
+        return held.get("leased_until") if held else None
+
+    def alive(self, run, job_id):
+        until = self.alive_until(run, job_id)
+        return until is not None and until > self.clock()
+
+    def end_attempt(self, run, job_id):
+        """Forget the lease of an attempt that is over, however it ended."""
+        self.table.delete(run.pk, self._attempt_sk(run.run_id, job_id))
 
     # --- a runner's results ---
 
