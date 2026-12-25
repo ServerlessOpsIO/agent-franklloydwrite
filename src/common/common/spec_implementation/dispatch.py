@@ -12,7 +12,7 @@ twice, or beside another, finds the runs held and leaves them alone.
 
 from typing import Any, Callable, Dict
 
-from common import spec_implementation as si
+import common.spec_implementation as si
 from common.spec_implementation import logs, start
 from common.spec_implementation.github import Unavailable
 from common.spec_implementation.state import Conflict
