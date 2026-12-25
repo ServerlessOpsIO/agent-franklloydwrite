@@ -186,12 +186,13 @@ STEPS = {
     "commit": "making a commit", "checkpoint": "checking the command's changes",
     "validate": "the command's own validation", "correction": "a correction",
     "skill": "finding the repository's command", "checkout": "fetching the repository",
-    "launch": "starting the runner", "invoke": "starting the command", "implement": "the command's work",
+    "launch": "starting the work", "isolation": "keeping the work apart from everything else",
+    "invoke": "starting the command", "implement": "the command's work",
 }
 REASONS = {
     "refused": "GitHub refused it", "unreadable": "GitHub could not confirm it",
     "unconfirmed": "GitHub could not confirm it", "missing_command": f"`{TARGET_SKILL}` is not in the repository",
-    "runner_unavailable": "no runner could be started", "runner_timeout": "the runner did not report in time",
+    "attempt_unavailable": "it could not be started here", "runner_timeout": "the work did not report in time",
     "diverged": "the branch is not as this workflow left it", "not_owned": "this workflow did not make it",
     "lease_lost": "another worker took the run over", "in_progress": "another worker was already doing it",
     "unobservable": "GitHub would not let me read them", "missing": "it is no longer there",

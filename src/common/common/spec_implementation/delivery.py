@@ -106,7 +106,7 @@ def _accepted(workflow, run, hub, result, before):
     """Return the unit a result proposes, checked and, for a correction, allowed now. Raises Blocked."""
     job = run.job
     try:
-        unit = checkpoints.accept(run, job, result, workflow.broker.proposed(job, result), before,
+        unit = checkpoints.accept(run, job, result, result["proposal"], before,
                                   workflow.protected)
         if unit.mode != MODE_IMPLEMENTATION:
             # A correction is published only for a check or a request that stands, as GitHub has it now.
@@ -135,9 +135,9 @@ def result(workflow, run, job, result):
             # The command could not make a correction. That is reported; the pull request is still followed.
             watch.failed(workflow, run, job, blocker["reason"], step=blocker["step"])
             return {"job_id": job["job_id"], "blocked": True}
-        # A blocker met after the command was started is the command's own; before, the runner's.
+        # A blocker met after the command was started is the command's own; before, the attempt's.
         workflow.stop(run, Blocked(blocker["step"], blocker["reason"]),
-                      source="skill" if job.get("invoked") else "runner")
+                      source="skill" if job.get("invoked") else "attempt")
         return {"job_id": job["job_id"], "blocked": True}
 
     hub = workflow.hub(run.repository)

@@ -13,7 +13,7 @@ twice, or beside another, finds the runs held and leaves them alone.
 from typing import Any, Callable, Dict
 
 from common import spec_implementation as si
-from common.spec_implementation import logs
+from common.spec_implementation import logs, start
 from common.spec_implementation.github import Unavailable
 from common.spec_implementation.state import Conflict
 
@@ -29,7 +29,7 @@ def connect():
     """Connect each state to the part of the workflow that advances it."""
     if HANDLERS:
         return
-    from common.spec_implementation import delivery, start, watch
+    from common.spec_implementation import delivery, watch
     HANDLERS.update({
         si.QUEUED: start.begin,
         si.IMPLEMENTING: delivery.follow,
@@ -53,6 +53,8 @@ def advance(workflow, run):
     except si.Blocked as blocked:
         workflow.stop(run, blocked)
         return "blocked"
+    except start.NoRoom:
+        return "waiting"  # still due, and first in line at the next tick
     except Conflict:
         return "skipped"  # someone else changed the run; they have it
 
@@ -65,7 +67,8 @@ def tick(workflow, limit=TICK_RUNS, seconds=TICK_SECONDS):
     runs, after = store.due(limit, cursor)
     if cursor is not None and not runs:
         runs, after = store.due(limit, None)  # the end was reached: begin again
-    counts = {"due": len(runs), "advanced": 0, "deferred": 0, "blocked": 0, "skipped": 0, "failed": 0}
+    counts = {"due": len(runs), "advanced": 0, "deferred": 0, "waiting": 0, "blocked": 0, "skipped": 0,
+              "failed": 0}
     for found in runs:
         if clock() - began > seconds:
             after = None  # what is left is still due, and comes first next time

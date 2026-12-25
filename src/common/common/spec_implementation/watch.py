@@ -17,8 +17,8 @@ Then, one thing at a time:
 
 - a correction is in hand: wait for it. The next look is at its commit;
 - a required check failed: the repository's own command is started once to
-  correct it, through the same runner and the same publisher as the
-  implementation. One attempt per failing check is kept on the run
+  correct it, through the same kind of attempt and the same publisher as
+  the implementation. One attempt per failing check is kept on the run
   (`watch["attempts"]`), across looks, restarts and the corrective commit. If
   the check still fails afterwards, or the correction could not be made,
   that is reported on the issue and to the requester, and it is not tried
@@ -46,7 +46,6 @@ import hashlib
 from common.spec_implementation import (CLOSED, MODE_CI_CORRECTION, MODE_IMPLEMENTATION, MODE_REVIEW_CORRECTION,
                                         PAUSED, READY, WATCHING, Blocked, jobs)
 from common.spec_implementation import branch as branches
-from common.spec_implementation import broker as brokers
 from common.spec_implementation import checkpoints, checks, logs, publisher, pull_requests, review, start
 from common.spec_implementation import journal as journals
 
@@ -63,7 +62,7 @@ def _schedule(workflow, run, seconds=WATCH_SECONDS):
 
 
 def _in_hand(run):
-    """Return the correction a runner is at work on, or None."""
+    """Return the correction an attempt is at work on, or None."""
     job = run.job
     return job if job and not job.get("finished") and job["mode"] != MODE_IMPLEMENTATION else None
 
@@ -151,32 +150,39 @@ def _unresolved(workflow, run, hub, head, check):
 # --- corrections ----------------------------------------------------------------------
 
 
+def _room(workflow):
+    """Raise NoRoom when another attempt is under way here: what is to be corrected keeps its turn."""
+    if workflow.executor is not None and not workflow.executor.free():
+        raise start.NoRoom()
+
+
 def _dispatch(workflow, run, hub, mode, head, scope, issued):
     """Start the repository's command for one correction, on the head as it is. Return the job.
 
-    issued(job) records whose job it is before a runner can ask for it.
+    issued(job) records whose job it is before an attempt can ask for it.
     Raises Blocked when it cannot be started.
     """
+    start.able(workflow)
     skill = start._command(hub, head)
     archive = hub.checkout(head)
     if len(archive) > jobs.MAX_CHECKOUT_BYTES:
         raise Blocked("checkout", "too_large")
     job = jobs.issue(run, mode, head, skill, workflow.clock(), scope=scope)
-    workflow.artifacts.put(job["checkout_key"], archive)
     run.job = job
     issued(job)
     _schedule(workflow, run)
     workflow.store.save(run)
-    if not workflow.launch(job, brokers.token(workflow.secret, run, job)):
+    if not workflow.executor.start(run, job, archive):
         job["finished"] = True
-        raise Blocked("launch", "runner_unavailable")
+        raise Blocked("launch", "attempt_unavailable")
     logs.outcome("correction_started", run, mode=mode, job_id=job["job_id"], head=head,
                  check=scope.get("check"), comment=(scope.get("reference") or {}).get("comment"))
     return job
 
 
 def _correct_check(workflow, run, hub, head, check):
-    """Spend the one attempt at a failing required check. Return whether a runner was started."""
+    """Spend the one attempt at a failing required check. Return whether it was started."""
+    _room(workflow)  # an attempt that could not even be begun is not spent
     attempt = {"failed_head": head, "at": workflow.clock(), "job_id": None, "passed_since": False,
                "failure": None, "corrective_head": None, "reported": []}
     run.watch["attempts"][check] = attempt  # spent from here on, whatever becomes of it
@@ -192,8 +198,10 @@ def _correct_check(workflow, run, hub, head, check):
 
 
 def _carry_out(workflow, run, hub, head):
-    """Start the command for the oldest request that still stands. Return whether a runner was started."""
+    """Start the command for the oldest request that still stands. Return whether it was started."""
     now = workflow.clock()
+    if review.waiting(run):
+        _room(workflow)
     for record in review.waiting(run):
         try:
             _, proof = review.verify(run, hub, record, now)
@@ -368,7 +376,7 @@ def follow(workflow, run):
     review.scan(run, hub, pull, now)
     for record in run.directives.values():
         if record["application_state"] == review.EXECUTING and review._job_of(run, record) is None:
-            review.discard(run, record, "interrupted", state=review.FAILED)  # its runner is gone
+            review.discard(run, record, "interrupted", state=review.FAILED)  # its attempt is gone
     job = _in_hand(run)  # a request that was dropped took its job with it
 
     try:

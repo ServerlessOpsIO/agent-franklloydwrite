@@ -329,7 +329,7 @@ def test_a_conversation_reads_as_the_shared_app_with_a_token_that_can_only_read(
     code, text = route(clock, payload(clock, ISSUE_REQUEST))
     assert code == "queued", text
     wired = implementation.workflow()
-    assert type(wired.app) is transport.ReadingApp and wired.launch is None
+    assert type(wired.app) is transport.ReadingApp and wired.executor is None
     deployed.check_one_app()
     assert github.token_requests == [{"repositories": ["shop"], "permissions": READ_ONLY}]
     assert github.writes() == []

@@ -51,12 +51,11 @@ _workflow = None
 def build(store, app, repositories, clock=time.time):
     """Return the workflow as a conversation uses it.
 
-    A conversation starts no runner, stores no artifact and sends no notice,
-    so it is given none of the three, and no secret to sign a job with.
+    A conversation starts no work and sends no notice, so it is given neither
+    the means to run a repository's command nor the means to tell anyone.
     """
     from common.spec_implementation.start import Workflow
-    return Workflow(store=store, app=app, artifacts=None, launch=None, notify=None, clock=clock,
-                    repositories=repositories, secret=None)
+    return Workflow(store=store, app=app, executor=None, notify=None, clock=clock, repositories=repositories)
 
 
 def workflow():

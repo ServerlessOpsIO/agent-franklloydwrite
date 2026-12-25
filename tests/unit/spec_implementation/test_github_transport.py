@@ -40,9 +40,7 @@ def deployed(monkeypatch, github, table, clock):
     deployment = Deployment(monkeypatch, github, clock)
     monkeypatch.setenv("GITHUB_ORG", ORG)
     monkeypatch.setenv("SPEC_IMPLEMENTATION_TABLE", "records")
-    monkeypatch.setenv("SPEC_IMPLEMENTATION_ARTIFACT_BUCKET", "artifacts")
     monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", SLUG)
-    monkeypatch.setenv("SPEC_IMPLEMENTATION_BROKER_SECRET_ARN", "arn:broker")
     monkeypatch.setattr(state, "DynamoTable", lambda name: table)
     monkeypatch.setattr(fn, "_workflow", None)
     deployment.build, deployment.tick = fn.build, dispatch.tick
@@ -91,15 +89,16 @@ def test_a_write_the_app_is_denied_is_refused_and_no_other_app_or_token_is_tried
     (f"POST /repos/{SLUG}/issues/{ISSUE}/comments", "start_comment", ["/git/refs", f"/issues/{ISSUE}/comments"]),
 ])
 def test_a_required_step_github_denies_goes_no_further(deployed, github, requester, denied, step, made):
-    wired, launched = deployed.build(), []
-    wired.launch, wired.notify = lambda *job: launched.append(job), lambda *told: True
+    from conftest import FakeRunner
+    wired = deployed.build()
+    wired.executor, wired.notify = FakeRunner(github, lambda: wired), lambda *told: True
     assert wired.handle(ISSUE_REQUEST, requester).code == "queued"
     github.fail(on=denied, status=403)
     deployed.tick(wired)
 
     run = wired.store.load(1001, SPEC_DIR)
     assert (run.state, run.blocker["step"], run.blocker["reason"]) == (BLOCKED, step, "refused")
-    assert launched == [] and github.open_pulls() == []
+    assert wired.executor.launched == [] and github.open_pulls() == []
     # The refused write was the last one, it was sent once, and every token asked for was the same.
     assert [path[len(f"/repos/{SLUG}"):] for _, path in github.writes()] == made
     deployed.check_one_app()

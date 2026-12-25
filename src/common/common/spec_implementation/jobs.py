@@ -1,8 +1,8 @@
-"""What the coordinator asks of a runner, and what a runner may answer.
+"""What the coordinator asks of an attempt, and what an attempt may answer.
 
-A job is one bounded piece of work for the runner: run the target
+A job is one bounded piece of work: run the target
 repository's own command, in one mode, on one pinned checkout, for one branch.
-A result is what the runner reports back: that the command was started, a
+A result is what the attempt reports back: that the command was started, a
 group of finished tasks with the changes proposed for them, that everything is
 done and validated, or what stopped it.
 
@@ -31,8 +31,6 @@ BLOCKED = "blocked"
 STATUSES = (CHECKPOINT, COMPLETE, BLOCKED)
 
 JOB_SECONDS = 2 * 60 * 60
-URL_SECONDS = 15 * 60
-MAX_ARTIFACTS = 200
 MAX_ARTIFACT_BYTES = 5 * 1024 * 1024
 MAX_CHECKOUT_BYTES = 200 * 1024 * 1024
 
@@ -41,13 +39,11 @@ SKILL_PATHS = (".claude/skills/speckit-implement/SKILL.md", ".claude/commands/sp
 
 TASK_ID = re.compile(r"^T\d{3,5}$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
-DIGEST = re.compile(r"^[0-9a-f]{64}$")
 CODE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
-ARTIFACT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 
 
 class Rejected(Exception):
-    """A runner sent something that is not a valid part of its job. The reason is one fixed word."""
+    """An attempt sent something that is not a valid part of its job. The reason is one fixed word."""
 
     def __init__(self, reason):
         super().__init__(reason)
@@ -57,28 +53,24 @@ class Rejected(Exception):
 def issue(run, mode, checkout_sha, skill, now, scope=None, seconds=JOB_SECONDS):
     """Return a new job for a run. `skill` is {"path", "digest"} of the command in the pinned checkout."""
     assert mode in MODES
-    job_id = uuid.uuid4().hex
     return {
-        "version": VERSION, "job_id": job_id, "run_id": run.run_id, "generation": run.generation,
+        "version": VERSION, "job_id": uuid.uuid4().hex, "run_id": run.run_id, "generation": run.generation,
         "lease_epoch": run.lease_epoch,
         "repository": run.repository, "repository_id": run.repository_id, "spec_dir": run.spec_dir,
         "branch": run.branch["name"], "command": TARGET_SKILL, "mode": mode,
         "checkout_sha": checkout_sha, "skill": dict(skill), "scope": dict(scope or {}),
         "planned_task_ids": list(run.planned_task_ids),
-        "checkout_key": f"jobs/{job_id}/checkout.tar.gz",
         "issued_at": now, "expires_at": now + seconds,
         # what has happened to it
-        "artifacts": 0, "invoked": None, "acks": [], "finished": False,
+        "invoked": None, "acks": [], "finished": False,
     }
 
 
-def public(job, expected_parent, checkout_url=None):
+def public(job, expected_parent):
     """Return a job as the attempt at it sees it."""
     shown = {name: job[name] for name in (
         "version", "job_id", "run_id", "generation", "lease_epoch", "repository", "spec_dir", "branch",
         "command", "mode", "checkout_sha", "scope", "planned_task_ids", "expires_at")}
-    if checkout_url is not None:
-        shown["checkout_url"] = checkout_url
     shown.update(expected_parent=expected_parent, max_artifact_bytes=MAX_ARTIFACT_BYTES,
                  invoked=bool(job.get("invoked")),
                  acks=[dict(ack) for ack in job.get("acks", [])])
@@ -131,7 +123,7 @@ def invocation(job, claimed):
 
 
 def result(job, body):
-    """Return a runner's result with its shape checked, or raise Rejected.
+    """Return an attempt's result with its shape checked, or raise Rejected.
 
     Whether its numbers are the job's is checked by the store; what it
     proposes is checked before publication. This is only about its form, and
@@ -183,14 +175,6 @@ def result(job, body):
     checked["validation"] = {"passed": validation["passed"]}
     if body.get("changes") is not None:
         checked["proposal"], checked["artifact"] = proposal(body["changes"])
-    held = body.get("artifact")
-    if held is not None:
-        if not isinstance(held, dict) or not isinstance(held.get("key"), str) \
-                or not isinstance(held.get("digest"), str) or not DIGEST.match(held["digest"]):
-            raise Rejected("bad_artifact")
-        if not held["key"].startswith(f"jobs/{job['job_id']}/"):
-            raise Rejected("foreign_artifact")
-        checked["artifact"] = {"key": held["key"], "digest": held["digest"]}
     if status == CHECKPOINT and checked["artifact"] is None:
-        raise Rejected("no_artifact")
+        raise Rejected("no_changes")
     return checked

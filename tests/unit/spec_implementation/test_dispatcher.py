@@ -1,12 +1,8 @@
-"""The scheduled dispatcher and the runner's HTTP door."""
-
-import base64
-import json
+"""The scheduled dispatcher."""
 
 import pytest
 
 from common.spec_implementation import BLOCKED, Blocked, IMPLEMENTING, QUEUED, WATCHING
-from common.spec_implementation import broker as brokers
 from common.spec_implementation import dispatch, state
 from common.spec_implementation.github import Unavailable
 from src.handlers.FollowSpecImplementation import function as fn
@@ -20,15 +16,11 @@ class Workflow:
 
     def __init__(self, store, clock):
         self.store, self.clock, self.stopped = store, clock, []
-        self.model_id, self.key = "claude-test-model", "sk-the-real-key"
 
     def stop(self, run, blocked):
         self.stopped.append((run.spec_dir, blocked.step, blocked.reason))
         run.state, run.blocker = BLOCKED, blocked.as_dict()
         self.store.save(run)
-
-    def model_key(self):
-        return self.key
 
 
 @pytest.fixture
@@ -172,132 +164,6 @@ def test_a_state_nothing_is_connected_for_is_put_off_not_dropped(workflow, monke
     assert workflow.store.load(1001, "specs/a").due_at == clock() + 300
 
 
-# --- the runner's door --------------------------------------------------------
-
-
-class Broker:
-    def __init__(self):
-        self.asked, self.denied = [], None
-
-    def authenticate(self, held):
-        if self.denied or held != "the-job-token":
-            raise self.denied or brokers.Denied(401, "unauthorized")
-        return object(), {"job_id": "j1"}
-
-    def handle(self, method, path, held, body):
-        self.asked.append((method, path, held, body))
-        return 200, {"ok": True}
-
-
-def request(method, path, body=None, headers=None, encoded=False):
-    headers = {"Authorization": "Bearer the-job-token"} if headers is None else headers
-    raw = None if body is None else (body if isinstance(body, str) else json.dumps(body))
-    if encoded:
-        raw = base64.b64encode(raw.encode()).decode()
-    return {"httpMethod": method, "path": path, "requestContext": {"stage": "x"}, "body": raw,
-            "isBase64Encoded": encoded, "headers": headers}
-
-
-@pytest.fixture
-def door(workflow):
-    workflow.broker = Broker()
-    return workflow
-
-
-def test_a_runner_s_request_is_handed_to_the_broker_with_its_token(door):
-    answer = fn.http(door, request("POST", "/result", {"status": "blocked"}, encoded=True))
-    assert door.broker.asked == [("POST", "/result", "the-job-token", {"status": "blocked"})]
-    assert answer == {"statusCode": 200, "headers": {"Content-Type": "application/json"}, "body": '{"ok": true}'}
-    fn.http(door, request("GET", "/job", headers={}))
-    assert door.broker.asked[-1] == ("GET", "/job", None, None)  # the broker refuses it; nothing is assumed here
-
-
-def test_a_body_that_is_not_json_or_is_too_large_is_refused(door):
-    assert fn.http(door, request("POST", "/result", "not json"))["statusCode"] == 400
-    assert fn.http(door, request("POST", "/result", "x" * (fn.MAX_BODY_BYTES + 1)))["statusCode"] == 413
-    assert door.broker.asked == []
-
-
-def model_request(model="claude-test-model", headers=None, path="/model/v1/messages"):
-    held = {"x-api-key": "the-job-token", "anthropic-version": "2023-06-01", "anthropic-beta": "a-beta",
-            "X-Forwarded-For": "10.0.0.1", **(headers or {})}
-    return request("POST", path, {"model": model, "messages": [{"role": "user", "content": "SOURCE"}]}, held)
-
-
-def test_a_model_call_is_passed_on_with_the_key_the_runner_never_had(door):
-    sent = []
-
-    def send(path, headers, body, timeout):
-        sent.append((path, headers, json.loads(body)))
-        return 200, "text/event-stream", b"event: message_stop\n\n"
-
-    answer = fn.http(door, model_request(), send)
-    [(path, headers, body)] = sent
-    assert path == "/v1/messages" and body["model"] == "claude-test-model"
-    assert headers == {"x-api-key": "sk-the-real-key", "content-type": "application/json",
-                       "anthropic-version": "2023-06-01", "anthropic-beta": "a-beta"}
-    assert answer == {"statusCode": 200, "headers": {"Content-Type": "text/event-stream"},
-                      "body": "event: message_stop\n\n"}
-    assert "sk-the-real-key" not in json.dumps(answer)
-
-
-def test_only_a_job_s_runner_may_call_the_model_and_only_this_deployment_s_model(door):
-    def send(*_):
-        raise AssertionError("nothing may be sent")
-
-    assert fn.http(door, model_request(headers={"x-api-key": "sk-the-real-key"}), send)["statusCode"] == 401
-    assert fn.http(door, model_request(headers={"x-api-key": ""}), send)["statusCode"] == 401
-    assert json.loads(fn.http(door, model_request(model="another-model"), send)["body"]) == {
-        "error": "model_not_allowed"}
-    assert fn.http(door, model_request(path="/model/v1/files"), send)["statusCode"] == 404
-    assert fn.http(door, model_request(path="/model/v1/messages/../../admin"), send)["statusCode"] == 404
-    assert fn.http(door, {**model_request(), "httpMethod": "GET"}, send)["statusCode"] == 404
-    door.broker.denied = brokers.Denied(409, "wrong_job")
-    assert fn.http(door, model_request(), send)["statusCode"] == 409
-
-
-def test_a_model_call_that_fails_says_so_without_its_error(door):
-    def send(*_):
-        raise RuntimeError("the request body: SOURCE")
-
-    answer = fn.http(door, model_request(), send)
-    assert answer["statusCode"] == 502 and "SOURCE" not in answer["body"]
-    door.key = None
-    assert fn.http(door, model_request(), send)["statusCode"] == 503
-
-
-# --- what a runner is started with (spec 005) -----------------------------------
-
-
-class Ecs:
-    def __init__(self):
-        self.started = []
-
-    def run_task(self, **asked):
-        self.started.append(asked)
-        return {"tasks": [{"taskArn": "arn:task"}], "failures": []}
-
-
-def test_a_runner_is_given_its_job_and_nothing_of_the_app(monkeypatch):
-    held = {"GITHUB_APP_CLIENT_ID": "Iv23liSHARED", "GITHUB_APP_KEY_SECRET_ARN": "arn:shared-app-key"}
-    for name, value in {**held, "SPEC_RUNNER_CLUSTER": "cluster", "SPEC_RUNNER_TASK_DEFINITION": "task:1",
-                        "SPEC_RUNNER_SUBNETS": "subnet-a,subnet-b", "SPEC_RUNNER_SECURITY_GROUP": "sg-1",
-                        "SPEC_RUNNER_BROKER_URL": "https://broker.test/runner", "MODEL_ID": "claude-test-model",
-                        "SPEC_IMPLEMENTATION_BROKER_SECRET_ARN": "arn:broker"}.items():
-        monkeypatch.setenv(name, value)
-    ecs = Ecs()
-    assert fn.Fargate(ecs)({"job_id": "j1"}, "the-job-token") is True
-
-    [asked] = ecs.started
-    # No role is changed for the task, and its container is given three things.
-    assert asked["overrides"] == {"containerOverrides": [{"name": "runner", "environment": [
-        {"name": "BROKER_URL", "value": "https://broker.test/runner"},
-        {"name": "JOB_TOKEN", "value": "the-job-token"},
-        {"name": "MODEL_ID", "value": "claude-test-model"}]}]}
-    for never in (*held, *held.values(), "arn:broker", "PRIVATE KEY"):
-        assert never not in json.dumps(asked), never
-
-
 # --- the handler --------------------------------------------------------------
 
 
@@ -314,7 +180,7 @@ def test_with_the_feature_off_the_function_does_nothing(monkeypatch):
     assert fn.handler(TICK, Context())["statusCode"] == 404
 
 
-def test_an_event_that_is_neither_the_rule_nor_a_runner_is_refused(monkeypatch, workflow, seen):
+def test_an_event_that_is_not_the_rule_is_refused(monkeypatch, workflow, seen):
     monkeypatch.setenv("SPEC_IMPLEMENTATION_ENABLED", "true")
     monkeypatch.setenv(fn.ENV_RULE, RULE)
     monkeypatch.setattr(fn, "build", lambda: workflow)

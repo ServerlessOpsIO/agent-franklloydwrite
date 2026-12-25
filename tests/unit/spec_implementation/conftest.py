@@ -6,8 +6,8 @@ Nothing here reaches GitHub or AWS. There is:
 - a stand-in for GitHub that answers the calls the workflow makes, keeps every
   call, and fails the test on a call it does not know, a forced update, a
   write to the default branch or to a workflow file, and a merge;
-- a table and an artifact store held in memory;
-- a stand-in for the runner, which plays the target repository's skill from a
+- a table held in memory;
+- a stand-in for an attempt, which plays the target repository's skill from a
   script and records what it was asked to run;
 - a repository arranged as a finished Plan phase leaves it, and requests for it.
 
@@ -589,26 +589,6 @@ class MemoryTable:
         return runs, (list(page[-1]) if len(found) > limit else None)
 
 
-class MemoryArtifacts:
-    """The job artifacts, held in memory, with the addresses a runner is given for them."""
-
-    def __init__(self):
-        self.objects = {}
-
-    def put(self, key, data):
-        self.objects[key] = bytes(data)
-
-    def get(self, key, limit):
-        data = self.objects.get(key)
-        return None if data is None or len(data) > limit else data
-
-    def size(self, key):
-        return len(self.objects[key]) if key in self.objects else None
-
-    def url(self, key, method, seconds):
-        return f"https://artifacts.test/{method}/{key}?for={seconds}"
-
-
 class Notices:
     """What the requester was told outside a reply: (reply context, what, detail)."""
 
@@ -627,42 +607,66 @@ class Notices:
 
 
 class FakeRunner:
-    """The runner and, in it, the target repository's skill, played from a script.
+    """An attempt and, in it, the target repository's skill, played from a script.
 
-    The launcher hands it a job's token, as the real one hands it to a
-    container. `step` makes it do the next thing its script says, through the
-    broker, exactly as the real runner would. What it ran is kept in `invoked`.
+    It stands where the agent's executor does. A job is handed to it, as the
+    real one is given it to run apart from everything else. `step` makes it do
+    the next thing its script says, through the exchange, exactly as the real
+    attempt would. What it ran is kept in `invoked`.
     """
 
-    def __init__(self, github, broker_of):
+    def __init__(self, github, workflow_of):
         self.github = github
-        self._broker = broker_of
-        self.launched = []   # tokens, in the order jobs were launched
+        self._workflow = workflow_of
+        self.launched = []   # job IDs, in the order attempts were started
+        self.archives = []   # the checkout each was given
         self.invoked = []    # {"command", "mode", "branch", "checkout", "scope"}
         self.acks = []
         self.script = []
-        self.skill_present = None  # None: as the checkout has it
-        self._held = None          # the job as the runner last had it
+        self.checked = 0           # how often it was asked whether it can keep an attempt apart
+        self.cannot = None         # why it cannot, when it cannot
+        self.busy = False          # whether it is at work on another attempt
         self.refuse_launch = False
+        self.skill_present = None  # None: as the checkout has it
+        self._held = None          # the job as the attempt last had it
 
-    def launch(self, job, token):
+    # --- as the workflow sees it ---
+
+    def free(self):
+        return not self.busy
+
+    def check(self):
+        from common.spec_implementation import Blocked
+        self.checked += 1
+        if self.cannot:
+            raise Blocked("isolation", self.cannot)
+
+    def start(self, run, job, archive):
+        assert not self.busy and self.checked, "an attempt is started only where it can be kept apart"
         if self.refuse_launch:
             return False
-        self.launched.append(token)
+        self.launched.append(job["job_id"])
+        self.archives.append(archive)
         return True
+
+    # --- as a test plays it ---
+
+    def ask(self, what, body=None, job_id=None):
+        from common.spec_implementation.exchange import Exchange
+        return Exchange(self._workflow(), self.github.repo_id, SPEC_DIR, job_id or self.launched[-1]).ask(what, body)
 
     def will(self, *steps):
         self.script.extend(steps)
         return self
 
     def job(self):
-        status, job = self._broker().handle("GET", "/job", self.launched[-1], None)
-        assert status == 200, job
-        self._held = job
-        return job
+        answer = self.ask("job")
+        assert taken(answer), answer
+        self._held = answer["job"]
+        return self._held
 
     def invoke(self):
-        """Take the job and start the skill, as the runner does before any work."""
+        """Take the job and start the skill, as an attempt does before any work."""
         job = self.job()
         files = self.github.commits[job["checkout_sha"]]["files"]
         present = SKILL_PATH in files if self.skill_present is None else self.skill_present
@@ -674,27 +678,18 @@ class FakeRunner:
                       "invoked": True}
         self.invoked.append({"command": job["command"], "mode": job["mode"], "branch": job["branch"],
                              "checkout": job["checkout_sha"], "scope": job.get("scope")})
-        status, answer = self._broker().handle("POST", "/invoked", self.launched[-1],
-                                               {"job_id": job["job_id"], "invocation": invocation})
-        return status, answer
+        return self.ask("invoked", {"invocation": invocation})
 
     def step(self):
-        """Do the next thing the script says. Return the broker's (status, answer).
+        """Do the next thing the script says. Return the answer.
 
-        A runner that has its job goes on reporting for it, whether or not the
-        broker would still hand that job out.
+        An attempt that has its job goes on reporting for it, whether or not
+        that job would still be handed out.
         """
-        status, job = self._broker().handle("GET", "/job", self.launched[-1], None)
-        if status == 200:
-            self._held = job
+        answer = self.ask("job")
+        if taken(answer):
+            self._held = answer["job"]
         return self._result(self._held, self.script.pop(0))
-
-    def run(self):
-        """Start the skill and play the whole script. Return every answer."""
-        answers = [self.invoke()]
-        while self.script:
-            answers.append(self.step())
-        return answers
 
     def _result(self, job, step):
         files = self.github.commits[job["checkout_sha"]]["files"]
@@ -708,25 +703,25 @@ class FakeRunner:
                       "command": job["command"], "skill_path": SKILL_PATH, "invoked": True,
                       "skill_digest": hashlib.sha256(files.get(SKILL_PATH, "").encode()).hexdigest()})}
         if step.get("changes") is not None:
-            data = artifact(step["changes"])
-            name = f"checkpoint-{len(self.acks) + 1}.json"
-            status, where = self._broker().handle("POST", "/artifact", self.launched[-1], {"name": name})
-            assert status == 200, where
-            self._broker().artifacts.put(where["key"], step.get("uploaded", data))
-            result["artifact"] = {"key": where["key"], "digest": hashlib.sha256(data).hexdigest()}
+            result["changes"] = artifact(step["changes"]).decode()
         result.update(step.get("override", {}))
-        status, answer = self._broker().handle("POST", "/result", step.get("token", self.launched[-1]), result)
-        if status == 200 and answer.get("ack"):
+        answer = self.ask("result", result, step.get("job_id"))
+        if answer.get("ack"):
             self.acks.append(answer["ack"])
-        return status, answer
+        return answer
 
     def _parent(self, job):
         last = self.acks[-1] if self.acks else {}
         return last["sha"] if last.get("job_id") == job["job_id"] and last.get("sha") else job["expected_parent"]
 
 
+def taken(answer):
+    """Say whether the exchange took what an attempt told it."""
+    return "error" not in answer
+
+
 def artifact(changes):
-    """Return proposed changes as the runner uploads them: {path: text, or None to remove}."""
+    """Return proposed changes as an attempt hands them over: {path: text, or None to remove}."""
     entries = [{"path": path, "delete": True} if text is None else
                {"path": path, "content": base64.b64encode(text.encode()).decode()}
                for path, text in sorted(changes.items())]
@@ -780,11 +775,6 @@ def table():
 
 
 @pytest.fixture
-def artifacts():
-    return MemoryArtifacts()
-
-
-@pytest.fixture
 def notices():
     return Notices()
 
@@ -801,17 +791,14 @@ def app(github, clock):
 
 
 @pytest.fixture
-def workflow(github, app, clock, table, artifacts, notices):
-    """The coordinator, wired to the stand-ins. `workflow.runner` plays the runner."""
-    from common.spec_implementation import broker as brokers
+def workflow(github, app, clock, table, notices):
+    """The coordinator, wired to the stand-ins. `workflow.runner` plays the attempts."""
     from common.spec_implementation import state
     from common.spec_implementation.start import Workflow
 
     store = state.Store(table, clock)
-    runner = FakeRunner(github, lambda: wired.broker)
-    wired = Workflow(store=store, app=app, artifacts=artifacts, launch=runner.launch, notify=notices,
-                     clock=clock, repositories={SLUG}, secret=b"broker-secret-for-tests")
-    wired.broker = brokers.Broker(wired)
+    runner = FakeRunner(github, lambda: wired)
+    wired = Workflow(store=store, app=app, executor=runner, notify=notices, clock=clock, repositories={SLUG})
     wired.runner = runner
     return wired
 
@@ -843,7 +830,7 @@ def begun(workflow, requester, tick):
     """A run whose runner has started the repository's command and published nothing yet."""
     assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
     tick()
-    assert workflow.runner.invoke()[0] == 200
+    assert taken(workflow.runner.invoke())
     return workflow.runner
 
 
@@ -851,7 +838,7 @@ def begun(workflow, requester, tick):
 def opened(workflow, begun, github):
     """A run whose work is all pushed and whose pull request is open. Its checks are still to be followed."""
     answers = send(begun, first_group(), second_group(), complete())
-    assert answers[-1][0] == 200 and len(github.open_pulls()) == 1
+    assert taken(answers[-1]) and len(github.open_pulls()) == 1
     return begun
 
 
@@ -866,13 +853,11 @@ def look(tick, clock):
 
 def restarted(workflow):
     """The same deployment after its processes were replaced: nothing is kept but the table and GitHub."""
-    from common.spec_implementation import broker as brokers
     from common.spec_implementation import state
     from common.spec_implementation.start import Workflow
     again = Workflow(store=state.Store(workflow.store.table, workflow.clock), app=workflow.app,
-                     artifacts=workflow.artifacts, launch=workflow.launch, notify=workflow.notify,
-                     clock=workflow.clock, repositories=workflow.repositories, secret=workflow.secret)
-    again.broker = brokers.Broker(again)
+                     executor=workflow.executor, notify=workflow.notify, clock=workflow.clock,
+                     repositories=workflow.repositories)
     again.runner = workflow.runner
     return again
 
@@ -902,7 +887,7 @@ def kinds(github, workflow):
 
 def correct(runner, **more):
     """Have the runner of the job in hand start the command and hand over one correction."""
-    assert runner.invoke()[0] == 200
+    assert taken(runner.invoke())
     return send(runner, correction(**more))[0]
 
 
@@ -912,7 +897,7 @@ def correction(changes=None, **more):
 
 
 def send(runner, *steps):
-    """Have the runner report each step in turn. Return the broker's answers."""
+    """Have the attempt report each step in turn. Return the answers."""
     runner.will(*steps)
     return [runner.step() for _ in steps]
 

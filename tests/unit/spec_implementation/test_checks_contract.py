@@ -10,8 +10,8 @@ import pytest
 
 from common.spec_implementation import BLOCKED, CLOSED, PAUSED, READY, WATCHING
 from common.spec_implementation import journal as journals
-from conftest import (BRANCH, ISSUE, ISSUE_REQUEST, RESUME, SLUG, blocked, correct, correction, head_of, kinds,
-                      marks, restarted, send, the_run)
+from conftest import (BRANCH, ISSUE, ISSUE_REQUEST, RESUME, SLUG, blocked, correct, correction, head_of, kinds, marks,
+                      restarted, send, taken, the_run)
 
 HOUR = 60 * 60
 ACTIONS = 15368  # the app that reports the repository's checks
@@ -191,8 +191,8 @@ def test_a_required_failure_gets_one_correction_and_the_new_head_is_what_is_chec
     job = runner.job()
     assert (job["mode"], job["command"], job["checkout_sha"]) == ("ci_correction", "/speckit-implement", before)
     assert job["scope"]["reference"] == {"check": "build"}
-    status, answer = correct(runner)
-    assert status == 200 and answer["ack"]["sha"] == head(github) != before
+    answer = correct(runner)
+    assert taken(answer) and answer["ack"]["sha"] == head(github) != before
 
     run = the_run(workflow)
     last = run.commits[-1]
@@ -269,7 +269,7 @@ def test_a_correction_the_command_cannot_make_is_reported_and_not_tried_again(wo
     github.require("build")
     github.check(head(github), "build", "failure")
     look()
-    assert workflow.runner.invoke()[0] == 200
+    assert taken(workflow.runner.invoke())
     send(workflow.runner, blocked("validate", "tests_failed"))
 
     run = the_run(workflow)
@@ -287,9 +287,9 @@ def test_a_correction_github_refuses_to_take_is_not_published_and_not_tried_agai
     github.check(before, "build", "failure")
     look()
     github.fail(f"PATCH /repos/{SLUG}/git/refs", status=403)
-    status, answer = correct(workflow.runner)
+    answer = correct(workflow.runner)
 
-    assert (status, answer["blocker"]["step"], answer["blocker"]["reason"]) == (409, "push", "refused")
+    assert (answer["blocker"]["step"], answer["blocker"]["reason"]) == ("push", "refused")
     assert head(github) == before and len(corrections(workflow.runner)) == 1
     for _ in range(2):
         look()
@@ -331,9 +331,9 @@ def test_a_correction_for_another_check_than_the_one_that_failed_is_not_publishe
     github.check(head(github), "build", "failure")
     look()
     before = head(github)
-    assert workflow.runner.invoke()[0] == 200
-    [(status, answer)] = send(workflow.runner, correction(reference={"check": "lint"}))
-    assert (status, answer) == (400, {"error": "wrong_scope"}) and head(github) == before
+    assert taken(workflow.runner.invoke())
+    [answer] = send(workflow.runner, correction(reference={"check": "lint"}))
+    assert answer == {"error": "wrong_scope"} and head(github) == before
 
 
 # --- pull requests that are not as they were left ---------------------------------------

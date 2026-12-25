@@ -14,12 +14,12 @@ confirmation names, for a run that already exists.
 
 import pytest
 
-from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING
+from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING, QUEUED
 from common.spec_implementation import evidence as evidences
 from common.spec_implementation import github as transport
 from common.spec_implementation import jobs, resolve
 from conftest import (BRANCH, ERROR_TEXT, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, PLAN_PULL, REPO, RESUME,
-                      SKILL_PATH, SLUG, SPEC, SPEC_DIR, WORK_REQUEST, blocked, checkpoint)
+                      SKILL_PATH, SLUG, SPEC, SPEC_DIR, WORK_REQUEST, blocked, checkpoint, taken)
 
 SPEC_MD = f"{SPEC_DIR}/spec.md"
 BY_ISSUE = resolve.Request(ORG, REPO, issue_number=ISSUE)
@@ -503,16 +503,44 @@ def test_without_the_command_in_the_pinned_checkout_nothing_is_begun(workflow, r
     assert notices.codes() == ["blocked"]
 
 
-def test_the_runner_is_given_the_pinned_checkout_and_no_credential(workflow, requester, github, tick, artifacts):
+def test_the_runner_is_given_the_pinned_checkout_and_no_credential(workflow, requester, github, tick):
     run = started(workflow, requester, tick)
     job = workflow.runner.job()
     assert job["checkout_sha"] == run.main_sha and job["expected_parent"] == run.main_sha
     assert (job["run_id"], job["generation"], job["spec_dir"]) == (run.run_id, run.generation, SPEC_DIR)
     assert job["planned_task_ids"] == ["T001", "T002", "T003"]
-    assert artifacts.objects[run.job["checkout_key"]][:2] == b"\x1f\x8b"  # the checkout waits for it, as an archive
+    assert workflow.runner.archives[-1][:2] == b"\x1f\x8b"  # the checkout came with it, as an archive
     shown = repr(job) + repr(workflow.runner.launched)
-    for never in ("ghs_", "PRIVATE KEY", "broker-secret", "arn:secret"):
+    for never in ("ghs_", "PRIVATE KEY", "arn:secret"):
         assert never not in shown
+
+
+def test_where_an_attempt_cannot_be_kept_apart_nothing_is_begun_and_nothing_else_is_tried(
+        workflow, requester, github, tick, notices):
+    workflow.runner.cannot = "no_namespaces"
+    run = started(workflow, requester, tick)
+    assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("isolation", "no_namespaces")
+    assert github.writes() == [] and workflow.runner.launched == []  # no branch, no comment, no other way
+    assert notices.codes() == ["blocked"] and notices.sent[0][2]["confirmed"] == []
+
+
+def test_a_deployment_that_can_make_no_attempt_says_so_and_writes_nothing(workflow, requester, github, tick):
+    workflow.executor = None
+    run = started(workflow, requester, tick)
+    assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("launch", "attempt_unavailable")
+    assert github.writes() == []
+
+
+def test_a_run_that_finds_another_attempt_under_way_keeps_its_turn(workflow, requester, github, tick):
+    workflow.runner.busy = True
+    workflow.handle(ISSUE_REQUEST, requester)
+    before = the_run(workflow)
+    assert tick()["waiting"] == 1
+    run = the_run(workflow)
+    assert run.state == QUEUED and run.due_at == before.due_at and run.backoff == 0  # it is not put off
+    assert github.writes() == [] and workflow.runner.launched == []
+    workflow.runner.busy = False
+    assert tick()["advanced"] == 1 and len(workflow.runner.launched) == 1
 
 
 def test_a_job_that_was_accepted_and_never_started_the_command_is_not_a_start(workflow, requester, tick, notices, clock):
@@ -529,7 +557,7 @@ def test_a_job_that_was_accepted_and_never_started_the_command_is_not_a_start(wo
 def test_work_reported_without_starting_the_command_is_refused(workflow, requester, tick):
     started(workflow, requester, tick)
     workflow.runner.will(checkpoint(["T001"], {"src/cart.py": "TOTAL = 1\n"}))
-    assert workflow.runner.step() == (400, {"error": "not_invoked"})
+    assert workflow.runner.step() == {"error": "not_invoked"}
     assert the_run(workflow).state == IMPLEMENTING and the_run(workflow).commits == []
 
 
@@ -542,7 +570,7 @@ def test_the_command_s_own_refusal_is_reported_as_its_blocker(workflow, requeste
     assert the_run(workflow).planned_task_ids == []  # there was no baseline to take
     workflow.runner.invoke()
     workflow.runner.will(blocked("prerequisites", "tasks_missing"))
-    assert workflow.runner.step()[0] == 200
+    assert taken(workflow.runner.step())
     run = the_run(workflow)
     assert run.state == BLOCKED and run.blocker["step"] == "prerequisites" and run.blocker["reason"] == "tasks_missing"
     assert run.blocker["source"] == "skill"
@@ -562,8 +590,8 @@ def test_a_result_from_a_job_that_was_replaced_changes_nothing(workflow, request
     tick()
     assert the_run(workflow).state == IMPLEMENTING and len(workflow.runner.launched) == 2
     before = the_run(workflow).version
-    workflow.runner.will(blocked("validate", "still_failing", token=old))
-    assert workflow.runner.step() == (409, {"error": "wrong_job"})
+    workflow.runner.will(blocked("validate", "still_failing", job_id=old))
+    assert workflow.runner.step() == {"error": "wrong_job"}
     assert the_run(workflow).state == IMPLEMENTING and the_run(workflow).version == before
 
 
@@ -571,6 +599,6 @@ def test_a_runner_s_second_report_of_a_blocker_is_not_a_second_notice(workflow, 
     started(workflow, requester, tick)
     workflow.runner.invoke()
     workflow.runner.will(blocked("validate", "tests_failed"), blocked("validate", "tests_failed"))
-    assert workflow.runner.step()[0] == 200
-    assert workflow.runner.step() == (409, {"error": "finished"})
+    assert taken(workflow.runner.step())
+    assert workflow.runner.step() == {"error": "finished"}
     assert notices.codes() == ["started", "blocked"]

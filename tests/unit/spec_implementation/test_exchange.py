@@ -161,7 +161,7 @@ def test_a_blocker_met_before_the_command_could_start_is_taken(exchange, coordin
     ({"version": 2}, "wrong_version"), ({"status": "done"}, "wrong_status"),
     ({"task_ids": ["T001", "T001"]}, "bad_task_ids"), ({"task_ids": ["everything"]}, "bad_task_ids"),
     ({"expected_parent": "main"}, "bad_parent"), ({"validation": None}, "no_validation"),
-    ({"validation": {"passed": "yes"}}, "no_validation"), ({"changes": None}, "no_artifact"),
+    ({"validation": {"passed": "yes"}}, "no_validation"), ({"changes": None}, "no_changes"),
     ({"changes": {"src/cart.py": "x"}}, "bad_changes"), ({"changes": "\ud800"}, "bad_changes"),
     ({"reference": {"check": "build"}}, "wrong_scope"),
     ({"invocation": {"command": "/specify-implement", "invoked": True}}, "wrong_command"),

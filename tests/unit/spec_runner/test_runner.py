@@ -331,16 +331,6 @@ def test_a_job_that_is_not_this_runner_s_does_nothing(coordinator_factory, clock
     assert coordinator.calls == [("GET", "/job")] and not hasattr(session, "seen")
 
 
-def test_a_result_is_what_the_coordinator_s_contract_accepts(coordinator_factory, clock, tmp_path):
-    coordinator = coordinator_factory()
-    go(coordinator, clock, skill(total, receipt), tmp_path)
-    job = dict(coordinator.job, skill={"path": jobs.SKILL_PATHS[0], "digest": hashlib.sha256(SKILL.encode()).hexdigest()},
-               invoked={"at": 1})
-    for body in coordinator.results:
-        assert jobs.result(job, body)["status"] == body["status"]
-    assert jobs.invocation(job, coordinator.invocations[0]["invocation"])["command"] == "/speckit-implement"
-
-
 @pytest.fixture
 def coordinator_factory(clock):
     return lambda **more: Coordinator(clock, **more)

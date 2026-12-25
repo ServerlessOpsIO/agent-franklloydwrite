@@ -5,7 +5,7 @@ import json
 import pytest
 
 from conftest import (ISSUE_REQUEST, REVIEWER, WRITER, blocked, complete, correct, first_group, head_of, second_group,
-                      send, the_run)
+                      send, taken, the_run)
 
 ASK = "@implementer please add a regression test for the cart total"
 
@@ -65,7 +65,7 @@ def test_every_step_of_a_delivery_is_logged_by_what_it_came_to(workflow, request
     assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
     tick()
     runner = workflow.runner
-    assert runner.invoke()[0] == 200
+    assert taken(runner.invoke())
     send(runner, first_group(), second_group(), complete())
     github.check(head_of(github), "build", "failure")
     look()
@@ -76,7 +76,7 @@ def test_every_step_of_a_delivery_is_logged_by_what_it_came_to(workflow, request
     pull["reviewers"].append(dict(REVIEWER))
     asked = github.add_comment(pull["number"], ASK, REVIEWER)
     look()
-    assert runner.invoke()[0] == 200
+    assert taken(runner.invoke())
     pull["reviewers"].clear()
     send(runner, complete(changes={"src/cart.py": "TOTAL = 3\n"}))
     github.add_comment(pull["number"], ASK, WRITER)
@@ -86,7 +86,7 @@ def test_every_step_of_a_delivery_is_logged_by_what_it_came_to(workflow, request
     look()
 
     seen = events(lines)
-    order = ["issue_opening", "asked", "runner_started", "command_started", "unit_published", "unit_published", "work_complete",
+    order = ["issue_opening", "asked", "attempt_started", "command_started", "unit_published", "unit_published", "work_complete",
              "pull_request_opened", "correction_started", "correction_published", "ready_for_review",
              "request_discarded", "correction_started", "correction_published", "pull_request_closed"]
     at = -1
@@ -111,7 +111,7 @@ def test_a_stop_and_a_refused_correction_are_logged_with_their_step_and_reason(w
     github.require("build")
     github.check(head_of(github), "build", "failure")
     look()
-    assert workflow.runner.invoke()[0] == 200
+    assert taken(workflow.runner.invoke())
     send(workflow.runner, blocked("validate", "tests_failed"))
     look()
     github.push("feature/checkout-flow", {"src/other.py": "X = 1\n"})
