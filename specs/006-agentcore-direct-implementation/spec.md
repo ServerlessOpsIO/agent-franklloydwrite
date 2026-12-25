@@ -16,6 +16,8 @@
 
 - Q: What should happen to unfinished implementation requests when the separate runner is removed? → A: No special cutover requirement for existing runner jobs; the agent is not in widespread use.
 
+- Q: If the issue confirms that a pull request is ready but Slack does not confirm delivery, when should the agent try sending the completion notice again? → A: Retry automatically up to a set limit, only when the agent can confirm the notice was not delivered, without repeating implementation.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Request implementation and receive work ready for review (Priority: P1)
@@ -37,7 +39,7 @@ As the agent owner, I want to ask the agent in Slack to implement a planned spec
 ### Edge Cases
 
 - A repeat request for a spec with an existing implementation branch or open pull request follows the existing explicit-resume rules; it does not automatically open another pull request.
-- If the issue completion update is confirmed but Slack delivery fails, the pull request and issue update remain in place. The notice is not counted as delivered, and the agent does not restart implementation to deliver it.
+- If the issue completion update is confirmed but the Slack notice is confirmed undelivered, the pull request and issue update remain in place, and the agent retries only the notice, up to the set limit. If delivery is uncertain, the agent does not treat the notice as delivered or retry it while its delivery status remains uncertain.
 - If the agent cannot confirm a required issue update, it follows the existing milestone reporting and retry rules without treating the pull request as proof of completion.
 
 ## Requirements *(mandatory)*
@@ -50,7 +52,7 @@ As the agent owner, I want to ask the agent in Slack to implement a planned spec
 - **FR-004**: For a fresh successful request, the agent MUST publish the completed changes and open one new pull request for the requested spec, following existing review and branch protections. It MUST NOT merge the pull request as part of implementation.
 - **FR-005**: The agent MUST post a completion update on the issue used to request the work, linking the implementation pull request, only after the changes are published, the pull request is open, and required checks have passed or none apply.
 - **FR-006**: The agent MUST send the requester a Slack completion update identifying the completed work, linking its pull request, and stating that it is ready for review. It MUST NOT send that notice until the existing completion conditions, including confirmation of required issue updates, are met.
-- **FR-007**: When a blocker prevents a required step from succeeding, the agent MUST identify the blocked step and reason to the requester in Slack without claiming completion. A Slack delivery failure MUST NOT trigger reimplementation or duplicate repository work.
+- **FR-007**: When a blocker prevents a required step from succeeding, the agent MUST identify the blocked step and reason to the requester in Slack without claiming completion. A Slack delivery failure MUST NOT trigger reimplementation or duplicate repository work. After the issue completion update is confirmed, the agent MUST retry the Slack completion notice automatically up to a set retry limit, and only when it can confirm the notice was not delivered.
 
 - **FR-008**: Repository implementation commands MUST NOT be able to access agent credentials or unrelated workspaces. These commands MAY have general outbound network access, without a restriction to explicitly approved services.
 
