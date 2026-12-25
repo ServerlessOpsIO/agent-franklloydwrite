@@ -16,6 +16,7 @@ before any of it is published.
 There is no credential in a job and no place for one in a result.
 """
 
+import hashlib
 import re
 import uuid
 
@@ -71,15 +72,35 @@ def issue(run, mode, checkout_sha, skill, now, scope=None, seconds=JOB_SECONDS):
     }
 
 
-def public(job, expected_parent, checkout_url):
-    """Return a job as its runner sees it."""
+def public(job, expected_parent, checkout_url=None):
+    """Return a job as the attempt at it sees it."""
     shown = {name: job[name] for name in (
         "version", "job_id", "run_id", "generation", "lease_epoch", "repository", "spec_dir", "branch",
         "command", "mode", "checkout_sha", "scope", "planned_task_ids", "expires_at")}
-    shown.update(expected_parent=expected_parent, checkout_url=checkout_url,
-                 max_artifact_bytes=MAX_ARTIFACT_BYTES, invoked=bool(job.get("invoked")),
+    if checkout_url is not None:
+        shown["checkout_url"] = checkout_url
+    shown.update(expected_parent=expected_parent, max_artifact_bytes=MAX_ARTIFACT_BYTES,
+                 invoked=bool(job.get("invoked")),
                  acks=[dict(ack) for ack in job.get("acks", [])])
     return shown
+
+
+def proposal(text):
+    """Return (the bytes of proposed changes, what is kept of them), or raise Rejected.
+
+    Only their digest is kept. It is made here, from what was handed over.
+    """
+    if not isinstance(text, str):
+        raise Rejected("bad_changes")
+    if len(text) > MAX_ARTIFACT_BYTES:
+        raise Rejected("too_large")
+    try:
+        data = text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise Rejected("bad_changes") from None
+    if len(data) > MAX_ARTIFACT_BYTES:
+        raise Rejected("too_large")
+    return data, {"digest": hashlib.sha256(data).hexdigest()}
 
 
 def _code(value):
@@ -136,7 +157,7 @@ def result(job, body):
     checked = {"version": VERSION, "status": status, "task_ids": list(task_ids), "reference": reference,
                "job_id": body.get("job_id"), "run_id": body.get("run_id"),
                "generation": body.get("generation"), "lease_epoch": body.get("lease_epoch"),
-               "expected_parent": None, "validation": None, "blocker": None, "artifact": None}
+               "expected_parent": None, "validation": None, "blocker": None, "artifact": None, "proposal": None}
 
     if status == BLOCKED:
         blocker = body.get("blocker")
@@ -160,6 +181,8 @@ def result(job, body):
     if not isinstance(validation, dict) or type(validation.get("passed")) is not bool:
         raise Rejected("no_validation")
     checked["validation"] = {"passed": validation["passed"]}
+    if body.get("changes") is not None:
+        checked["proposal"], checked["artifact"] = proposal(body["changes"])
     held = body.get("artifact")
     if held is not None:
         if not isinstance(held, dict) or not isinstance(held.get("key"), str) \
