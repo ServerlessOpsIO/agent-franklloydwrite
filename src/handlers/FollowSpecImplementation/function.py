@@ -1,7 +1,9 @@
 '''Wake the agent to follow spec implementations that are under way
 
-This function is called by the scheduled rule, every few minutes, and treats
-anything else as not for it. It does one thing: it calls the agent, in a
+This function is called by the scheduled rule, every few minutes, and by the
+rule for the agent's own word that a run was just queued
+(common/spec_implementation/nudge.py). It treats anything else as not for it.
+It does one thing, the same for both: it calls the agent, in a
 runtime session of its own, with a signed wake-up that says "look at what is
 due" (common/spec_implementation/wakeup.py). The agent finds the work in its
 own table and does it.
@@ -27,7 +29,7 @@ from aws_lambda_powertools.logging import Logger
 from botocore.config import Config
 
 import common.spec_implementation as si
-from common.spec_implementation import logs, wakeup
+from common.spec_implementation import logs, nudge, wakeup
 
 LOGGER = Logger(utc=True)
 
@@ -104,7 +106,7 @@ def handler(event: Dict[str, Any], _context: Any) -> Dict[str, Any]:
     '''Event handler'''
     if not si.enabled():
         return {'outcome': 'disabled'}
-    if not is_tick(event):
+    if not (is_tick(event) or nudge.is_one(event)):
         # Anything else is not this function's to act on: no target is ever taken from an event.
         logs.outcome('event_refused')
         return {'outcome': 'event_refused'}
