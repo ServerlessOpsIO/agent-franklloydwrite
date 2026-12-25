@@ -61,7 +61,7 @@
 
 ## Ambiguities & Conflicts
 
-- [ ] CHK028 Is the threshold for saying the original requester was previously notified defined consistently when the old ready notice has an uncertain delivery outcome and a correction supersedes it? [Ambiguity, Spec §User Story 1, scenario 6 and §FR-009; Data model §Run and notice lifecycles]
+- [x] CHK028 Is the threshold for saying the original requester was previously notified defined consistently when the old ready notice has an uncertain delivery outcome and a correction supersedes it? [Ambiguity, Spec §User Story 1, scenario 6 and §FR-009; Data model §Run and notice lifecycles]
 - [x] CHK029 Is it clear which readiness conditions must be re-established before a retry, and how unresolved issue confirmation and unresolved Slack delivery differ in their effect on requester-facing status? [Ambiguity, Spec §FR-005–FR-007; Contract §Slack notice delivery semantics; Data model §Run and notice lifecycles]
 
 ## Notes
