@@ -8,6 +8,12 @@
 
 **Input**: The agent owner wants the AgentCore instance to perform Spec Kit implementation itself, without dispatching to a separate runner, while still delivering a pull request, an issue update, and a Slack completion notice.
 
+## Clarifications
+
+### Session 2026-12-25
+
+- Q: When AgentCore runs a repository's implementation commands directly, which limits from the separate runner must still apply? → A: Keep agent credentials and unrelated workspaces out of reach of repository implementation commands, but allow general outbound network access.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Request implementation and receive work ready for review (Priority: P1)
@@ -44,6 +50,8 @@ As the agent owner, I want to ask the agent in Slack to implement a planned spec
 - **FR-006**: The agent MUST send the requester a Slack completion update identifying the completed work, linking its pull request, and stating that it is ready for review. It MUST NOT send that notice until the existing completion conditions, including confirmation of required issue updates, are met.
 - **FR-007**: When a blocker prevents a required step from succeeding, the agent MUST identify the blocked step and reason to the requester in Slack without claiming completion. A Slack delivery failure MUST NOT trigger reimplementation or duplicate repository work.
 
+- **FR-008**: Repository implementation commands MUST NOT be able to access agent credentials or unrelated workspaces. These commands MAY have general outbound network access, without a restriction to explicitly approved services.
+
 ### Key Entities *(include if feature involves data)*
 
 - **Implementation request**: The authorized Slack request that identifies one GitHub issue and its planned spec.
@@ -59,6 +67,7 @@ As the agent owner, I want to ask the agent in Slack to implement a planned spec
 - **SC-002**: In every successful fresh-request acceptance test, the requester can find three matching results without resubmitting the request: one new pull request containing the requested changes, a completion update on the originating issue, and a completion notice in the requesting conversation. Both updates identify the same pull request as ready for review, not merged.
 - **SC-003**: In all acceptance tests where a mandatory step is blocked, required checks are unresolved, or a required issue update is unconfirmed, there are zero false completion notices. When a blocker stops progress and messaging is available, the requester can identify which step stopped and why from the notice.
 - **SC-004**: Across the no-issue, unauthorized-requester, unapproved-repository, and unverified-Plan-without-override test cases, zero implementations start.
+- **SC-005**: In direct-execution isolation tests, repository implementation commands cannot read agent credentials or access unrelated workspaces. Those commands are not restricted to an approved list of outbound services.
 
 ## Assumptions
 
