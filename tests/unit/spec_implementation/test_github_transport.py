@@ -1,6 +1,7 @@
 """The workflow's own way to GitHub: what it may ask, and how an answer is read."""
 
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,18 +33,19 @@ def test_the_app_asks_for_its_own_rights_and_the_publisher_s_are_as_they_were(hu
 
 @pytest.fixture
 def deployed(monkeypatch, github, table, clock):
-    """What both coordinator functions are deployed with, and the function's own factory to use it."""
+    """What the agent is deployed with, and its own factory of the workflow that a wake-up uses."""
+    import implementation
     from fake_github import Deployment
     from common.spec_implementation import dispatch
-    from src.handlers.FollowSpecImplementation import function as fn
     clock.now = time.time()  # the workflow a deployment makes reads the real time
     deployment = Deployment(monkeypatch, github, clock)
     monkeypatch.setenv("GITHUB_ORG", ORG)
     monkeypatch.setenv("SPEC_IMPLEMENTATION_TABLE", "records")
     monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", SLUG)
     monkeypatch.setattr(state, "DynamoTable", lambda name: table)
-    monkeypatch.setattr(fn, "_workflow", None)
-    deployment.build, deployment.tick = fn.build, dispatch.tick
+    monkeypatch.setattr(implementation, "_worker", None)
+    deployment.build = lambda: implementation.worker(SimpleNamespace)  # an attempt is played, where there is one
+    deployment.tick = dispatch.tick
     return deployment
 
 

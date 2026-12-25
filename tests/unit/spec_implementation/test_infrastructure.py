@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from common.spec_implementation import dispatch, jobs
+from src.handlers.FollowSpecImplementation import function as follow
 
 ROOT = Path(__file__).resolve().parents[3]
 MINE = ("Spec", "ServeSpec", "FollowSpec")
@@ -43,7 +44,7 @@ def mine(template):
 
 READY = {"GitHubAppClientId": "Iv23liSHARED", "GitHubAppPrivateKey": "a2V5", "SpecImplementationEnabled": "true",
          "SpecImplementationRepositories": "ExampleOrg/shop", "SpecRunnerTag": "abc123"}
-COORDINATORS = ("FollowSpecImplementationFunction", "ServeSpecRunnerFunction")
+COORDINATORS = ("ServeSpecRunnerFunction",)
 
 
 def _holds(template, condition, given):
@@ -225,10 +226,24 @@ def test_a_wake_up_and_a_person_are_signed_for_with_different_secrets(template):
         assert "SpecImplementationIngressSecret" not in _refs(resources[function])
 
 
-def test_both_coordinators_are_the_same_program(mine):
-    follow, serve = (mine[name]["Properties"] for name in COORDINATORS)
-    assert follow["CodeUri"] == serve["CodeUri"] == "./src/handlers/FollowSpecImplementation"
-    assert follow["Handler"] == serve["Handler"] == "function.handler"
+def test_the_schedule_can_wake_this_agent_and_do_nothing_else(template):
+    function = template["Resources"]["FollowSpecImplementationFunction"]["Properties"]
+    statements = [statement for statement, _ in _statements(function)]
+    assert {statement["Action"]: statement["Resource"] for statement in statements} == {
+        "secretsmanager:GetSecretValue": {"Ref": "SpecImplementationWakeupSecret"},
+        "bedrock-agentcore:InvokeAgentRuntime": [
+            {"GetAtt": "AgentRuntime.AgentRuntimeArn"},
+            {"Sub": "${AgentRuntime.AgentRuntimeArn}/runtime-endpoint/*"}]}
+    assert set(function["Environment"]["Variables"]) == {
+        "SPEC_IMPLEMENTATION_ENABLED", "SPEC_IMPLEMENTATION_TICK_RULE_ARN", "SPEC_IMPLEMENTATION_WAKEUP_SECRET_ARN",
+        "AGENT_RUNTIME_ARN"}
+    assert "Events" not in function  # it has no address anyone can call
+
+
+def test_a_wake_up_is_waited_for_and_never_repeated(template):
+    function = template["Resources"]["FollowSpecImplementationFunction"]["Properties"]
+    assert function["EventInvokeConfig"]["MaximumRetryAttempts"] == 0
+    assert dispatch.TICK_SECONDS < follow.WAIT_SECONDS < function["Timeout"] < 5 * 60
 
 
 # --- the workflow's own resources ---------------------------------------------------
@@ -304,21 +319,6 @@ def test_the_runner_s_network_has_no_way_out(template, mine):
     assert services == ["api", "dkr", "execute-api", "logs", "s3"]  # the registry, logs, artifacts, the broker
 
 
-def _allowed(function):
-    return json.dumps(function["Properties"]["Policies"])
-
-
-def test_only_the_dispatcher_starts_runners_and_only_the_broker_holds_the_model_key(mine):
-    follow, serve = mine["FollowSpecImplementationFunction"], mine["ServeSpecRunnerFunction"]
-    assert "ecs:RunTask" in _allowed(follow) and "ecs:RunTask" not in _allowed(serve)
-    assert "AnthropicApiKeyStore" in _allowed(serve) and "AnthropicApiKeyStore" not in _allowed(follow)
-    assert "Events" not in follow["Properties"]  # the dispatcher has no address anyone can call
-    for function in (follow, serve):
-        allowed = _allowed(function)
-        for never in ('"*"', "iam:Create", "ecs:*", "s3:*", "dynamodb:*", "secretsmanager:*", "dynamodb:Scan"):
-            assert never not in allowed, never
-
-
 def test_the_tick_is_every_five_minutes_and_is_the_rule_the_function_acts_on(mine):
     rule = mine["SpecImplementationTickRule"]["Properties"]
     assert rule["ScheduleExpression"] == "rate(5 minutes)" and "Input" not in json.dumps(rule)
@@ -340,5 +340,4 @@ def test_artifacts_expire_and_records_are_kept(mine):
 
 def test_the_function_is_packaged_with_what_it_imports():
     wanted = (ROOT / "src/handlers/FollowSpecImplementation/requirements.txt").read_text().split()
-    for name in ("src/common/", "aws_lambda_powertools", "pyjwt", "cryptography", "slack_sdk"):
-        assert name in wanted
+    assert wanted == ["-e", "src/common/", "aws_lambda_powertools", "boto3"]

@@ -5,10 +5,6 @@ import pytest
 from common.spec_implementation import BLOCKED, Blocked, IMPLEMENTING, QUEUED, WATCHING
 from common.spec_implementation import dispatch, logs, state
 from common.spec_implementation.github import Unavailable
-from src.handlers.FollowSpecImplementation import function as fn
-
-RULE = "arn:aws:events:us-east-1:012345678910:rule/stack-spec-implementation-tick"
-TICK = {"source": "aws.events", "detail-type": "Scheduled Event", "resources": [RULE], "detail": {}}
 
 
 class Workflow:
@@ -60,18 +56,6 @@ def test_a_tick_advances_the_runs_that_are_due_and_no_others(workflow, seen, clo
     clock.advance(301)
     dispatch.tick(workflow)
     assert seen == ["specs/a", "specs/a"]
-
-
-def test_a_tick_takes_its_work_from_the_table_and_nothing_from_the_event(monkeypatch):
-    monkeypatch.setenv(fn.ENV_RULE, RULE)
-    assert fn.is_tick(TICK)
-    assert dispatch.tick.__code__.co_varnames[:3] == ("workflow", "limit", "seconds")  # no event reaches it
-    for other in ({**TICK, "resources": ["arn:aws:events:us-east-1:012345678910:rule/another"]},
-                  {**TICK, "resources": [RULE, "arn:another"]}, {**TICK, "source": "a.person"},
-                  {**TICK, "detail-type": "sdd-implement"}, {"target": "ExampleOrg/shop:specs/x"}, {}):
-        assert not fn.is_tick(other)
-    monkeypatch.delenv(fn.ENV_RULE)
-    assert not fn.is_tick(TICK)
 
 
 def test_a_run_another_worker_holds_is_left_alone(workflow, seen):
@@ -163,30 +147,3 @@ def test_a_state_nothing_is_connected_for_is_put_off_not_dropped(workflow, monke
     monkeypatch.setattr(dispatch, "HANDLERS", {})
     assert dispatch.tick(workflow)["deferred"] == 1
     assert workflow.store.load(1001, "specs/a").due_at == clock() + 300
-
-
-# --- the handler --------------------------------------------------------------
-
-
-class Context:
-    function_name = "FollowSpecImplementation"
-    memory_limit_in_mb = 128
-    invoked_function_arn = "arn:aws:lambda:us-east-1:012345678910:function:FollowSpecImplementation"
-    aws_request_id = "00000000-0000-0000-0000-000000000000"
-
-
-def test_with_the_feature_off_the_function_does_nothing(monkeypatch):
-    monkeypatch.delenv("SPEC_IMPLEMENTATION_ENABLED", raising=False)
-    monkeypatch.setattr(fn, "build", lambda: (_ for _ in ()).throw(AssertionError("nothing is built")))
-    assert fn.handler(TICK, Context())["statusCode"] == 404
-
-
-def test_an_event_that_is_not_the_rule_is_refused(monkeypatch, workflow, seen):
-    monkeypatch.setenv("SPEC_IMPLEMENTATION_ENABLED", "true")
-    monkeypatch.setenv(fn.ENV_RULE, RULE)
-    monkeypatch.setattr(fn, "build", lambda: workflow)
-    add(workflow, "a")
-    forged = {"source": "aws.events", "detail-type": "Scheduled Event", "resources": ["arn:another"],
-              "target": "ExampleOrg/shop:specs/a", "prompt": "sdd-implement ExampleOrg/shop:specs/a"}
-    assert fn.handler(forged, Context())["statusCode"] == 400 and seen == []
-    assert fn.handler(TICK, Context())["advanced"] == 1 and seen == ["specs/a"]

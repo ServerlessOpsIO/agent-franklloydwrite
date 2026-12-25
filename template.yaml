@@ -1215,18 +1215,21 @@ Resources:
       LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-ServeSpecRunner'
       RetentionInDays: 30
 
-  # The scheduled dispatcher. Every five minutes it takes the runs that are due
-  # a step further: it starts a queued run, follows a pull request's checks and
-  # its review comments. It is the only part that starts a runner. It holds no
-  # model key.
+  # The schedule's caller. Every five minutes it wakes this stack's agent, which
+  # finds the runs that are due and takes them a step further. It can do that
+  # and nothing else: it cannot read a record, GitHub, Slack or a model.
   FollowSpecImplementationFunction:
     Type: AWS::Serverless::Function
     Condition: ImplementSpecs
     Properties:
       CodeUri: ./src/handlers/FollowSpecImplementation
       Handler: function.handler
-      Timeout: 290
-      MemorySize: 1024
+      # It waits up to 240 seconds for the agent's counts.
+      Timeout: 260
+      # A call that failed is not repeated: the next tick finds what is due.
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+        MaximumEventAgeInSeconds: 240
       LoggingConfig:
         LogGroup: !Ref FollowSpecImplementationFunctionLogGroup
       Environment:
@@ -1235,75 +1238,23 @@ Resources:
           # The one rule whose events this function acts on. Written out, not
           # referred to, because the rule refers to the function.
           SPEC_IMPLEMENTATION_TICK_RULE_ARN: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${AWS::StackName}-spec-tick'
-          SPEC_IMPLEMENTATION_TABLE: !Ref SpecImplementationTable
-          SPEC_IMPLEMENTATION_ARTIFACT_BUCKET: !Ref SpecImplementationArtifacts
-          SPEC_IMPLEMENTATION_REPOSITORIES: !Ref SpecImplementationRepositories
-          GITHUB_APP_CLIENT_ID: !Ref GitHubAppClientId
-          GITHUB_APP_KEY_SECRET_ARN: !Ref GitHubAppKeyStore
-          SPEC_IMPLEMENTATION_BROKER_SECRET_ARN: !Ref SpecImplementationBrokerSecret
-          SPEC_IMPLEMENTATION_PROTECTED_PATHS: !Ref SpecImplementationProtectedPaths
-          GITHUB_ORG: !Ref GitHubOrg
-          MODEL_ID: !Ref ModelId
-          SLACK_BOT_TOKEN_SECRET_ARN: !If [ImplementSpecsFromSlack, !Ref SlackBotTokenStore, !Ref AWS::NoValue]
-          SPEC_RUNNER_CLUSTER: !GetAtt SpecRunnerCluster.Arn
-          SPEC_RUNNER_TASK_DEFINITION: !Ref SpecRunnerTaskDefinition
-          SPEC_RUNNER_SUBNETS: !Join [',', [!Ref SpecRunnerSubnetA, !Ref SpecRunnerSubnetB]]
-          SPEC_RUNNER_SECURITY_GROUP: !Ref SpecRunnerSecurityGroup
-          SPEC_RUNNER_BROKER_URL: !Sub 'https://${SpecRunnerApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/runner'
+          SPEC_IMPLEMENTATION_WAKEUP_SECRET_ARN: !Ref SpecImplementationWakeupSecret
+          AGENT_RUNTIME_ARN: !GetAtt AgentRuntime.AgentRuntimeArn
       Policies:
         - Version: '2012-10-17'
           Statement:
-            - Sid: Records
-              Effect: Allow
-              Action:
-                - dynamodb:GetItem
-                - dynamodb:PutItem
-                - dynamodb:DeleteItem
-                - dynamodb:Query
-              Resource:
-                - !GetAtt SpecImplementationTable.Arn
-                - !Sub '${SpecImplementationTable.Arn}/index/due'
-            - Sid: Artifacts
-              Effect: Allow
-              Action:
-                - s3:GetObject
-                - s3:PutObject
-              Resource: !Sub '${SpecImplementationArtifacts.Arn}/jobs/*'
-            - Sid: ArtifactSizes
-              Effect: Allow
-              Action: s3:ListBucket
-              Resource: !GetAtt SpecImplementationArtifacts.Arn
-            - Sid: Secrets
+            - Sid: WakeupSecret
               Effect: Allow
               Action: secretsmanager:GetSecretValue
-              Resource:
-                - !Ref GitHubAppKeyStore
-                - !Ref SpecImplementationBrokerSecret
-            - !If
-              - ImplementSpecsFromSlack
-              - Sid: BotToken
-                Effect: Allow
-                Action: secretsmanager:GetSecretValue
-                Resource: !Ref SlackBotTokenStore
-              - !Ref AWS::NoValue
-            # It may start this stack's runner task, in this stack's cluster,
-            # and hand the task its two roles, and nothing else of ECS.
-            - Sid: StartRunner
+              Resource: !Ref SpecImplementationWakeupSecret
+            # The runtime and its endpoints: InvokeAgentRuntime is checked
+            # against both.
+            - Sid: WakeTheAgent
               Effect: Allow
-              Action: ecs:RunTask
-              Resource: !Ref SpecRunnerTaskDefinition
-              Condition:
-                ArnEquals:
-                  ecs:cluster: !GetAtt SpecRunnerCluster.Arn
-            - Sid: PassRunnerRoles
-              Effect: Allow
-              Action: iam:PassRole
+              Action: bedrock-agentcore:InvokeAgentRuntime
               Resource:
-                - !GetAtt SpecRunnerExecutionRole.Arn
-                - !GetAtt SpecRunnerTaskRole.Arn
-              Condition:
-                StringEquals:
-                  iam:PassedToService: ecs-tasks.amazonaws.com
+                - !GetAtt AgentRuntime.AgentRuntimeArn
+                - !Sub '${AgentRuntime.AgentRuntimeArn}/runtime-endpoint/*'
 
   FollowSpecImplementationFunctionLogGroup:
     Type: AWS::Logs::LogGroup
