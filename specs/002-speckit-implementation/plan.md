@@ -8,7 +8,7 @@
 
 ## Summary
 
-Add `sdd-implement` as a conversational workflow that resolves the same spec and GitHub issue from either entry point, verifies both independent Plan checks, and invokes the exact target repository `/specify-implement` command on the issue-type branch. A durable coordinator, isolated checkout runner, and trusted GitHub publisher deliver task-based commits and open the PR only after delivery. Scheduled follow-up attempts bounded corrections for required CI failures, reports optional failures without automatically fixing them, and handles authorized review directives without merging or treating PR text as general instructions.
+Add `sdd-implement` as a conversational workflow that resolves the same spec and GitHub issue from either entry point, verifies both independent Plan checks, and invokes the exact target repository `/speckit-implement` command on the issue-type branch. A durable coordinator, isolated checkout runner, and trusted GitHub publisher deliver task-based commits and open the PR only after delivery. Scheduled follow-up attempts bounded corrections for required CI failures, reports optional failures without automatically fixing them, and handles authorized review directives without merging or treating PR text as general instructions.
 
 ## Technical Context
 
