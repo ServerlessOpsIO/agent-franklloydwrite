@@ -266,6 +266,38 @@ def test_a_model_call_that_fails_says_so_without_its_error(door):
     assert fn.http(door, model_request(), send)["statusCode"] == 503
 
 
+# --- what a runner is started with (spec 005) -----------------------------------
+
+
+class Ecs:
+    def __init__(self):
+        self.started = []
+
+    def run_task(self, **asked):
+        self.started.append(asked)
+        return {"tasks": [{"taskArn": "arn:task"}], "failures": []}
+
+
+def test_a_runner_is_given_its_job_and_nothing_of_the_app(monkeypatch):
+    held = {"GITHUB_APP_CLIENT_ID": "Iv23liSHARED", "GITHUB_APP_KEY_SECRET_ARN": "arn:shared-app-key"}
+    for name, value in {**held, "SPEC_RUNNER_CLUSTER": "cluster", "SPEC_RUNNER_TASK_DEFINITION": "task:1",
+                        "SPEC_RUNNER_SUBNETS": "subnet-a,subnet-b", "SPEC_RUNNER_SECURITY_GROUP": "sg-1",
+                        "SPEC_RUNNER_BROKER_URL": "https://broker.test/runner", "MODEL_ID": "claude-test-model",
+                        "SPEC_IMPLEMENTATION_BROKER_SECRET_ARN": "arn:broker"}.items():
+        monkeypatch.setenv(name, value)
+    ecs = Ecs()
+    assert fn.Fargate(ecs)({"job_id": "j1"}, "the-job-token") is True
+
+    [asked] = ecs.started
+    # No role is changed for the task, and its container is given three things.
+    assert asked["overrides"] == {"containerOverrides": [{"name": "runner", "environment": [
+        {"name": "BROKER_URL", "value": "https://broker.test/runner"},
+        {"name": "JOB_TOKEN", "value": "the-job-token"},
+        {"name": "MODEL_ID", "value": "claude-test-model"}]}]}
+    for never in (*held, *held.values(), "arn:broker", "PRIVATE KEY"):
+        assert never not in json.dumps(asked), never
+
+
 # --- the handler --------------------------------------------------------------
 
 
