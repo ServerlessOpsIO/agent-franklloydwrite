@@ -18,6 +18,8 @@
 
 - Q: If the issue confirms that a pull request is ready but Slack does not confirm delivery, when should the agent try sending the completion notice again? → A: Retry automatically up to a set limit, only when the agent can confirm the notice was not delivered, without repeating implementation.
 
+- Q: After an authorized review correction makes a pull request ready again, what follow-up should the original requester receive in Slack? → A: Notify the original requester in Slack both when readiness is withdrawn and when it is confirmed again.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Request implementation and receive work ready for review (Priority: P1)
@@ -35,6 +37,8 @@ As the agent owner, I want to ask the agent in Slack to implement a planned spec
 3. **Given** implementation stops because a required capability is unavailable or publishing fails, **when** the agent reports the blocker, **then** the requester sees in Slack which step stopped and why, with no success claim or dispatch to a fallback runner.
 4. **Given** required checks are still pending, have failed, or cannot be verified, or the required issue updates cannot be confirmed, **when** the agent reports the state of the work, **then** it does not send a Slack completion notice. An already opened pull request does not by itself count as completion.
 5. **Given** a request contains only a repository-spec path, is unauthorized, targets a repository outside the approved set, or has an unverified Plan and no permitted override, **when** the agent receives the request, **then** it does not start implementation and responds according to the existing request and authorization rules.
+
+6. **Given** the original requester was notified that the pull request was ready for review, **when** an authorized review correction causes readiness to be withdrawn and later confirmed again, **then** the original requester receives a Slack notice at each transition for the same pull request. The renewed readiness notice follows the existing completion conditions.
 
 ### Edge Cases
 
@@ -55,6 +59,8 @@ As the agent owner, I want to ask the agent in Slack to implement a planned spec
 - **FR-007**: When a blocker prevents a required step from succeeding, the agent MUST identify the blocked step and reason to the requester in Slack without claiming completion. A Slack delivery failure MUST NOT trigger reimplementation or duplicate repository work. After the issue completion update is confirmed, the agent MUST retry the Slack completion notice automatically up to a set retry limit, and only when it can confirm the notice was not delivered.
 
 - **FR-008**: Repository implementation commands MUST NOT be able to access agent credentials or unrelated workspaces. These commands MAY have general outbound network access, without a restriction to explicitly approved services.
+
+- **FR-009**: For an authorized review correction, the agent MUST notify the original requester in Slack when readiness for review is withdrawn and again when it is confirmed for the same pull request. The renewed readiness notice MUST meet the completion conditions in FR-006.
 
 ### Key Entities *(include if feature involves data)*
 
