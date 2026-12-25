@@ -8,6 +8,13 @@
 
 **Input**: Let anyone in the connected Slack workspace ask agent-franklloydwrite to implement a spec in any repository the GitHub App can work in, without maintaining separate lists of repositories or requesters.
 
+## Clarifications
+
+### Session 2027-01-08
+
+- Q: Does a queued request count as work started? → A: Yes. A queued request counts as work started.
+- Q: Does the ability to start work from Slack by itself authorize someone to direct GitHub PR corrections? → A: No. Slack access alone does not grant that authority.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Start work and see the result (Priority: P1)
@@ -21,7 +28,7 @@ As an engineer in the Slack workspace, I want to hand the agent a GitHub issue a
 **Acceptance Scenarios**:
 
 1. **Given** the workflow is enabled, the App can work in the target repository, and the issue passes the existing eligibility checks, **when** any member of the connected Slack workspace submits a supported request, **then** the agent proceeds without a separate requester or repository approval, even if the requester has no linked GitHub account.
-2. **Given** an eligible request, **when** the agent begins implementation, **then** the requester sees a start message in the Slack conversation and the related GitHub issue has an agent comment saying work has begun. A request that is merely queued does not count as started.
+2. **Given** an eligible request, **when** the agent queues it, **then** the requester sees a message in the originating Slack conversation and the related GitHub issue has an agent comment indicating work has started. Both messages may describe the request as queued.
 3. **Given** a fresh run completes successfully under the existing workflow rules, **when** the requester looks in the target repository, **then** one open pull request from the agent contains the resulting changes for the issue. The agent does not merge it.
 4. **Given** either legacy setting still contains values that omit the requester or the repository, **when** an otherwise eligible request is submitted, **then** those values do not affect whether it proceeds.
 
@@ -59,7 +66,7 @@ As a repository owner, I want the agent to stop when it lacks access or fails an
 - **FR-002**: The GitHub App's installation and granted permissions MUST determine repository access for implementation. `SpecImplementationRepositories` MUST NOT be used to enable the workflow or to decide which repositories are eligible. Neither legacy setting may be required to enable or operate the workflow.
 - **FR-003**: If the App cannot access the target or perform a required step, the agent MUST stop at the blocker and report it to the requester without claiming successful completion or substituting another credential or broader access. A failure to open an inaccessible issue MUST NOT disclose whether that issue exists.
 - **FR-004**: The agent MUST retain all other existing checks, including workflow enablement, issue selection, Plan validation and confirmation, original-requester confirmation for existing runs, duplicate and resume handling, execution isolation, protected paths and branches, authorization of GitHub review corrections, and readiness checks. A Slack request alone MUST NOT establish the requester's GitHub identity or grant GitHub review authority.
-- **FR-005**: For an eligible run that starts implementation, the agent MUST tell the requester in the originating Slack conversation that work has begun and MUST record that start on the referenced GitHub issue. The agent MUST continue to confirm the required issue comment before beginning implementation and MUST NOT count a queue acknowledgement as the Slack start notice.
+- **FR-005**: For an eligible request, queueing counts as work started. The agent MUST signal that milestone in the originating Slack conversation and on the referenced GitHub issue. The agent MUST continue to confirm the required issue comment before beginning implementation.
 - **FR-006**: On a fresh run that completes successfully, the agent MUST leave one open implementation pull request in the target repository for the requested issue, without merging it or bypassing existing publication and readiness rules.
 
 ### Key Entities *(include if feature involves data)*
@@ -80,5 +87,5 @@ As a repository owner, I want the agent to stop when it lacks access or fails an
 
 - “Any repository” means any repository on which the existing GitHub App is installed and has the permissions needed for the work. No changes to installations or permission grants are part of this feature. Operators should consider the connected workspace's membership when deciding where the App is installed with implementation permissions.
 - Existing issue-based Slack request forms, workflow enablement, follow-up reporting, and review behavior remain in scope as compatibility constraints. Unrelated workflows, including document publishing, are unchanged.
-- Start means the run has begun implementation, not merely been received or queued. The existing Slack conversation is the destination for the start notice.
+- Queueing an eligible request counts as work started; merely receiving it does not. The existing Slack conversation is the destination for the start notice.
 - For new requests without a verified GitHub requester identity, the requester-specific review exception cannot be established. Existing repository-role and reviewer eligibility rules still apply; no replacement Slack-to-GitHub mapping is introduced.
