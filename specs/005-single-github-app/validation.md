@@ -79,7 +79,7 @@ anything:
 | The shared client ID and key in the deployment's sources | Both names are present in this repository. Their values were not looked at. |
 | A stack with the workflow on | None known. The stacks CI deploys have it off. Needs an authorised deployment with the staging parameters. |
 | The runner image | CI does not build it. Not confirmed to be in the registry. |
-| An approved, disposable repository with a typed issue, a merged Plan pull request, planned tasks, the `/specify-implement` command and a required check | Not chosen or prepared. |
+| An approved, disposable repository with a typed issue, a merged Plan pull request, planned tasks, the `/speckit-implement` command and a required check | Not chosen or prepared. |
 | A signed, mapped requester | Not configured. |
 
 To finish: settle the rows above, then follow sections 2 and 3 of the [quickstart](quickstart.md) and record

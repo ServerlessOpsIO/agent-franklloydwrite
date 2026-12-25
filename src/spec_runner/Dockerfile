@@ -1,5 +1,5 @@
 # The spec runner: one container for each job of the sdd-implement workflow.
-# It runs a target repository's own /specify-implement skill on a copy of the
+# It runs a target repository's own /speckit-implement skill on a copy of the
 # repository. See src/spec_runner/__init__.py.
 #
 # The build context is the repository root, as for the agent's image. Fargate

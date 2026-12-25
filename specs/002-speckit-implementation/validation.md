@@ -110,7 +110,7 @@ the following is needed for the checklist and was not available to it. None was 
 |---|---|
 | A deployment with the workflow on | No AWS access from the session. The stacks the pipeline deploys have the workflow off. |
 | The implementation GitHub App | Not created. Creating it from `apps/github/implementation-manifest.json`, installing it and holding its private key are a person's actions. |
-| A disposable, approved target repository | None exists. It needs a typed `Feature` issue, a spec with two harmless tasks, a merged `plan/<spec_name>` pull request, the `/specify-implement` command and a required check that can be held pending and made to fail. |
+| A disposable, approved target repository | None exists. It needs a typed `Feature` issue, a spec with two harmless tasks, a merged `plan/<spec_name>` pull request, the `/speckit-implement` command and a required check that can be held pending and made to fail. |
 | The runner image in ECR | Not built: the pipeline does not build it, and the session cannot push to the registry. |
 | A mapped requester, and authorized and unauthorized commenters | Need real GitHub accounts, and a Slack workspace or another trusted ingress on the staging stack. |
 
@@ -121,7 +121,7 @@ the following is needed for the checklist and was not available to it. None was 
 | The native issue type is read as GitHub gives it | Stand-in only |
 | The current required checks are read from rules and branch protection | Stand-in only |
 | A requested reviewer and a person with write access are detected | Stand-in only |
-| The exact `/specify-implement` command is started for the initial implementation | Stand-in runner and SDK only |
+| The exact `/speckit-implement` command is started for the initial implementation | Stand-in runner and SDK only |
 | The same, recorded separately, for a correction of a required check | Stand-in only |
 | The same, recorded separately, for a review correction | Stand-in only |
 | Artifacts are isolated to their job and expire | Template assertions only |

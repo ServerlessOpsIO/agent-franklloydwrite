@@ -19,7 +19,7 @@ from test_checkpoint import archive
 SPEC_DIR = "specs/checkout-flow"
 BRANCH = "feature/checkout-flow"
 TASKS = "# Tasks\n\n- [ ] T001 The total\n- [ ] T002 The receipt\n"
-SKILL = "---\nname: specify-implement\ndescription: Implement the tasks.\n---\nDo the tasks.\n"
+SKILL = "---\nname: speckit-implement\ndescription: Implement the tasks.\n---\nDo the tasks.\n"
 FILES = {"README.md": "# A shop\n", "src/cart.py": "TOTAL = 0\n", f"{SPEC_DIR}/tasks.md": TASKS,
          jobs.SKILL_PATHS[0]: SKILL}
 PARENT = "a" * 40
@@ -34,7 +34,7 @@ class Coordinator:
         self.files = dict(FILES if files is None else files)
         self.job = {"version": 1, "job_id": "job-1", "run_id": "run-1", "generation": 1, "lease_epoch": 3,
                     "repository": "ExampleOrg/shop", "spec_dir": SPEC_DIR, "branch": BRANCH,
-                    "command": "/specify-implement", "mode": mode, "checkout_sha": PARENT,
+                    "command": "/speckit-implement", "mode": mode, "checkout_sha": PARENT,
                     "scope": dict(scope or {}), "planned_task_ids": list(planned),
                     "expires_at": clock() + jobs.JOB_SECONDS, "expected_parent": PARENT,
                     "checkout_url": "https://artifacts.test/GET/checkout", "max_artifact_bytes": 100_000,
@@ -185,7 +185,7 @@ def test_the_command_is_started_as_itself_and_reported_with_where_it_came_from(c
     go(coordinator, clock, session, tmp_path)
     [told] = coordinator.invocations
     assert told == {"job_id": "job-1", "invocation": {
-        "command": "/specify-implement", "skill_path": jobs.SKILL_PATHS[0], "invoked": True,
+        "command": "/speckit-implement", "skill_path": jobs.SKILL_PATHS[0], "invoked": True,
         "skill_digest": hashlib.sha256(SKILL.encode()).hexdigest()}}
     assert coordinator.calls.index(("POST", "/invoked")) < coordinator.calls.index(("POST", "/result"))
     environment = session.seen["environment"]
@@ -198,7 +198,7 @@ def test_the_command_is_started_as_itself_and_reported_with_where_it_came_from(c
 
 def test_without_the_command_in_the_checkout_nothing_is_run(coordinator_factory, clock, tmp_path):
     files = {path: text for path, text in FILES.items() if path != jobs.SKILL_PATHS[0]}
-    files[".claude/skills/speckit-implement/SKILL.md"] = SKILL.replace("specify", "speckit")
+    files[".claude/skills/specify-implement/SKILL.md"] = SKILL.replace("speckit", "specify")
     coordinator = coordinator_factory(files=files)
     session = skill(total)
     assert go(coordinator, clock, session, tmp_path) == 2
@@ -338,7 +338,7 @@ def test_a_result_is_what_the_coordinator_s_contract_accepts(coordinator_factory
                invoked={"at": 1})
     for body in coordinator.results:
         assert jobs.result(job, body)["status"] == body["status"]
-    assert jobs.invocation(job, coordinator.invocations[0]["invocation"])["command"] == "/specify-implement"
+    assert jobs.invocation(job, coordinator.invocations[0]["invocation"])["command"] == "/speckit-implement"
 
 
 @pytest.fixture
@@ -389,7 +389,7 @@ def test_the_sdk_loads_the_checkout_s_own_command_and_runs_it(api, clock, tmp_pa
 
 def test_the_sdk_runs_nothing_when_the_command_is_not_in_the_checkout(api, clock, tmp_path):
     files = {path: text for path, text in FILES.items() if path != jobs.SKILL_PATHS[0]}
-    files[".claude/skills/speckit-implement/SKILL.md"] = SKILL.replace("specify", "speckit")
+    files[".claude/skills/specify-implement/SKILL.md"] = SKILL.replace("speckit", "specify")
     seen = sdk(api, checkout(tmp_path, files), Coordinator(clock).job)
     assert seen["outcome"] == runner.Outcome(loaded=False) and seen["started"] == 0
     assert api.calls == []  # the model was never asked to do something else instead

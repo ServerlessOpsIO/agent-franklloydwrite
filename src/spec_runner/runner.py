@@ -12,7 +12,7 @@ What happens, in order:
 1. The job is fetched, and the commit it pins is unpacked into a folder that
    is thrown away with the container.
 2. The command the job names is looked for in that checkout, at the two places
-   it may be defined. It must be `/specify-implement` exactly. If it is not
+   it may be defined. It must be `/speckit-implement` exactly. If it is not
    there, that is reported and nothing is run in its place.
 3. The SDK is asked whether it has loaded that command from the checkout. Only
    then is the command started, and once the model has answered it the broker
@@ -46,7 +46,7 @@ from typing import Optional
 from . import checkpoint
 
 VERSION = 1
-COMMAND = "/specify-implement"
+COMMAND = "/speckit-implement"
 IMPLEMENTATION, CI_CORRECTION, REVIEW_CORRECTION = "implementation", "ci_correction", "review_correction"
 
 CALL_SECONDS = 60          # one request to the broker; its API gives up after 29

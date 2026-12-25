@@ -3,7 +3,7 @@
 A person points the agent at one GitHub issue (`Please work on <issue>`). The
 workflow opens it, finds the one spec that belongs with it, checks that
 the spec's Plan phase is finished, and has the target repository's own
-`/specify-implement` skill do the work on a branch named after the issue's type
+`/speckit-implement` skill do the work on a branch named after the issue's type
 and the spec. What the skill produces is published one task group at a time,
 a pull request is opened when all of it is pushed, and its checks are followed
 until it is ready for review. The steps and their rules are in
@@ -33,7 +33,7 @@ import os
 # What a person may type in place of "Please work on", and the one skill of the target repository that does the work.
 # The skill's name is exact: nothing with a similar name stands in for it.
 COMMAND = "sdd-implement"
-TARGET_SKILL = "/specify-implement"
+TARGET_SKILL = "/speckit-implement"
 
 ENV_ENABLED = "SPEC_IMPLEMENTATION_ENABLED"
 

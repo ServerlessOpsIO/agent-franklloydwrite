@@ -25,8 +25,8 @@ from pathlib import Path
 VERSION = 1
 
 # Where the one command may be defined. The same list as the coordinator's (jobs.SKILL_PATHS).
-SKILL_PATHS = (".claude/skills/specify-implement/SKILL.md", ".claude/commands/specify-implement.md")
-SKILL_NAME = "specify-implement"
+SKILL_PATHS = (".claude/skills/speckit-implement/SKILL.md", ".claude/commands/speckit-implement.md")
+SKILL_NAME = "speckit-implement"
 
 MAX_CHECKOUT_BYTES = 1024 * 1024 * 1024  # unpacked
 MAX_CHECKOUT_FILES = 50_000

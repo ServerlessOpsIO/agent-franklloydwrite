@@ -60,8 +60,8 @@ TASKS = """# Tasks: Checkout flow
 - [ ] T003 Document both in `README.md`
 """
 TASKS_MD = f"{SPEC_DIR}/tasks.md"
-SKILL_PATH = ".claude/skills/specify-implement/SKILL.md"
-SKILL = "---\nname: specify-implement\ndescription: Implement the tasks.\n---\nDo the tasks.\n"
+SKILL_PATH = ".claude/skills/speckit-implement/SKILL.md"
+SKILL = "---\nname: speckit-implement\ndescription: Implement the tasks.\n---\nDo the tasks.\n"
 
 
 def stamp(seconds):

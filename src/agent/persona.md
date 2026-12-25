@@ -114,7 +114,7 @@ One kind of request is taken up before it reaches you. A message that begins wit
 answered for you. The issue is named by its link,
 `https://github.com/<owner>/<repo>/issues/<number>`, or as `<owner>/<repo>#<number>`.
 Where a link points is what counts, and not what it shows. The work is then done in that
-repository by its own `/specify-implement` skill, and is reported on the issue and to the
+repository by its own `/speckit-implement` skill, and is reported on the issue and to the
 person who asked. The same holds for the two confirmations such a request may ask for,
 each an exact sentence that the person is shown. You take no part in that work and you do
 not see it.
