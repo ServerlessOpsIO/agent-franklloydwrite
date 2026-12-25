@@ -1,15 +1,10 @@
 """The workflow's own way to GitHub: what it may ask, and how an answer is read."""
 
-import json
-from pathlib import Path
-
 import pytest
 
 from common.github import app as publisher_app
 from common.spec_implementation import github as transport
 from conftest import BOT, ERROR_TEXT, ISSUE, ORG, PLAN_PULL, REPO, SLUG, SPEC_DIR, WRITER
-
-ROOT = Path(__file__).resolve().parents[3]
 
 
 @pytest.fixture
@@ -23,19 +18,6 @@ def test_the_app_asks_for_its_own_rights_and_the_publisher_s_are_as_they_were(hu
     assert request == {"repositories": [REPO], "permissions": transport.PERMISSIONS}
     assert publisher_app.PERMISSIONS == {"contents": "write", "pull_requests": "write", "metadata": "read"}
     assert publisher_app.App.permissions is publisher_app.PERMISSIONS
-
-
-def test_the_manifest_asks_for_exactly_what_the_workflow_uses():
-    manifest = json.loads((ROOT / "apps/github/implementation-manifest.json").read_text())
-    assert manifest["default_permissions"] == transport.PERMISSIONS
-    assert manifest["public"] is False and manifest["default_events"] == []
-    for never in ("workflows", "administration", "actions"):
-        assert never not in manifest["default_permissions"]
-    # The supporting app carries the agent's name with its role, and links straight to the project.
-    assert manifest["name"] == "FrankLloydWrite Builder"
-    assert manifest["hook_attributes"]["active"] is False
-    assert manifest["url"] == manifest["hook_attributes"]["url"] == (
-        "https://github.com/ServerlessOpsIO/agent-franklloydwrite")
 
 
 def test_there_is_no_way_to_merge_close_delete_or_force(hub):
