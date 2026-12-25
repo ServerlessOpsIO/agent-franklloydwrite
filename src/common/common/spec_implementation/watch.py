@@ -31,7 +31,7 @@ Then, one thing at a time:
   every earlier milestone is on the issue: the issue is told that the pull
   request is ready for review, once. A correction pushed after that makes the
   issue say readiness is pending for the new head, and ready again when that
-  head has passed;
+  head has passed. The requester is told both, in that order;
 - the requester is told the same where they asked, through the notices kept
   on the run (`notices`). GitHub is asked once more, right before each
   attempt, whether it still holds. What becomes of the message changes
@@ -139,11 +139,15 @@ def _ready(workflow, run, hub, head, snapshot):
 
 
 def _confirmed_ready(workflow, run, head, step, optional_failures):
-    """The issue says that this head is ready. Keep that, and that the requester is to be told, for one write."""
+    """The issue says that this head is ready. Keep that, and that the requester is to be told, for one write.
+
+    `confirmed_ready` is the head the issue last called ready, for as long as
+    nothing took that back. It says nothing of whether the requester heard.
+    """
     said = run.watch.setdefault("ready_steps", [])
     if step not in said:
         said.append(step)
-    run.watch["ready_head"], run.state = head, READY
+    run.watch["ready_head"], run.watch["confirmed_ready"], run.state = head, head, READY
     notices.record(run, notices.READY, step, head, workflow.clock(), optional_failures=list(optional_failures))
 
 
@@ -156,6 +160,13 @@ def _holds(workflow, run, hub, head):
         return checks.satisfied(checks.observe(hub, pull, head, workflow.clock()))
     except checks.Unobservable:
         return False  # the next look finds the same, and says so
+
+
+def withdraw(workflow, run):
+    """Tell the requester that the pull request is no longer ready, if that is due."""
+    notice = notices.due(run, notices.WITHDRAWN, workflow.clock())
+    if notice is not None:
+        notices.send(workflow, run, notice)
 
 
 def _unresolved(workflow, run, hub, head, check):
@@ -308,6 +319,9 @@ def failed(workflow, run, job, reason, step=checkpoints.CORRECTION):
 def corrected(workflow, run, hub):
     """A correction was published. What was known of the old head is not known of the new one.
 
+    If the issue had called the old head ready, that is withdrawn, on the
+    issue and to the requester, whether or not the requester ever heard of it.
+
     The job's end and all that follows from it are one write: cut off before
     it, the next look does this again, and after it, nothing is missing.
     """
@@ -324,11 +338,18 @@ def corrected(workflow, run, hub):
         if record is not None:
             record.update(application_state=review.APPLIED, correction_commit=head, reason=None)
     run.state, run.due_at, run.backoff = WATCHING, workflow.clock(), 0
+    if watch.get("ready_steps"):
+        pull_requests.owe(run, journals.READINESS_PENDING, head, {"head": head}, workflow.clock())
+    if watch.get("confirmed_ready"):
+        watch["confirmed_ready"] = None
+        notices.record(run, notices.WITHDRAWN, journals.step_of(journals.READINESS_PENDING, head), head,
+                       workflow.clock())
     workflow.store.save(run)
     logs.outcome("correction_published", run, mode=job["mode"], job_id=job["job_id"], sha=head,
                  pull=run.pr["number"])
     if watch.get("ready_steps"):
-        # Readiness was reported, for a head that is no longer the head. The issue is told before anything else.
+        # Readiness was reported, for a head that is no longer the head. The issue is told before anything else,
+        # and the requester on the next look.
         pull_requests.report(workflow, run, hub, journals.READINESS_PENDING, head, {"head": head})
 
 
@@ -404,6 +425,7 @@ def follow(workflow, run):
         raise Blocked(pull_requests.STEP, branches.DIVERGED, pull=run.pr["number"])
     run.pr["observed_head_sha"], run.last_observed_head = head, head
     _retry(workflow, run, hub, head)
+    withdraw(workflow, run)
 
     job = _in_hand(run)
     why = delivery.lapsed(workflow, run, job) if job is not None else None

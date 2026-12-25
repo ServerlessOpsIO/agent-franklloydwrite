@@ -8,11 +8,11 @@ done on GitHub or by the skill because of a message.
 
 import pytest
 
-from common.spec_implementation import BLOCKED, CLOSED, READY, dispatch
+from common.spec_implementation import BLOCKED, CLOSED, READY, WATCHING, dispatch
 from common.spec_implementation import journal as journals
 from common.spec_implementation.notices import (DELIVERED, EXHAUSTED, PENDING, SENDING, SUPERSEDED, UNCERTAIN,
                                                 UNDELIVERED, Outcome)
-from conftest import ISSUE, head_of, marks, restarted, the_run
+from conftest import ISSUE, REVIEWER, blocked, complete, correct, head_of, kinds, marks, restarted, send, taken, the_run
 
 WHERE = {"kind": "slack", "channel": "C1", "thread": "111.222"}
 LOST = Outcome(UNDELIVERED, "not_reached")
@@ -222,3 +222,177 @@ def test_github_is_asked_again_right_before_it_is_sent(workflow, slack, opened, 
     assert slack.of("ready") == []
     look()
     assert the_run(workflow).state == CLOSED and slack.of("ready", "closed") == ["closed"]
+
+
+# --- a correction withdraws it ------------------------------------------------------------
+
+
+@pytest.fixture
+def ask(github, opened, look):
+    """Have a reviewer, who is not the requester, ask for a correction, and the command be started for it."""
+    def asked():
+        [pull] = github.open_pulls()
+        if REVIEWER not in pull["reviewers"]:
+            pull["reviewers"].append(dict(REVIEWER))
+        github.add_comment(pull["number"], "@implementer please add a regression test", REVIEWER, "issue")
+        look()
+    return asked
+
+
+def test_a_correction_withdraws_readiness_and_a_new_pass_renews_it_for_the_same_pull_request(
+        workflow, slack, opened, github, look, ask):
+    passing(github)
+    look()
+    first = head_of(github)
+    ask()
+    correct(workflow.runner)
+    look()
+    assert slack.of("ready", "withdrawn") == ["ready", "withdrawn"] and the_run(workflow).state == WATCHING
+    look()
+    assert slack.of("ready") == ["ready"]  # the new head's check has not reported
+    github.check(head_of(github), "build", "success")
+    look()
+    look()
+    assert slack.of("ready", "withdrawn") == ["ready", "withdrawn", "ready"]
+    told = [(to, detail["pull"]) for to, code, detail in slack.sent if code in ("ready", "withdrawn")]
+    assert told == [(WHERE, the_run(workflow).pr["url"])] * 3  # the requester, not the reviewer
+    old, new = kept(workflow)
+    [withdrawal] = kept(workflow, "withdrawn")
+    assert old["head"] == first != new["head"] == withdrawal["head"] == head_of(github)
+    assert len({old["id"], new["id"], withdrawal["id"]}) == 3
+
+
+@pytest.mark.parametrize("first, ended", [
+    ([LOST], SUPERSEDED), ([LOST] * 3, EXHAUSTED), ([UNKNOWN], UNCERTAIN)])
+def test_it_is_withdrawn_whatever_became_of_the_first_ready_notice(workflow, slack, opened, github, look, ask,
+                                                                   first, ended):
+    passing(github)
+    slack.will("ready", *first)
+    look()
+    if ended == EXHAUSTED:
+        look()
+        look()
+        look()
+    elif ended == SUPERSEDED:
+        # It waits for its second attempt, which Slack asked to be a long time off.
+        run = the_run(workflow)
+        run.notices[0]["due_at"] = workflow.clock() + 10 ** 6
+        workflow.store.save(run)
+    before = len(slack.of("ready"))
+    ask()
+    correct(workflow.runner)
+    for _ in range(3):
+        look()
+    assert kept(workflow)[0]["state"] == ended and len(slack.of("ready")) == before
+    assert slack.of("withdrawn") == ["withdrawn"]
+
+
+def test_it_is_withdrawn_when_the_first_ready_notice_was_never_even_tried(workflow, slack, opened, github, look, ask,
+                                                                          monkeypatch):
+    from common.spec_implementation import watch
+    passing(github)
+    monkeypatch.setattr(watch, "_holds", lambda *_: False)
+    look()
+    assert kept(workflow)[0]["state"] == PENDING and slack.of("ready") == []
+    ask()
+    correct(workflow.runner)
+    monkeypatch.undo()
+    look()
+    assert kept(workflow)[0]["state"] == SUPERSEDED and slack.of("ready", "withdrawn") == ["withdrawn"]
+
+
+def test_a_withdrawal_that_did_not_arrive_is_settled_before_ready_is_said_again(workflow, slack, opened, github, look,
+                                                                               ask):
+    passing(github)
+    look()
+    ask()
+    correct(workflow.runner)
+    github.check(head_of(github), "build", "success")
+    slack.will("withdrawn", LOST, LOST, LOST)
+    look()
+    # The issue calls it ready again already. In Slack the withdrawal still goes first.
+    assert the_run(workflow).state == READY and slack.of("ready", "withdrawn") == ["ready", "withdrawn"]
+    for _ in range(6):
+        look()
+    assert slack.of("ready", "withdrawn") == ["ready", "withdrawn", "withdrawn", "withdrawn", "ready"]
+    assert kept(workflow, "withdrawn")[0]["state"] == EXHAUSTED
+
+
+def test_a_withdrawal_that_may_have_arrived_is_not_sent_again_and_holds_nothing_up(workflow, slack, opened, github,
+                                                                                  look, ask):
+    passing(github)
+    look()
+    ask()
+    correct(workflow.runner)
+    github.check(head_of(github), "build", "success")
+    slack.will("withdrawn", UNKNOWN)
+    for _ in range(3):
+        look()
+    assert slack.of("ready", "withdrawn") == ["ready", "withdrawn", "ready"]
+    assert kept(workflow, "withdrawn")[0]["state"] == UNCERTAIN
+
+
+def test_a_correction_before_anything_was_ready_withdraws_nothing(workflow, slack, opened, github, look):
+    github.require("build")
+    github.check(head_of(github), "build", "failure")
+    look()
+    correct(workflow.runner)
+    github.check(head_of(github), "build", "success")
+    look()
+    assert slack.of("ready", "withdrawn") == ["ready"] and marks(github, workflow, journals.READINESS_PENDING) == []
+
+
+def test_a_second_correction_before_it_is_ready_again_withdraws_nothing_more(workflow, slack, opened, github, look,
+                                                                            ask):
+    passing(github)
+    look()
+    for _ in range(2):
+        ask()
+        correct(workflow.runner)
+        look()
+    assert slack.of("ready", "withdrawn") == ["ready", "withdrawn"]
+
+
+@pytest.mark.parametrize("outcome", ["refused", "no_change", "same_content", "taken_back"])
+def test_a_correction_that_was_not_published_withdraws_nothing(workflow, slack, opened, github, look, ask, outcome):
+    passing(github)
+    look()
+    ask()
+    before = head_of(github)
+    if outcome == "taken_back":
+        [comment] = [c for c in github.comments.values() if c["user"]["login"] == REVIEWER["login"]]
+        github.edit_comment(comment["id"], "never mind")
+        look()
+    else:
+        assert taken(workflow.runner.invoke())
+        as_it_is = github.commits[before]["files"]["src/cart.py"]
+        send(workflow.runner, {"refused": blocked("validate", "tests_failed"), "no_change": complete(changes={}),
+                               "same_content": complete(changes={"src/cart.py": as_it_is})}[outcome])
+    for _ in range(3):
+        look()
+    assert head_of(github) == before and the_run(workflow).state == READY
+    assert slack.of("ready", "withdrawn") == ["ready"] and kept(workflow, "withdrawn") == []
+    assert kinds(github, workflow) == [journals.START, journals.PR_OPENED, journals.READY]
+
+
+def test_a_correction_whose_worker_dies_right_after_it_still_withdraws(workflow, slack, opened, github, look, ask,
+                                                                       monkeypatch):
+    from common.spec_implementation import pull_requests
+    passing(github)
+    look()
+    ask()
+    report = pull_requests.report
+
+    def die(*given):
+        if given[3] == journals.READINESS_PENDING:
+            raise KeyboardInterrupt()
+        return report(*given)
+    monkeypatch.setattr(pull_requests, "report", die)
+    with pytest.raises(KeyboardInterrupt):
+        correct(workflow.runner)
+    monkeypatch.undo()
+    assert marks(github, workflow, journals.READINESS_PENDING) == []
+    look()
+    look()
+    assert len(marks(github, workflow, journals.READINESS_PENDING)) == 1
+    assert slack.of("ready", "withdrawn") == ["ready", "withdrawn"]
