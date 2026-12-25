@@ -1,61 +1,66 @@
-"""One job of the spec runner, from the broker's first answer to the last report.
+"""One attempt at a job, from being told what to do to the last report.
 
-The container is started with three things: the broker's address
-(BROKER_URL), the job's token (JOB_TOKEN) and the model's name (MODEL_ID).
-There is no GitHub credential and no AWS credential here, and the network
-reaches the broker and nothing else. The model is called through the broker
-too: the Claude Agent SDK is pointed at the broker's /model path, with the
-job's token where an API key would go.
+This is the untrusted side. It runs with the repository's own code in a
+sandbox the agent makes for one attempt (see `sandbox.py` beside this folder),
+and imports nothing of the agent. There is no GitHub credential and no AWS
+credential here, and no network of its own. What it has is:
+
+- a folder that is thrown away afterwards, with the pinned checkout in it as an
+  archive;
+- one channel to the coordinator (`Door`): it asks a question, on one line, and
+  gets an answer, on one line;
+- two sockets the agent listens on, for the model and for ordinary outbound
+  connections. They are offered to the programs here as addresses on this
+  machine (`forward.py`). The key to the model is not here.
 
 What happens, in order:
 
-1. The job is fetched, and the commit it pins is unpacked into a folder that
-   is thrown away with the container.
+1. The job is asked for, and the commit it pins is unpacked.
 2. The command the job names is looked for in that checkout, at the two places
    it may be defined. It must be `/speckit-implement` exactly. If it is not
    there, that is reported and nothing is run in its place.
 3. The SDK is asked whether it has loaded that command from the checkout. Only
-   then is the command started, and once the model has answered it the broker
-   is told it was started (/invoked).
+   then is the command started, and once the model has answered it the
+   coordinator is told it was started.
 4. After each tool the skill uses, the spec's tasks.md is read. Tasks newly
    marked done are a publication unit: the files changed since the last unit
-   are handed to the broker with those task IDs, and the skill is held until
-   the coordinator acknowledges the unit as published. Without an
-   acknowledgement the skill does not go on.
+   are handed over with those task IDs, and the skill is held until the
+   coordinator acknowledges the unit as published. Without an acknowledgement
+   the skill does not go on.
 5. When the skill ends, what is left is reported: done and validated, with any
    last changes, or a blocker.
 
-Nothing here logs a token, a file's contents or anything the model said. A log
-line is an outcome and IDs.
+Whatever is said here is a claim. The coordinator checks all of it.
 """
 
 import asyncio
-import hashlib
 import json
 import os
-import shutil
-import sys
-import tempfile
+import threading
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from . import checkpoint
+from . import checkpoint, forward
 
 VERSION = 1
 COMMAND = "/speckit-implement"
+ARCHIVE = "checkout.tar.gz"
+NO_KEY = "the-key-is-not-here"  # the SDK's program wants one; the agent puts the real one in its place
 IMPLEMENTATION, CI_CORRECTION, REVIEW_CORRECTION = "implementation", "ci_correction", "review_correction"
 
-CALL_SECONDS = 60          # one request to the broker; its API gives up after 29
+ASK_SECONDS = 60           # how long a question that could not be taken is asked again
 ASK_AGAIN_SECONDS = 10     # between two askings of the same thing
 ACK_SECONDS = 20 * 60      # how long a publication unit waits to be acknowledged
 HOOK_SECONDS = ACK_SECONDS + 5 * 60
 LAST_SECONDS = 5 * 60      # kept back at the end of the job's time, for the last report
 MAX_TURNS = 500
-MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
+
+# Answers after which there is nothing more to say: the run was stopped, or waits on this job no longer.
+OVER = ("blocked", "discarded", "finished", "expired", "no_job", "wrong_job", "wrong_run_id", "wrong_generation",
+        "stale_lease")
+AGAIN = ("busy", "unavailable")  # the question was not taken; it may be asked again
 
 # What the skill may use. There is nobody to ask, so anything else is refused.
 TOOLS = ["Skill", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "Bash", "TodoWrite"]
@@ -69,90 +74,59 @@ class Stop(Exception):
         self.step, self.reason = step, reason
 
 
-def log(what, **more):
-    print(json.dumps({"runner": what, **more}, sort_keys=True), flush=True)
+# --- the coordinator --------------------------------------------------------------
 
 
-# --- the broker -------------------------------------------------------------------
+class Door:
+    """The one channel to the coordinator: a question on a line, an answer on a line."""
 
+    def __init__(self, questions, answers, sleep=time.sleep, clock=time.time):
+        self.questions, self.answers = questions, answers  # where questions are written, and answers read
+        self.sleep, self.clock = sleep, clock
+        self.one_at_a_time = threading.Lock()
 
-def _send(method, url, headers, body, timeout):
-    """Make one HTTP request. Return (status, body)."""
-    request = urllib.request.Request(url, data=body, method=method, headers=headers)
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, response.read(MAX_DOWNLOAD_BYTES + 1)
-    except urllib.error.HTTPError as error:
-        return error.code, error.read(1024 * 1024)
-
-
-class Broker:
-    """The four requests a runner may make, and the two addresses the broker hands out."""
-
-    def __init__(self, url, token, send=_send, sleep=time.sleep, clock=time.time):
-        self.url, self.token = url.rstrip("/"), token
-        self.send, self.sleep, self.clock = send, sleep, clock
-
-    def _ask(self, method, path, body=None, until=None):
-        """Return (status, answer). A request the broker could not take yet is made again until `until`."""
-        data = None if body is None else json.dumps(body).encode("utf-8")
-        headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}
-        until = self.clock() + CALL_SECONDS if until is None else until
-        while True:
-            status, answer = None, None
+    def _once(self, what, body):
+        with self.one_at_a_time:
             try:
-                status, raw = self.send(method, self.url + path, headers, data, CALL_SECONDS)
-                answer = json.loads(raw) if raw else {}
-            except Exception:  # A dropped connection, a timeout, or an answer that is not the broker's.
-                status = None
-            again = status is None or status == 423 or status >= 500 or not isinstance(answer, dict)
-            if not again:
-                return status, answer
-            if self.clock() + ASK_AGAIN_SECONDS >= until:
-                return status or 0, answer if isinstance(answer, dict) else {}
+                self.questions.write(json.dumps({"ask": what, "body": body}) + "\n")
+                self.questions.flush()
+                line = self.answers.readline()
+            except (OSError, ValueError):
+                line = ""
+        try:
+            answer = json.loads(line)
+        except ValueError:
+            answer = None
+        if not isinstance(answer, dict):
+            raise Stop()  # The agent has let go of this attempt.
+        return answer
+
+    def ask(self, what, body=None, until=None):
+        """Return the answer. A question that could not be taken yet is asked again until `until`."""
+        until = self.clock() + ASK_SECONDS if until is None else until
+        while True:
+            answer = self._once(what, body)
+            if answer.get("error") not in AGAIN or self.clock() + ASK_AGAIN_SECONDS >= until:
+                return answer
             self.sleep(ASK_AGAIN_SECONDS)
 
     def job(self):
-        status, answer = self._ask("GET", "/job")
-        if status != 200:
-            raise Stop()  # Not this runner's job any more, or never was. There is nobody to tell.
-        return answer
+        answer = self.ask("job")
+        if not isinstance(answer.get("job"), dict):
+            raise Stop()  # Not this attempt's job any more. There is nobody to tell.
+        return answer["job"]
 
-    def checkout(self, job):
-        status, data = None, None
-        try:
-            status, data = self.send("GET", job["checkout_url"], {}, None, 300)
-        except Exception:
-            pass
-        if status != 200 or data is None or len(data) > MAX_DOWNLOAD_BYTES:
-            raise Stop("checkout", "checkout_unavailable")
-        return data
-
-    def invoked(self, job, invocation):
-        status, _ = self._ask("POST", "/invoked", {"job_id": job["job_id"], "invocation": invocation})
-        return status == 200
-
-    def store(self, name, data):
-        """Put one file of proposed changes where the coordinator will read it. Return what names it."""
-        status, where = self._ask("POST", "/artifact", {"name": name})
-        if status != 200:
-            raise Stop("checkpoint", "artifact_refused")
-        sent = None
-        try:
-            sent, _ = self.send("PUT", where["url"], {"Content-Type": "application/json"}, data, 300)
-        except Exception:
-            pass
-        if sent not in (200, 201, 204):
-            raise Stop("checkpoint", "artifact_not_stored")
-        return {"key": where["key"], "digest": hashlib.sha256(data).hexdigest()}
+    def invoked(self, invocation):
+        return self.ask("invoked", {"invocation": invocation}).get("recorded") is True
 
     def result(self, body, wait=0):
-        """Report a result. Return (status, answer); with `wait`, ask again that long for an acknowledgement."""
-        until = self.clock() + max(wait, CALL_SECONDS)
+        """Report a result. Return the answer; with `wait`, ask again that long for an acknowledgement."""
+        until = self.clock() + max(wait, ASK_SECONDS)
         while True:
-            status, answer = self._ask("POST", "/result", body, until)
-            if status != 200 or answer.get("ack") or self.clock() + ASK_AGAIN_SECONDS >= until or not wait:
-                return status, answer
+            answer = self.ask("result", body, until)
+            if answer.get("error") or answer.get("ack") or not wait \
+                    or self.clock() + ASK_AGAIN_SECONDS >= until:
+                return answer
             self.sleep(ASK_AGAIN_SECONDS)  # Taken, and not yet published: the unit is still held.
 
 
@@ -241,7 +215,7 @@ async def sdk_session(job, root, environment, model, started, after_tool):
 
 
 def _code(text, default):
-    """Return a reason as one short word of the kind the broker takes."""
+    """Return a reason as one short word of the kind the coordinator takes."""
     kept = "".join(letter if letter.isalnum() or letter in "_.-" else "_" for letter in str(text or "").lower())
     kept = kept.strip("_.-")[:64]
     return kept if kept and kept[0].isalnum() else default
@@ -250,15 +224,14 @@ def _code(text, default):
 class Work:
     """A job's checkout and what has been handed over from it so far."""
 
-    def __init__(self, broker, job, root, clock=time.time):
-        self.broker, self.job, self.root, self.clock = broker, job, Path(root), clock
+    def __init__(self, door, job, root, clock=time.time):
+        self.door, self.job, self.root, self.clock = door, job, Path(root), clock
         self.parent = job["expected_parent"]
         self.base = checkpoint.snapshot(self.root)
         self.planned, done = checkpoint.tasks(self.root, job["spec_dir"])
         self.reported = list(done or [])   # tasks that were done before this job, or are published
         self.invocation = None
         self.invoked = False
-        self.units = 0
         self.stop = None                   # the Stop that ended the session, if one did
 
     # --- the command ---
@@ -270,10 +243,9 @@ class Work:
         self.invocation = {"command": COMMAND, "skill_path": found[0], "skill_digest": found[1], "invoked": True}
 
     def started(self):
-        if not self.broker.invoked(self.job, self.invocation):
+        if not self.door.invoked(self.invocation):
             raise Stop()  # The coordinator does not take this job's word any more.
         self.invoked = True
-        log("invoked", job_id=self.job["job_id"], mode=self.job["mode"])
 
     # --- publication units ---
 
@@ -282,34 +254,29 @@ class Work:
         body = {"version": VERSION, "job_id": job["job_id"], "run_id": job["run_id"],
                 "generation": job["generation"], "lease_epoch": job["lease_epoch"], "status": status,
                 "task_ids": [], "reference": (job.get("scope") or {}).get("reference"),
-                "expected_parent": self.parent, "validation": None, "blocker": None, "artifact": None,
+                "expected_parent": self.parent, "validation": None, "blocker": None, "changes": None,
                 "invocation": self.invocation if self.invoked else None}
         body.update(more)
         return body
 
     def _hand_over(self, status, task_ids, changes, now):
         """Report one unit and wait until it is acknowledged as published. Raises Stop when it is not."""
-        artifact = None
-        if changes:
-            self.units += 1
-            artifact = self.broker.store(f"unit-{self.units}.json", checkpoint.pack(changes))
-        code, answer = self.broker.result(
-            self._body(status, task_ids=list(task_ids), validation={"passed": True}, artifact=artifact),
-            wait=ACK_SECONDS)
-        ack = answer.get("ack") if code == 200 else None
+        answer = self.door.result(
+            self._body(status, task_ids=list(task_ids), validation={"passed": True},
+                       changes=checkpoint.pack(changes) if changes else None), wait=ACK_SECONDS)
+        ack, error = answer.get("ack"), answer.get("error")
+        if error in OVER:
+            raise Stop()  # The coordinator stopped the run, or the job is no longer this attempt's.
+        if error and error not in AGAIN:
+            raise Stop("checkpoint", _code(error, "rejected"))
         if not ack:
-            if code == 200:
-                raise Stop("publish", "no_acknowledgement")
-            if code == 400:
-                raise Stop("checkpoint", _code(answer.get("error"), "rejected"))
-            raise Stop()  # The coordinator stopped the run, or the job is no longer this runner's.
+            raise Stop("publish", "no_acknowledgement")
         published = checkpoint.acknowledged(ack, self.job["job_id"], self.parent, status)
         if published is None:
             raise Stop("publish", "wrong_acknowledgement")  # not this unit's: nothing is built on it
         self.parent = published
         self.base = now
         self.reported.extend(task_ids)
-        log(status, job_id=self.job["job_id"], tasks=list(task_ids), files=len(changes))
 
     def _newly_done(self):
         _, done = checkpoint.tasks(self.root, self.job["spec_dir"])
@@ -369,15 +336,17 @@ class Work:
         """Report a blocker. Whether the report arrives changes nothing here."""
         if stop.step is None:
             return
-        self.broker.result(self._body("blocked", blocker={"step": stop.step, "reason": stop.reason}))
-        log("blocked", job_id=self.job["job_id"], step=stop.step, reason=stop.reason)
+        self.door.result(self._body("blocked", blocker={"step": stop.step, "reason": stop.reason}))
 
 
-def environment(broker_url, token, spec_dir):
-    """Return what the SDK's program is given: the way to the model, and where the spec is."""
+def environment(model_url, proxy_url, spec_dir):
+    """Return what the SDK's program is given: the ways out, and where the spec is."""
+    here = "127.0.0.1,localhost"
     return {
-        "ANTHROPIC_BASE_URL": f"{broker_url.rstrip('/')}/model",
-        "ANTHROPIC_API_KEY": token,
+        "ANTHROPIC_BASE_URL": model_url,
+        "ANTHROPIC_API_KEY": NO_KEY,
+        "HTTP_PROXY": proxy_url, "HTTPS_PROXY": proxy_url, "NO_PROXY": here,
+        "http_proxy": proxy_url, "https_proxy": proxy_url, "no_proxy": here,
         # The program calls the model and nothing else: no update check, no usage reports.
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         # Spec Kit's scripts find the spec by these when the branch is not named after it.
@@ -386,21 +355,24 @@ def environment(broker_url, token, spec_dir):
     }
 
 
-async def run(broker, model, workspace, session=sdk_session, clock=time.time):
-    """Do the broker's job in `workspace`. Return the process's exit status."""
+async def run(door, model, workspace, ways, session=sdk_session, clock=time.time):
+    """Do the job in `workspace`, where the checkout's archive is. Return the process's exit status.
+
+    `ways` is (the model's address here, the outbound proxy's address here).
+    """
     try:
-        job = broker.job()
+        job = door.job()
     except Stop:
-        log("no_job")
         return 1
     work = None
     try:
+        archive = Path(workspace) / ARCHIVE
         try:
-            root = checkpoint.extract(broker.checkout(job), Path(workspace) / "checkout")
-        except checkpoint.Unusable as unusable:
-            raise Stop("checkout", unusable.reason) from None
+            root = checkpoint.extract(archive.read_bytes(), Path(workspace) / "checkout")
+        except (OSError, checkpoint.Unusable) as unusable:
+            raise Stop("checkout", getattr(unusable, "reason", "checkout_unavailable")) from None
         checkpoint.prepare(root, job["branch"])
-        work = Work(broker, job, root, clock)
+        work = Work(door, job, root, clock)
         work.find_command()
 
         async def started():
@@ -415,8 +387,7 @@ async def run(broker, model, workspace, session=sdk_session, clock=time.time):
         seconds = max(job["expires_at"] - clock() - LAST_SECONDS / 2, 1)
         try:
             outcome = await asyncio.wait_for(
-                session(job, root, environment(broker.url, broker.token, job["spec_dir"]), model,
-                        started, after_tool), timeout=seconds)
+                session(job, root, environment(*ways, job["spec_dir"]), model, started, after_tool), timeout=seconds)
         except asyncio.TimeoutError:
             raise Stop("session", "time_limit") from None
         except Stop:
@@ -424,34 +395,31 @@ async def run(broker, model, workspace, session=sdk_session, clock=time.time):
         except Exception as error:  # The SDK or its program could not be run. Its text is not kept.
             raise Stop("session", _code(type(error).__name__, "failed")) from None
         work.finish(outcome)
-        log("complete", job_id=job["job_id"])
         return 0
     except Stop as stop:
-        (work or _bare(broker, job)).blocked(stop)
+        (work or _bare(door, job)).blocked(stop)
         return 0 if stop.step is None else 2
 
 
-def _bare(broker, job):
+def _bare(door, job):
     """Return a Work that can report a blocker met before there was a checkout."""
     work = Work.__new__(Work)
-    work.broker, work.job, work.parent = broker, job, job.get("expected_parent")
+    work.door, work.job, work.parent = door, job, job.get("expected_parent")
     work.invocation, work.invoked = None, False
     return work
 
 
-def main():
-    url, token, model = (os.environ.get(name) for name in ("BROKER_URL", "JOB_TOKEN", "MODEL_ID"))
-    if not (url and token and model):
-        log("not_configured")
-        return 1
-    # The token is passed on only where it is needed: to the SDK's program, as its key.
-    os.environ.pop("JOB_TOKEN", None)
-    workspace = tempfile.mkdtemp(prefix="job-")
-    try:
-        return asyncio.run(run(Broker(url, token), model, workspace))
-    finally:
-        shutil.rmtree(workspace, ignore_errors=True)
+def _channel():
+    """Take the two ends of the channel for this process alone, and leave nothing readable in their place."""
+    answers, questions = os.dup(0), os.dup(1)  # not passed on to the programs started here
+    nothing = os.open(os.devnull, os.O_RDWR)
+    for number in (0, 1, 2):
+        os.dup2(nothing, number)
+    return os.fdopen(questions, "w", encoding="utf-8"), os.fdopen(answers, "r", encoding="utf-8")
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+def main(model, workspace, model_socket, proxy_socket):
+    door = Door(*_channel())
+    ways = (f"http://127.0.0.1:{forward.listen(model_socket)}", f"http://127.0.0.1:{forward.listen(proxy_socket)}")
+    return asyncio.run(run(door, model, workspace, ways))
+
