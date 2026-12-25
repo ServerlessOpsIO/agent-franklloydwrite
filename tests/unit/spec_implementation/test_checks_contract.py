@@ -356,6 +356,24 @@ def test_a_closed_pull_request_is_no_longer_followed_and_is_not_called_ready(wor
     assert github.writes() == writes
 
 
+@pytest.mark.parametrize("merged", [False, True])
+def test_a_check_is_not_corrected_on_a_pull_request_that_was_closed_meanwhile(workflow, opened, github, look, notices,
+                                                                             merged):
+    github.require("build")
+    github.check(head(github), "build", "failure")
+    look()
+    assert taken(workflow.runner.invoke())
+    before = head(github)
+    [pull] = github.open_pulls()
+    pull.update(state="closed", merged=merged)
+    [answer] = send(workflow.runner, correction())
+
+    assert (answer["blocker"]["step"], answer["blocker"]["reason"]) == ("correction", "closed")
+    assert head(github) == before
+    look()
+    assert the_run(workflow).state == CLOSED and notices.codes()[-1] == "closed"
+
+
 def test_a_head_someone_else_pushed_is_reported_and_not_adopted(workflow, opened, github, look, notices):
     github.require("build")
     theirs = github.push(BRANCH, {"src/other.py": "X = 1\n"}, author="a-person")

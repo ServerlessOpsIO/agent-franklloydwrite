@@ -317,8 +317,8 @@ def _not_applied(workflow, run, record, reason):
 def authorize(workflow, run, unit, hub):
     """Stand before the publication of a correction. Return only when it may be published.
 
-    A check's correction must be the one attempt in hand for that check. A
-    request's correction is published only if the comment and its author's
+    A check's correction must be the one attempt in hand for that check, and
+    the pull request still open. A request's correction is published only if the comment and its author's
     right are confirmed by GitHub now, whether or not anything changed since
     the work began: otherwise the work is dropped (`review.Discarded`) and
     the run goes on.
@@ -328,6 +328,9 @@ def authorize(workflow, run, unit, hub):
         attempt = (run.watch.get("attempts") or {}).get(_check_of(job))
         if not attempt or attempt.get("job_id") != job["job_id"] or unit.reference != {"check": _check_of(job)}:
             raise Blocked(checkpoints.CORRECTION, "not_authorized")
+        pull = hub.pull(run.pr["number"])
+        if pull is None or pull.get("state") != pull_requests.OPEN:
+            raise Blocked(checkpoints.CORRECTION, "closed")  # the next look finds the same, and stops following it
         return
     record = review.of_job(run, job)
     if record is None or record.get("job_id") != job["job_id"] or record["application_state"] != review.EXECUTING:
