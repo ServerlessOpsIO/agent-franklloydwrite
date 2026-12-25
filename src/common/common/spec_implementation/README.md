@@ -34,7 +34,7 @@ Who may ask, where, the Plan checks and the two confirmations are as they were. 
 names the spec of the run it is for, in the exact sentence the person is shown. It starts no new work.
 
 The workflow finds the spec and its issue, checks that the Plan phase is finished, and has the target
-repository's own `/specify-implement` skill do the work. It pushes one commit for each task group, opens a
+repository's own `/speckit-implement` skill do the work. It pushes one commit for each task group, opens a
 pull request when all of it is pushed, follows the required checks, and says on the issue when the pull
 request is ready for review. It never merges.
 
@@ -201,7 +201,7 @@ unfinished step without repeating a commit, a pull request or an issue comment.
 
 | Stopped at | Reason | What it means |
 |---|---|---|
-| the repository's command | `missing_command` | `/specify-implement` is not in the checkout. Nothing else is run in its place. |
+| the repository's command | `missing_command` | `/speckit-implement` is not in the checkout. Nothing else is run in its place. |
 | the branch | `not_owned`, `diverged` | A branch of that name exists that the workflow did not make, or its own branch was changed by someone. Resuming is not offered. |
 | the start comment | `refused`, `unconfirmed` | The issue could not be told. The command is not started without it. |
 | starting the runner | `runner_unavailable`, `runner_timeout` | No task could be started, or it never reported. Check the cluster, the image tag and the runner's log group. |
