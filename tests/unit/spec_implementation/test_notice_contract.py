@@ -424,3 +424,80 @@ def test_a_correction_whose_worker_dies_right_after_it_still_withdraws(workflow,
     look()
     assert len(marks(github, workflow, journals.READINESS_PENDING)) == 1
     assert slack.of("ready", "withdrawn") == ["ready", "withdrawn"]
+
+
+# --- the issue says ready, and the worker is gone before the run does -----------------------
+
+
+class Cut(BaseException):
+    """The worker is gone, at this very point."""
+
+
+@pytest.fixture
+def said_ready(workflow, slack, opened, github, look, monkeypatch):
+    """The issue has just been told that the pull request is ready, and nothing of that was written down."""
+    passing(github)
+    put = workflow.store.put_intent
+
+    def cut(run, intent, new=False):
+        if intent["logical_step"].startswith(journals.READY) and intent["state"] == journals.CONFIRMED:
+            raise Cut()
+        return put(run, intent, new=new)
+    monkeypatch.setattr(workflow.store, "put_intent", cut)
+    with pytest.raises(Cut):
+        look()
+    monkeypatch.undo()
+    workflow.clock.advance(301)  # until the worker's lease has run out
+    assert len(marks(github, workflow, journals.READY)) == 1 and kept(workflow) == []
+
+
+def test_the_notice_is_made_from_what_the_issue_says(workflow, slack, github, look, said_ready):
+    look()
+    look()
+    assert slack.of("ready") == ["ready"] and len(marks(github, workflow, journals.READY)) == 1
+    assert kept(workflow)[0]["head"] == head_of(github)
+
+
+def test_a_correction_that_comes_first_withdraws_what_the_issue_says(workflow, slack, github, look, said_ready, ask):
+    ask()  # the next look finds a request to carry out
+    correct(workflow.runner)
+    look()
+    assert slack.of("ready", "withdrawn") == ["withdrawn"] and kept(workflow)[0]["state"] == SUPERSEDED
+    assert kinds(github, workflow)[-2:] == [journals.READY, journals.READINESS_PENDING]
+    github.check(head_of(github), "build", "success")
+    look()
+    assert slack.of("ready", "withdrawn") == ["withdrawn", "ready"]
+    assert len(marks(github, workflow, journals.READY)) == 2
+
+
+def test_it_is_withdrawn_later_when_the_issue_cannot_be_read_until_after_the_correction(
+        workflow, slack, github, look, said_ready, ask, monkeypatch):
+    from common.spec_implementation.github import Unavailable
+    find = workflow.journal.find_comment
+
+    def unreadable(hub, number, mark):
+        if f":{journals.READY}" in mark:
+            raise Unavailable("unavailable")
+        return find(hub, number, mark)
+    monkeypatch.setattr(workflow.journal, "find_comment", unreadable)
+    ask()
+    correct(workflow.runner)
+    assert kept(workflow, "withdrawn") == []  # whether there is anything to withdraw is not known yet
+    monkeypatch.undo()
+    look()
+    assert slack.of("ready", "withdrawn") == ["withdrawn"]
+    assert kinds(github, workflow)[-2:] == [journals.READY, journals.READINESS_PENDING]
+
+
+def test_a_ready_comment_that_was_never_posted_withdraws_nothing(workflow, slack, opened, github, look, ask,
+                                                                 monkeypatch):
+    passing(github)
+    monkeypatch.setattr(workflow.store, "holds", lambda run: (_ for _ in ()).throw(Cut()))
+    with pytest.raises(Cut):
+        look()  # it was about to be posted
+    monkeypatch.undo()
+    workflow.clock.advance(301)
+    ask()
+    correct(workflow.runner)
+    look()
+    assert slack.of("ready", "withdrawn") == [] and marks(github, workflow, journals.READINESS_PENDING) == []

@@ -126,9 +126,12 @@ def _ready(workflow, run, hub, head, snapshot):
         of = head if watch.get("ready_steps") else None
         detail = {"head": head, "required": list(snapshot["required_contexts"]),
                   "optional_failures": list(snapshot["optional_failures"])}
+        # What is about to be said is written down first, so that whoever comes next knows what to look for.
+        watch["saying_ready"] = {"of": of, "head": head, "optional_failures": detail["optional_failures"]}
+        workflow.store.save(run)
         if not pull_requests.report(workflow, run, hub, journals.READY, of, detail):
             return
-        _confirmed_ready(workflow, run, head, journals.step_of(journals.READY, of), detail["optional_failures"])
+        _confirmed_ready(workflow, run)
         workflow.store.save(run)
         logs.outcome("ready_for_review", run, head=head, pull=run.pr["number"], required=len(detail["required"]),
                      optional=len(detail["optional_failures"]))
@@ -138,17 +141,56 @@ def _ready(workflow, run, hub, head, snapshot):
         notices.send(workflow, run, notice)
 
 
-def _confirmed_ready(workflow, run, head, step, optional_failures):
-    """The issue says that this head is ready. Keep that, and that the requester is to be told, for one write.
+def _confirmed_ready(workflow, run):
+    """The issue says what `saying_ready` holds. Keep that, and that the requester is to be told, for one write.
 
     `confirmed_ready` is the head the issue last called ready, for as long as
     nothing took that back. It says nothing of whether the requester heard.
     """
-    said = run.watch.setdefault("ready_steps", [])
-    if step not in said:
-        said.append(step)
-    run.watch["ready_head"], run.watch["confirmed_ready"], run.state = head, head, READY
-    notices.record(run, notices.READY, step, head, workflow.clock(), optional_failures=list(optional_failures))
+    watch = run.watch
+    said, watch["saying_ready"] = watch["saying_ready"], None
+    step, head = journals.step_of(journals.READY, said["of"]), said["head"]
+    steps = watch.setdefault("ready_steps", [])
+    if step not in steps:
+        steps.append(step)
+    watch["ready_head"], watch["confirmed_ready"], run.state = head, head, READY
+    notices.record(run, notices.READY, step, head, workflow.clock(), optional_failures=said["optional_failures"])
+
+
+def _recover(workflow, run, hub):
+    """Find out whether a readiness that was about to be said is on the issue, when nothing here says so.
+
+    The worker that posted it may have been gone before it could write that
+    down, and what follows depends on it: a correction takes back what the
+    issue said. If GitHub cannot say now, it is asked again on the next look.
+    """
+    said = run.watch.get("saying_ready")
+    if not said:
+        return
+    try:
+        there = workflow.journal.posted(run, hub, journals.READY, said["of"]) is not None
+    except journals.Unconfirmed:
+        return
+    if not there:
+        run.watch["saying_ready"] = None  # it is said again if it holds
+        return
+    step = journals.step_of(journals.READY, said["of"])
+    run.unreported = [held for held in run.unreported if held.get("step") != step]
+    _confirmed_ready(workflow, run)
+    if said["head"] != run.branch["recorded_head"]:
+        _take_back(workflow, run)
+
+
+def _take_back(workflow, run):
+    """The head moved on from one the issue called ready. Keep what the issue and the requester are owed for it."""
+    watch, head = run.watch, run.branch["recorded_head"]
+    watch["ready_head"], run.state = None, WATCHING
+    if watch.get("ready_steps"):
+        pull_requests.owe(run, journals.READINESS_PENDING, head, {"head": head}, workflow.clock())
+    if watch.get("confirmed_ready"):
+        watch["confirmed_ready"] = None
+        notices.record(run, notices.WITHDRAWN, journals.step_of(journals.READINESS_PENDING, head), head,
+                       workflow.clock())
 
 
 def _holds(workflow, run, hub, head):
@@ -333,9 +375,10 @@ def corrected(workflow, run, hub):
     it, the next look does this again, and after it, nothing is missing.
     """
     job, head, watch = run.job, run.branch["recorded_head"], run.watch
+    _recover(workflow, run, hub)
     job["finished"] = True
     run.pr["observed_head_sha"], run.pr["test_merge_sha"] = head, None
-    watch["snapshot"], watch["pending_since"], watch["ready_head"] = None, None, None
+    watch["snapshot"], watch["pending_since"] = None, None
     if job["mode"] == MODE_CI_CORRECTION:
         attempt = (watch.get("attempts") or {}).get(_check_of(job))
         if attempt is not None:
@@ -344,13 +387,8 @@ def corrected(workflow, run, hub):
         record = review.of_job(run, job)
         if record is not None:
             record.update(application_state=review.APPLIED, correction_commit=head, reason=None)
-    run.state, run.due_at, run.backoff = WATCHING, workflow.clock(), 0
-    if watch.get("ready_steps"):
-        pull_requests.owe(run, journals.READINESS_PENDING, head, {"head": head}, workflow.clock())
-    if watch.get("confirmed_ready"):
-        watch["confirmed_ready"] = None
-        notices.record(run, notices.WITHDRAWN, journals.step_of(journals.READINESS_PENDING, head), head,
-                       workflow.clock())
+    _take_back(workflow, run)
+    run.due_at, run.backoff = workflow.clock(), 0
     workflow.store.save(run)
     logs.outcome("correction_published", run, mode=job["mode"], job_id=job["job_id"], sha=head,
                  pull=run.pr["number"])
@@ -431,6 +469,7 @@ def follow(workflow, run):
         _blocker(workflow, run, hub, head, branches.DIVERGED)
         raise Blocked(pull_requests.STEP, branches.DIVERGED, pull=run.pr["number"])
     run.pr["observed_head_sha"], run.last_observed_head = head, head
+    _recover(workflow, run, hub)
     _retry(workflow, run, hub, head)
     withdraw(workflow, run)
 

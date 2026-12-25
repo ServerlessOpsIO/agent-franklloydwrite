@@ -153,6 +153,22 @@ class Journal:
                 return comment["id"]
         return None
 
+    def posted(self, run, hub, kind, head=None):
+        """Return the ID of a milestone's comment if it is on the issue, or None. Nothing is posted.
+
+        Raises Unconfirmed when it was begun and GitHub cannot say now.
+        """
+        step = step_of(kind, head)
+        intent = self.store.intent(run, COMMENT, step)
+        if intent is None:
+            return None
+        made = intent["remote_id"] if intent["state"] == CONFIRMED else self._look(
+            run, intent, lambda: self.find_comment(hub, run.issue_number, marker(run.run_id, kind, head)))
+        if made is not None:
+            self._confirm(run, intent, made)
+            run.milestones[step] = made
+        return made
+
     def comment(self, run, hub, kind, body, head=None):
         """Post one milestone on the run's issue, once. Return the comment's ID.
 
