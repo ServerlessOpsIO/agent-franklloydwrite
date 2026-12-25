@@ -174,6 +174,7 @@ def test_ticks_and_requests_that_come_twice_start_one_run(workflow, requester, o
     assert len(workflow.runner.launched) == 1 and len(github.issue_comments(ISSUE)) == 1
     assert [path for _, path in github.changes()].count(f"/repos/{SLUG}/git/refs") == 1
     assert the_run(workflow).requester_principal == requester.principal  # the second asker did not take it over
+    assert the_run(workflow).reply_context == requester.reply_context  # and what is told still goes to the first
 
 
 # --- the Plan gate ------------------------------------------------------------
