@@ -345,9 +345,11 @@ class FakeSecrets:
     def __init__(self, value):
         self.value = value
         self.reads = 0
+        self.asked = []  # which secret each read named
 
     def get_secret_value(self, SecretId):
         self.reads += 1
+        self.asked.append(SecretId)
         if self.value is None:
             raise RuntimeError("AccessDenied SECRET-ERROR-TEXT")
         return {"SecretString": self.value}
@@ -376,3 +378,48 @@ def app_for(github, clock=None, secret=None):
     secrets = FakeSecrets(key_pem() if secret is None else secret)
     return github_app.App(github.org, client_id="Iv23liCLIENTID", secret_id="arn:secret",
                           secrets=secrets, send=github.send, clock=clock, sleep=clock.sleep)
+
+
+SHARED_CLIENT_ID = "Iv23liSHARED"
+SHARED_KEY_ARN = "arn:aws:secretsmanager:us-east-1:012345678910:secret:shared-app-key"
+RETIRED = ("SPEC_IMPLEMENTATION_APP_CLIENT_ID", "SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN")
+
+
+class Deployment:
+    """What a deployment gives a process to be the app with, and what the process did with it.
+
+    The app is made by the code under test, from its environment, as when it is
+    deployed: no test hands it a client ID or a key.
+    """
+
+    def __init__(self, monkeypatch, github, clock):
+        import boto3
+        from common.github import app as github_app
+
+        self.secrets = FakeSecrets(key_pem())
+        self.issuers = []  # the client ID in each proof of identity GitHub was shown
+        self._send = github.send
+        monkeypatch.setenv("GITHUB_APP_CLIENT_ID", SHARED_CLIENT_ID)
+        monkeypatch.setenv("GITHUB_APP_KEY_SECRET_ARN", SHARED_KEY_ARN)
+        for name in RETIRED:
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setattr(boto3, "client", self._client)
+        monkeypatch.setattr(github_app, "_app", None)
+        monkeypatch.setattr(github_app.App.__init__, "__defaults__",
+                            (None, None, None, self.send, clock, clock.sleep))
+
+    def _client(self, service, **_):
+        assert service == "secretsmanager", f"nothing here needs {service}"
+        return self.secrets
+
+    def send(self, method, url, headers, body, timeout):
+        if url.endswith("/installation") or url.endswith("/access_tokens"):
+            import jwt
+            proof = headers["Authorization"][len("Bearer "):]
+            self.issuers.append(jwt.decode(proof, options={"verify_signature": False})["iss"])
+        return self._send(method, url, headers, body, timeout)
+
+    def check_one_app(self):
+        """Fail the test unless every proof was the shared app's, signed with the shared key."""
+        assert set(self.issuers) == {SHARED_CLIENT_ID}, self.issuers
+        assert SHARED_KEY_ARN in self.secrets.asked

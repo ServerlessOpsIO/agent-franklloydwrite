@@ -12,7 +12,7 @@ import main
 import prompt
 import publishing
 from common.github import app as github_app
-from fake_github import ERROR_TEXT, Clock, FakeGitHub, app_for, key_pem
+from fake_github import ERROR_TEXT, Clock, Deployment, FakeGitHub, app_for, key_pem
 from common.session.record import Record, Refused
 from common.session import record as rec
 from common.session import tools
@@ -357,3 +357,53 @@ def test_without_an_organisation_there_is_no_publishing(remembered, model, conte
     finish_session(model, context)
     assert publishing.NOT_SET_UP in model.calls[-1].record
     assert all(not PUBLISH & set(own_tools(call)) for call in model.calls)
+
+
+# --- with the app a deployment makes for itself (spec 005) -----------------------------
+
+NARROW = {"contents": "write", "pull_requests": "write", "metadata": "read"}
+
+
+@pytest.fixture
+def deployed(monkeypatch):
+    """Publishing as a deployment has it: from its settings, with no app handed to it."""
+    hub = FakeGitHub()
+    hub.add("billing")
+    monkeypatch.setattr(main, "EXTENSIONS", [publishing])
+    monkeypatch.setattr(main, "GITHUB_ORG", hub.org)
+    hub.deployment = Deployment(monkeypatch, hub, Clock())
+    yield hub
+    hub.check()
+
+
+def test_a_document_is_published_as_the_shared_app_with_publishing_s_own_narrow_token(remembered, model, context,
+                                                                                     deployed):
+    finish_session(model, context)
+    say(model, [("request_publication", {"repository": "billing"})], "Open.")
+    invoke({"prompt": "yes, to billing", "speakerName": "Ana Souza"}, context)
+
+    [pull] = deployed.open_pulls("billing")
+    assert pull["user"] == deployed.bot
+    deployed.deployment.check_one_app()
+    # Written out: the app may be granted more than this, and publishing asks for no more than this.
+    assert deployed.token_requests == [{"repositories": ["billing"], "permissions": NARROW}]
+
+
+@pytest.mark.parametrize("arrange, outcome", [
+    (lambda hub: setattr(hub.repos["billing"], "installed", False), "not_visible"),
+    (lambda hub: hub.fail(403, on="/access_tokens"), "cannot_write"),
+    (lambda hub: hub.fail(403, on="POST /repos/ExampleOrg/billing/git/refs"), "cannot_write"),
+])
+def test_a_publication_github_denies_is_refused_and_nothing_else_is_tried(remembered, model, context, records,
+                                                                         deployed, arrange, outcome):
+    finish_session(model, context)
+    arrange(deployed)
+    say(model, [("request_publication", {"repository": "billing"})], "It could not be published.")
+    reply = invoke({"prompt": "yes, to billing", "speakerName": "Ana Souza"}, context)
+
+    assert reply["kind"] == "answer" and "Nothing was published." in tool_answer(model)
+    assert records.json[-1]["publication"] == outcome
+    assert deployed.repos["billing"].pulls == [] and set(deployed.repos["billing"].branches) == {"main"}
+    deployed.deployment.check_one_app()
+    assert all(asked == {"repositories": ["billing"], "permissions": NARROW} for asked in deployed.token_requests)
+    assert len([path for _, path, _ in deployed.calls if path.endswith("/access_tokens")]) <= 1

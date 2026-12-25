@@ -154,7 +154,7 @@ def _expiry(value):
 class App:
     """The agent's app: its key, its tokens and the calls it makes."""
 
-    # What a token is asked to allow. Another app, with other rights, says so here.
+    # What a token is asked to allow. Another use of the app, with other rights, says so here.
     permissions = PERMISSIONS
 
     def __init__(self, org, client_id=None, secret_id=None, secrets=None, send=send,

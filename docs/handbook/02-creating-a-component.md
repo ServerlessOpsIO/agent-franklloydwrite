@@ -9,6 +9,10 @@ model no longer applies as the table below gives it: `ModelId` is now the name o
 model, and the agent needs an Anthropic API key, which the form did not ask for. See
 [Configuration](03-configuration.md).
 
+The GitHub App the form named has since been given a second use, implementing specs. It is
+still one app with one client ID and key, and `apps/github/manifest.json` now asks for the
+permissions both uses need. See [GitHub](11-github.md).
+
 ## Form pages
 
 | Page | Fields | Where the values go |

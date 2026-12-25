@@ -1,14 +1,19 @@
 # GitHub
 
-FrankLloydWrite works with repositories of the `ServerlessOpsIO` GitHub organisation in two ways.
+FrankLloydWrite works with repositories of the `ServerlessOpsIO` GitHub organisation in three ways.
 
 - **Reading.** Once a person names a public repository, the agent may read its files to
   check what it is told. No credential, and nothing to set up.
 - **Publishing.** When a session finishes, the agent offers to open a pull request that
   adds the session's document to a repository. It acts as a GitHub App of its own, and is
   **off until that app is set up**.
+- **Implementing specs.** Asked to work on an issue, the agent can have a planned spec
+  implemented and open a pull request with the work. It acts as **the same app**, and is
+  **off until it is turned on as well**. Setting it up and running it is on the
+  [operator's page](../../src/common/common/spec_implementation/README.md); this page
+  covers the app.
 
-Both are optional parts of the agent. `src/agent/main.py` looks for the modules
+Reading and publishing are optional parts of the agent. `src/agent/main.py` looks for the modules
 `repositories` and `publishing` when the agent starts and, finding them, attaches them to
 every request. The session engine in `src/common/common/session/` knows nothing of GitHub.
 All of the agent's GitHub code is in `src/common/common/github/`.
@@ -115,15 +120,41 @@ participant gave one, a path. It writes no title, description, commit message or
 The module `src/agent/publishing.py` adds two tools, its section of the guide
 (`publishing.md`), a few lines about the session and the offer made at a finish. To take
 publishing out of a project and keep reading, delete `src/agent/publishing.py`,
-`publishing.md` and `publish.py`, the two files under `src/common/common/github/` that only
-they use (`app.py` and `pulls.py`), their tests, and the publishing resources in
-`template.yaml`.
+`publishing.md` and `publish.py`, `src/common/common/github/pulls.py`, which only they use,
+and their tests. Keep `src/common/common/github/app.py` and the GitHub App's resources in
+`template.yaml`: implementing specs uses them too.
+
+## One app, and what each use of it may do
+
+The agent has one GitHub App, `FrankLloydWrite`, with one client ID and one key.
+`apps/github/manifest.json` is its only registration. The manifest asks for what both uses
+need, and that is the most the app can be granted. It is not what the agent works with:
+each time, the agent asks GitHub for a token for **one repository** and **only the
+permissions of the task in hand**.
+
+| Repository permission | The app (manifest) | Publishing a document | Implementing: answering a request | Implementing: doing the work |
+| --- | --- | --- | --- | --- |
+| Contents | write | write | read | write |
+| Pull requests | write | write | read | write |
+| Issues | write | none | read | write |
+| Checks | read | none | read | read |
+| Commit statuses | read | none | read | read |
+| Metadata | read | read | read | read |
+| Any other, Workflows included | none | none | none | none |
+
+Reading a public repository for a session uses no token at all.
+
+When GitHub refuses something, because the app is not installed on a repository or has not
+been granted a permission, that task stops and says so. The agent has no other app to try
+and does not ask for a wider token.
 
 ## Setting up publishing
 
 You need to be an owner of the GitHub organisation, able to set secrets and variables on
 this repository, and signed in to the `gh` command.
 
+**If the app already exists, do not create another.** Go to
+[An app that already exists](#an-app-that-already-exists).
 
 ### The quick way: one command and one click
 
@@ -135,7 +166,7 @@ GitHub will not create an app without a person agreeing in a browser, so this is
 hand, once. It does the rest:
 
 1. It opens a page on your own computer that sends `apps/github/manifest.json` to GitHub. The
-   manifest holds the app's name, its three permissions and that it has no webhook.
+   manifest holds the app's name, its permissions and that it has no webhook.
 2. On GitHub, check the name and the permissions and choose **Create GitHub App**. The
    name is `FrankLloydWrite`. If GitHub says the name is taken, stop and find out who holds
    it: do not create the app under another name.
@@ -155,9 +186,33 @@ If the key cannot be stored, the command says so and throws it away: delete that
 the app's page and follow step 4 below. If `X_GITHUB_APP_CLIENT_ID` is already set, the
 command stops, because an app seems to exist; `--replace` makes another anyway.
 
+`pipenv run github-app manifest` prints the manifest. It only reads the file: it does not
+contact GitHub and shows no credential.
+
 To change what the app asks for, change `apps/github/manifest.json`. That affects only an app
-created afterwards: an existing app's permissions are changed on its settings page. A unit
-test keeps the manifest's permissions equal to the ones the agent asks for in its token.
+created afterwards: an existing app's permissions are changed on its settings page. Unit
+tests hold the manifest's permissions, and those of each kind of token, to the table above.
+
+### An app that already exists
+
+Changing the manifest, or deploying, does not change an app that is already registered. To
+bring one up to date:
+
+1. Print the manifest with `pipenv run github-app manifest`.
+2. In the organisation's settings, under **Developer settings**, **GitHub Apps**, open the
+   app's **Permissions & events** and compare. Add only what is missing. An app made for
+   publishing alone lacks **Issues** (read and write), **Checks** (read-only) and **Commit
+   statuses** (read-only). Leave its name, its webhook (not active) and its events (none) as
+   they are.
+3. Approve the change on the installation. GitHub grants the new permissions only once an
+   owner of the organisation has accepted them there. Until then the app keeps what it had:
+   publishing goes on working, and implementing specs is refused.
+4. On the installation's **Configure** page, check that only the repositories meant for one
+   of the two uses are selected.
+
+The client ID and the key stay the same, so nothing needs storing again. An app used only
+for publishing works without the three added permissions, because publishing never asks for
+them.
 
 ### By hand
 
@@ -176,6 +231,9 @@ In the organisation's settings, under **Developer settings**, **GitHub Apps**, c
 | Webhook | **Not active.** FrankLloydWrite receives nothing from GitHub. |
 | Repository permissions: **Contents** | Read and write |
 | Repository permissions: **Pull requests** | Read and write |
+| Repository permissions: **Issues** | Read and write |
+| Repository permissions: **Checks** | Read-only |
+| Repository permissions: **Commit statuses** | Read-only |
 | Repository permissions: **Metadata** | Read-only (GitHub selects it) |
 | Every other permission | No access |
 | Where can this app be installed? | Only on this account |
@@ -188,17 +246,24 @@ After creating it, note the **Client ID** shown on the app's page. It is not a s
 ### 2. Install it on chosen repositories only
 
 On the app's page choose **Install App**, pick the organisation, and select **Only select
-repositories**. Add the repositories that a session's document belongs in, and no others.
+repositories**. Add the repositories that a session's document belongs in and, where
+implementing specs is turned on, the ones it may work in, and no others.
+
+Installing the app does not let it implement specs in a repository. That also takes the
+repository's name in `SpecImplementationRepositories` and a person on the deployment's list.
+Publishing has no such list: it can reach **every repository the app is installed on**. So a
+repository added for implementing specs can also be named for a session's document.
 
 **Contents: read and write is wider than what FrankLloydWrite does with it.** The permission
 allows any file on any unprotected branch of every repository the app is installed on.
-the agent's code changes one Markdown file on its own branch, but the limit that does not
-depend on that code is where you install the app. To add a repository later, or take one
-away, open the installation's **Configure** page.
+When it publishes, the agent's code changes one Markdown file on its own branch, but the
+limit that does not depend on that code is where you install the app. To add a repository
+later, or take one away, open the installation's **Configure** page.
 
 **A pull request from FrankLloydWrite starts that repository's workflows**, as any pull request
-does, with that repository's secrets. FrankLloydWrite can change one Markdown file and nothing
-under `.github`, so it cannot change what they do. But they will run.
+does, with that repository's secrets. FrankLloydWrite can change nothing under
+`.github/workflows`, so it cannot change those files. But they will run, and for an
+implemented spec they run the code it wrote.
 
 ### 3. Give the deployment the client ID
 
@@ -234,9 +299,10 @@ repository.
 ### 5. Deploy
 
 Run **Main**, or merge a change to `main`. The stack then keeps the key in a Secrets
-Manager secret, `GitHubAppKeyStore`, which only the agent's role may read, and gives the
-agent the client ID and that secret's address. FrankLloydWrite offers to publish at the end of
-the next session.
+Manager secret, `GitHubAppKeyStore`, and gives the agent the client ID and that secret's
+address. Only the agent's role may read it and, where implementing specs is turned on, the
+roles of that workflow's two coordinator functions. FrankLloydWrite offers to publish at the
+end of the next session. Deploying does not turn on implementing specs.
 
 ## Where the key is, and replacing it
 
@@ -244,23 +310,34 @@ the next session.
 | --- | --- |
 | GitHub secret `X_GITHUB_APP_PRIVATE_KEY_B64` | The only place it is put by hand |
 | Stack parameter `GitHubAppPrivateKey` | Hidden (`NoEcho`); passed by the deployment |
-| Secrets Manager secret `GitHubAppKeyStore` | What the agent reads, at most once in five minutes |
+| Secrets Manager secret `GitHubAppKeyStore` | What the agent, and the coordinator functions where they exist, read, at most once in five minutes |
 
-The agent never keeps the key or a token anywhere but in memory. With the key it signs a
-proof that lasts a few minutes, and exchanges it for a token that lasts an hour and is
-narrowed to the one repository being published to.
+None of them keeps the key or a token anywhere but in memory. With the key they sign a
+proof that lasts a few minutes, and exchange it for a token that lasts an hour and is
+narrowed to one repository and one task's permissions. The runner that implements a spec is
+given neither.
 
-**To replace the key**: generate a new one on the app's page, store it with the command in
-step 4, run **Main**, check that FrankLloydWrite can publish, and then delete the old key on the
-app's page. An app can have several keys at once, so nothing stops working in between.
+**To replace the key**, which both uses share:
+
+1. Generate a new one on the app's page and store it with the command in step 4.
+2. Run **Main**. A stack that is deployed another way, such as a staging stack with
+   implementing specs turned on, has to be deployed with the new key as well.
+3. Check **each use that is turned on** in each stack: publish a document, and have a
+   request to work on an issue answered.
+4. Only then delete the old key on the app's page.
+
+An app can have several keys at once, so nothing stops working in between. Deleting the old
+key first stops both uses in every stack that still has it.
 
 **If the key may have been exposed**: delete it on the app's page at once, which stops it
 working. Then replace it as above. Look at what the app has done recently: its pull
 requests and commits are listed under the app's name in each repository, and the
 organisation's audit log shows its activity.
 
-**To turn publishing off**: delete the secret or the variable, and run
-**Main**. The stack removes the secret and the agent's permission to read it.
+**To turn the app off**: delete the secret or the variable, and run **Main**. The stack
+removes the secret and every permission to read it. **This stops publishing and implementing
+specs alike.** To stop only implementing specs, set `SpecImplementationEnabled` to `false`
+and leave the app alone.
 
 ## When a publication fails
 

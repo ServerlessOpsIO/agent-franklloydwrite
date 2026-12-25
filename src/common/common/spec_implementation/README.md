@@ -51,28 +51,46 @@ to say that it was not taken up.
 |---|---|---|
 | `SpecImplementationEnabled` | `true` turns the workflow on. | `false` |
 | `SpecImplementationRepositories` | The repositories it may work in, as `owner/name` separated by commas. | empty |
-| `SpecImplementationAppClientId` | The client ID of the implementation GitHub App. Not a secret. | empty |
-| `SpecImplementationAppPrivateKey` | That App's private key, base64 on one line. | empty |
 | `SpecRunnerTag` | The tag of the runner image to use. | empty |
+| `GitHubAppClientId` | The client ID of the agent's GitHub App. Not a secret. Publishing uses it too. | empty |
+| `GitHubAppPrivateKey` | That App's private key, base64 on one line. Publishing uses it too. | empty |
 | `SpecImplementationPrincipals` | Who may ask: a JSON object from principal to GitHub user ID. | `{}` |
 | `SpecImplementationProtectedPaths` | Paths no commit of the workflow may touch, separated by commas. | empty |
 
 The first five are required. With any of them missing, none of the workflow's resources are created. An
 empty `SpecImplementationPrincipals` leaves the workflow on with nobody allowed to ask.
 
-`cfn-parameters.json` passes none of these, so the stacks that CI deploys have the workflow off. Do not
-turn it on in a deployment until the staging checklist in
+`cfn-parameters.json` passes the two `GitHubApp` parameters and none of the others, so the stacks that CI
+deploys have the App and have the workflow off.
+
+### Before turning it on
+
+Do not turn it on in a deployment until the staging checklist in spec 002's
 [`quickstart.md`](../../../../specs/002-speckit-implementation/quickstart.md) has passed there. Its results
-belong in [`validation.md`](../../../../specs/002-speckit-implementation/validation.md).
+belong in [`validation.md`](../../../../specs/002-speckit-implementation/validation.md#staging-verification),
+where task T032 stays open until every row has evidence.
+
+Those pages were written when the workflow was to have an App of its own. Read them with this in mind:
+
+- Where they say to create the implementation App, use the App the agent already has. Bring its permissions
+  up to date and approve them, as [GitHub](../../../../docs/handbook/11-github.md#an-app-that-already-exists)
+  says. Do not register a second one.
+- Where they give its client ID and key to the stack, give `GitHubAppClientId` and `GitHubAppPrivateKey`.
+- Everything else they ask for stands. Sharing the App waives none of it.
 
 Notices to the requester go to Slack, so they are sent only by a stack that is connected to Slack (the one
 deployed from `main`). Elsewhere the workflow runs and reports on the issue only.
 
 ## The GitHub App
 
-The workflow has its own GitHub App, `FrankLloydWrite Builder`, apart from `FrankLloydWrite`, the one
-that publishes documents. Its manifest is
-[`apps/github/implementation-manifest.json`](../../../../apps/github/implementation-manifest.json).
+The workflow acts as the agent's one GitHub App, `FrankLloydWrite`, the same that publishes documents, with
+the same client ID and key. Its manifest is
+[`apps/github/manifest.json`](../../../../apps/github/manifest.json), which asks for what both need. How to
+register it, bring an existing one up to date, install it and replace its key is in
+[GitHub](../../../../docs/handbook/11-github.md).
+
+What the App has been granted is not what a token may do. Each token is asked for one repository and only
+these permissions, and publishing's own tokens ask for less:
 
 | Permission | Access | Used for |
 |---|---|---|
@@ -83,9 +101,15 @@ that publishes documents. Its manifest is
 | Commit statuses | read | Required statuses |
 | Metadata | read | Branch rules and protection, collaborator permissions |
 
-Install it only on the repositories named in `SpecImplementationRepositories`. A request for any other
-repository is refused before anything is fetched, and the App's token is asked for one repository at a
-time.
+In a conversation, where a request is answered and nothing is written, the token asks for the same six as
+read only.
+
+The App must be installed on every repository named in `SpecImplementationRepositories`. It may also be
+installed where only documents are published: that does not let the workflow in. A request for a repository
+that is not named there is refused before anything is fetched.
+
+If the App is not installed on a repository, or has not been granted a permission, the step that needed it is
+refused. No other App and no wider token is tried.
 
 Do not give it more. In particular it has no `workflows` permission, so GitHub itself refuses a commit
 that touches `.github/workflows/`, and it is not an administrator or a bypass actor of any branch rule.
@@ -120,7 +144,8 @@ them, for that target, once.
 ## The runner image
 
 The target repository's skill runs in a container of its own on Fargate, in a network that reaches only
-the workflow's broker and its artifact bucket. It has no GitHub or AWS credentials. Its image is
+the workflow's broker and its artifact bucket. It has no GitHub or AWS credentials: not the App's key, not
+where the key is kept, and not a token. Its image is
 
 ```text
 <ContainerRepo>/<ContainerOrg>/<ContainerImage>-spec-runner:<SpecRunnerTag>
@@ -199,15 +224,19 @@ A run **paused** on pending checks is resumed by the requester with the sentence
 Set `SpecImplementationEnabled` to `false` and deploy. The agent stops routing requests for work, the
 scheduled rule and the runner's network are removed, and runs in progress are no longer looked at.
 Branches, pull requests and issue comments that exist stay as they are: nothing is cleaned up or merged
-by the workflow, and removing them is a person's job.
+by the workflow, and removing them is a person's job. Publishing documents goes on as before.
+
+Do not remove `GitHubAppClientId` or `GitHubAppPrivateKey` to turn the workflow off. That turns it off, and
+publishing with it.
 
 - The table is retained and keeps the runs' records. Turning the workflow on again makes a new, empty
   table, so earlier runs are not resumed. Delete the old table when its records are no longer wanted.
 - The artifact bucket is deleted with the stack only once it is empty. Its objects expire after 2 days.
 - To stop one run and leave the workflow on, close its pull request once it is open: a closed pull
   request is no longer followed.
-- To stop every write at once without a deployment, uninstall or suspend the App on the repository.
-  GitHub then refuses the workflow's token, so nothing more is pushed or commented.
+- To stop every write at once without a deployment, uninstall the App from the repository, or suspend it.
+  GitHub then refuses the workflow's token, so nothing more is pushed or commented. It refuses publishing
+  too: in that repository when the App is uninstalled from it, and in all of them when it is suspended.
 
 ## Known limits
 

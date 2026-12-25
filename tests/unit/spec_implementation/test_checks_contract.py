@@ -280,6 +280,25 @@ def test_a_correction_the_command_cannot_make_is_reported_and_not_tried_again(wo
     assert marks(github, workflow, journals.READY) == [] and notices.codes().count("check_unresolved") == 1
 
 
+def test_a_correction_github_refuses_to_take_is_not_published_and_not_tried_again(workflow, opened, github, look,
+                                                                                  notices):
+    github.require("build")
+    before, asked = head(github), len(github.token_requests)
+    github.check(before, "build", "failure")
+    look()
+    github.fail(f"PATCH /repos/{SLUG}/git/refs", status=403)
+    status, answer = correct(workflow.runner)
+
+    assert (status, answer["blocker"]["step"], answer["blocker"]["reason"]) == (409, "push", "refused")
+    assert head(github) == before and len(corrections(workflow.runner)) == 1
+    for _ in range(2):
+        look()
+    assert head(github) == before and len(workflow.runner.launched) == 2
+    assert marks(github, workflow, journals.READY) == [] and "ready" not in notices.codes()
+    # Being refused brings no wider token: each one asked for is the one before it.
+    assert all(held == github.token_requests[0] for held in github.token_requests[asked:])
+
+
 def test_a_correction_whose_runner_never_reports_is_given_up_and_reported(workflow, opened, github, look, clock):
     from common.spec_implementation import jobs
     github.require("build")

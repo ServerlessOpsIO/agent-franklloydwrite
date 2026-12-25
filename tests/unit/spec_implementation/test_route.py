@@ -302,6 +302,74 @@ def test_an_issue_github_says_is_unavailable_for_now_gets_the_advice_to_try_agai
     assert chosen(on) is None and github.reads() == [f"/issues/{ISSUE}"] and github.writes() == []
 
 
+# --- with the app a deployment makes for itself (spec 005) --------------------------
+
+READ_ONLY = {"contents": "read", "pull_requests": "read", "issues": "read", "checks": "read",
+             "statuses": "read", "metadata": "read"}
+
+
+@pytest.fixture
+def deployed(monkeypatch, github, table, clock):
+    """The workflow as a deployment's agent makes it: from its settings, with no app handed to it."""
+    import time
+    from fake_github import Deployment
+    clock.now = time.time()  # the workflow a deployment makes reads the real time
+    monkeypatch.setenv(si.ENV_ENABLED, "true")
+    monkeypatch.setenv(identity.ENV_PRINCIPALS, json.dumps({PRINCIPAL: REQUESTER["id"]}))
+    monkeypatch.setenv("SPEC_IMPLEMENTATION_TABLE", "records")
+    monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", SLUG)
+    monkeypatch.setenv("GITHUB_ORG", ORG)
+    monkeypatch.setattr(identity, "secret", lambda: SECRET)
+    monkeypatch.setattr(state, "DynamoTable", lambda name: table)
+    monkeypatch.setattr(implementation, "_workflow", None)
+    return Deployment(monkeypatch, github, clock)
+
+
+def test_a_conversation_reads_as_the_shared_app_with_a_token_that_can_only_read(deployed, clock, github):
+    code, text = route(clock, payload(clock, ISSUE_REQUEST))
+    assert code == "queued", text
+    wired = implementation.workflow()
+    assert type(wired.app) is transport.ReadingApp and wired.launch is None
+    deployed.check_one_app()
+    assert github.token_requests == [{"repositories": ["shop"], "permissions": READ_ONLY}]
+    assert github.writes() == []
+
+
+@pytest.mark.parametrize("arrange", [
+    lambda hub: setattr(hub, "installed", False),
+    lambda hub: hub.fail(on="/access_tokens", status=403),
+    lambda hub: hub.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", status=403),
+    lambda hub: hub.issues.pop(ISSUE),
+])
+def test_an_app_that_is_denied_starts_nothing_says_the_same_and_tries_no_other(deployed, clock, github, arrange):
+    arrange(github)
+    code, text = route(clock, payload(clock, WORK_REQUEST))
+    assert code == "issue_not_opened"
+    # Not installed, not permitted and not there read the same to the person who asked.
+    assert "could not open" in text and f"#{ISSUE}" in text
+    for told in ("install", "permission", "denied", "forbidden", "not exist", "try again"):
+        assert told not in text.lower(), told
+    deployed.check_one_app()
+    asked = github.asked()
+    assert asked.count(f"GET /repos/{SLUG}/installation") == 1
+    assert len([call for call in asked if call.endswith("/access_tokens")]) <= 1
+    assert all(held == {"repositories": ["shop"], "permissions": READ_ONLY} for held in github.token_requests)
+    assert github.writes() == []
+    assert implementation.workflow().store.load(1001, SPEC_DIR) is None
+
+
+@pytest.mark.parametrize("principals, said, expected", [
+    ({}, ISSUE_REQUEST, "not_permitted"),                               # nobody is on the list
+    ({"slack:T1:U9": 1}, ISSUE_REQUEST, "not_permitted"),               # someone else is
+    ({PRINCIPAL: 101}, "Please work on ExampleOrg/another#3", "not_approved"),
+])
+def test_having_the_app_lets_in_nobody_and_no_repository_that_was_kept_out(deployed, clock, github, monkeypatch,
+                                                                          principals, said, expected):
+    monkeypatch.setenv(identity.ENV_PRINCIPALS, json.dumps(principals))
+    assert route(clock, payload(clock, said))[0] == expected
+    assert github.calls == [] and deployed.issuers == [] and deployed.secrets.asked == []
+
+
 # --- nothing a person or GitHub wrote reaches a log --------------------------------
 
 

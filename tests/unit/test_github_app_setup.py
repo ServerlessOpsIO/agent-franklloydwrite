@@ -42,17 +42,26 @@ class Gh:
 # --- the manifest -------------------------------------------------------------
 
 
-def test_the_manifest_asks_for_exactly_what_the_agent_uses():
+def test_the_manifest_asks_for_what_both_workflows_need_and_no_more():
     manifest = setup.load_manifest()
-    assert manifest["default_permissions"] == github_app.PERMISSIONS
+    # Written out, and not taken from the code: what the app may be granted, and what a token
+    # asks for, are two decisions. See specs/005-single-github-app/contracts/github-app.md.
+    assert manifest["default_permissions"] == {
+        "contents": "write", "pull_requests": "write", "issues": "write",
+        "checks": "read", "statuses": "read", "metadata": "read",
+    }
     assert manifest["public"] is False
     assert manifest["default_events"] == []
     assert manifest["hook_attributes"]["active"] is False
-    assert "workflows" not in manifest["default_permissions"]
     assert manifest["name"] == "FrankLloydWrite"
     # The project link is the repository itself, not a former name that redirects to it.
     assert manifest["url"] == manifest["hook_attributes"]["url"] == PROJECT
     assert "redirect_url" not in manifest  # added when it is sent, to wherever this computer listens
+
+
+def test_there_is_one_registration_and_it_is_the_commands_default():
+    assert setup.MANIFEST == setup.ROOT / "apps" / "github" / "manifest.json"
+    assert [path.name for path in setup.MANIFEST.parent.iterdir() if path.suffix == ".json"] == ["manifest.json"]
 
 
 def test_a_file_that_is_not_a_manifest_is_refused(tmp_path):
@@ -261,7 +270,9 @@ def test_another_repository_can_be_named(monkeypatch):
     assert all(arguments[-2:] == ["--repo", "ExampleOrg/other"] for arguments, _ in gh.runs[1:])
 
 
-def test_the_manifest_can_be_printed(capsys):
+def test_the_manifest_can_be_printed_and_printing_it_does_nothing_else(monkeypatch):
+    for name in ("gh", "post", "wait_for_code", "exchange", "store", "create"):
+        monkeypatch.setattr(setup, name, lambda *a, **k: pytest.fail("printing the manifest only reads a file"))
     said = []
     assert setup.main(["manifest"], out=said.append) == 0
-    assert json.loads(said[0]) == setup.load_manifest()
+    assert len(said) == 1 and json.loads(said[0]) == setup.load_manifest()

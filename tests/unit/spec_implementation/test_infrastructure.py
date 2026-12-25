@@ -37,17 +37,151 @@ def mine(template):
     return {name: resource for name, resource in template["Resources"].items() if name.startswith(MINE)}
 
 
-def test_the_workflow_is_off_unless_it_is_turned_on_and_fully_set_up(template):
+# --- one GitHub App (spec 005) ------------------------------------------------------
+
+READY = {"GitHubAppClientId": "Iv23liSHARED", "GitHubAppPrivateKey": "a2V5", "SpecImplementationEnabled": "true",
+         "SpecImplementationRepositories": "ExampleOrg/shop", "SpecRunnerTag": "abc123"}
+COORDINATORS = ("FollowSpecImplementationFunction", "ServeSpecRunnerFunction")
+
+
+def _holds(template, condition, given):
+    """Work out one of the template's conditions, as CloudFormation would, for the parameters given."""
+    def value(node):
+        if not isinstance(node, dict):
+            return node
+        [(kind, held)] = node.items()
+        if kind == "Ref":
+            return given[held] if held in given else template["Parameters"][held]["Default"]
+        if kind == "Condition":
+            return value(template["Conditions"][held])
+        if kind == "Equals":
+            return value(held[0]) == value(held[1])
+        if kind == "Not":
+            return not value(held[0])
+        if kind == "And":
+            return all([value(part) for part in held])
+        raise AssertionError(f"a condition uses {kind}, which this test does not know")
+    return value(template["Conditions"][condition])
+
+
+@pytest.mark.parametrize("change, app, workflow", [
+    ({}, True, True),
+    ({"SpecImplementationEnabled": None}, True, False),          # not given: the default is off
+    ({"SpecImplementationEnabled": "false"}, True, False),
+    ({"SpecImplementationRepositories": ""}, True, False),
+    ({"SpecRunnerTag": ""}, True, False),
+    ({"GitHubAppClientId": ""}, False, False),
+    ({"GitHubAppPrivateKey": ""}, False, False),
+    ({"GitHubAppClientId": "", "GitHubAppPrivateKey": ""}, False, False),
+    ({"GitHubAppClientId": None, "GitHubAppPrivateKey": None}, False, False),
+])
+def test_each_missing_credential_and_each_gate_turns_off_what_it_should(template, change, app, workflow):
+    given = {name: value for name, value in {**READY, **change}.items() if value is not None}
+    assert _holds(template, "GitHubAppConfigured", given) is app
+    assert _holds(template, "ImplementSpecs", given) is workflow
+
+
+def test_the_one_pair_is_the_only_app_a_deployment_is_given(template):
     parameters = template["Parameters"]
+    assert {name for name in parameters if "App" in name} == {"GitHubAppClientId", "GitHubAppPrivateKey"}
+    client, key = parameters["GitHubAppClientId"], parameters["GitHubAppPrivateKey"]
+    assert (client["Default"], client["AllowedPattern"]) == ("", "^[A-Za-z0-9._-]{0,64}$")
+    assert (key["Default"], key["NoEcho"]) == ("", True)
     assert parameters["SpecImplementationEnabled"]["Default"] == "false"
-    for name in ("SpecImplementationRepositories", "SpecImplementationAppClientId",
-                 "SpecImplementationAppPrivateKey", "SpecRunnerTag"):
+    for name in ("SpecImplementationRepositories", "SpecRunnerTag"):
         assert parameters[name]["Default"] == ""
-    assert parameters["SpecImplementationAppPrivateKey"]["NoEcho"] is True
-    needed = json.dumps(template["Conditions"]["ImplementSpecs"])
-    for name in ("SpecImplementationEnabled", "SpecImplementationRepositories", "SpecImplementationAppClientId",
-                 "SpecImplementationAppPrivateKey", "SpecRunnerTag"):
-        assert name in needed
+    text = (ROOT / "template.yaml").read_text()
+    for retired in ("SpecImplementationApp", "SPEC_IMPLEMENTATION_APP", "implementation-manifest"):
+        assert retired not in text, retired
+
+
+def test_ci_passes_the_shared_pair_from_where_it_did_and_turns_nothing_on():
+    passed = (ROOT / "cfn-parameters.json").read_text()
+    assert '"GitHubAppClientId": $vars.X_GITHUB_APP_CLIENT_ID,' in passed
+    assert '"GitHubAppPrivateKey": $secrets.X_GITHUB_APP_PRIVATE_KEY_B64,' in passed
+    assert "SpecImplementation" not in passed and "SpecRunnerTag" not in passed
+
+
+def test_the_key_is_in_one_store_and_nowhere_else(template):
+    holders = {name for name, resource in template["Resources"].items()
+               if "GitHubAppPrivateKey" in json.dumps(resource)}
+    assert holders == {"GitHubAppKeyStore"}
+    store = template["Resources"]["GitHubAppKeyStore"]
+    assert (store["Type"], store["Condition"]) == ("AWS::SecretsManager::Secret", "GitHubAppConfigured")
+    assert store["Properties"]["SecretString"] == {"Ref": "GitHubAppPrivateKey"}
+    assert "GitHubAppPrivateKey" not in json.dumps(template.get("Outputs", {}))
+
+
+def _environment(resource):
+    properties = resource["Properties"]
+    return properties.get("EnvironmentVariables") or properties.get("Environment", {}).get("Variables", {})
+
+
+def test_only_the_agent_and_the_two_coordinators_are_given_the_app(template):
+    resources = template["Resources"]
+    shared = {"GITHUB_APP_CLIENT_ID": {"Ref": "GitHubAppClientId"},
+              "GITHUB_APP_KEY_SECRET_ARN": {"Ref": "GitHubAppKeyStore"}}
+    # The agent has it wherever the app is configured, whether or not the workflow is on.
+    agent = _environment(resources["AgentRuntime"])
+    for name, value in shared.items():
+        assert agent[name] == {"If": ["GitHubAppConfigured", value, {"Ref": "AWS::NoValue"}]}, name
+    # The coordinators exist only where the workflow is on, which the app is part of.
+    for function in COORDINATORS:
+        given = _environment(resources[function])
+        assert {name: given.get(name) for name in shared} == shared, function
+        assert resources[function]["Condition"] == "ImplementSpecs"
+    # Nothing else names it: not the Slack functions, not the runner's roles, task or log.
+    naming = {name for name, resource in resources.items()
+              if name != "GitHubAppKeyStore"
+              and any(held in json.dumps(resource) for held in ("GitHubAppClientId", "GitHubAppKeyStore"))}
+    assert naming == {"AgentRuntime", "AgentExecutionRole", *COORDINATORS}
+    assert {name for name, resource in resources.items()
+            if any(f'"{held}"' in json.dumps(resource) for held in shared)} == {"AgentRuntime", *COORDINATORS}
+
+
+def _statements(node, inside=None):
+    """Yield every policy statement in a resource, with the condition of the If it is in, if any."""
+    if isinstance(node, dict):
+        if "Effect" in node:
+            yield node, inside
+        elif "If" in node:
+            yield from _statements(node["If"][1], node["If"][0])
+            yield from _statements(node["If"][2], inside)
+        else:
+            for value in node.values():
+                yield from _statements(value, inside)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _statements(item, inside)
+
+
+@pytest.mark.parametrize("holder, inside", [
+    ("AgentExecutionRole", "GitHubAppConfigured"), *((name, None) for name in COORDINATORS)])
+def test_each_may_read_that_one_secret_by_name_and_is_told_so_once(template, holder, inside):
+    granted = [(statement, condition) for statement, condition in _statements(template["Resources"][holder])
+               if "GitHubAppKeyStore" in _refs(statement)]
+    [(statement, condition)] = granted
+    assert (statement["Effect"], statement["Action"]) == ("Allow", "secretsmanager:GetSecretValue")
+    assert condition == inside
+    named = statement["Resource"] if isinstance(statement["Resource"], list) else [statement["Resource"]]
+    assert {"Ref": "GitHubAppKeyStore"} in named and all(set(one) == {"Ref"} for one in named)
+
+
+def test_the_agent_checks_a_sender_only_where_the_workflow_is_on(template):
+    [(statement, condition)] = [
+        held for held in _statements(template["Resources"]["AgentExecutionRole"])
+        if "SpecImplementationIngressSecret" in _refs(held[0])]
+    assert condition == "ImplementSpecs" and statement["Action"] == "secretsmanager:GetSecretValue"
+    assert list(_refs(statement["Resource"])) == ["SpecImplementationIngressSecret"]
+
+
+def test_both_coordinators_are_the_same_program(mine):
+    follow, serve = (mine[name]["Properties"] for name in COORDINATORS)
+    assert follow["CodeUri"] == serve["CodeUri"] == "./src/handlers/FollowSpecImplementation"
+    assert follow["Handler"] == serve["Handler"] == "function.handler"
+
+
+# --- the workflow's own resources ---------------------------------------------------
 
 
 def test_every_resource_of_the_workflow_exists_only_where_it_is_on(mine):

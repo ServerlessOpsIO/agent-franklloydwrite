@@ -59,8 +59,8 @@ override one:
 | `LogLevel` | `INFO` | Agent log level |
 | `MemoryEventExpiryDays` | `14` | Days a conversation's messages and its session record are kept, and so how long a session can be picked up again. Also how old a Slack thread may be before FrankLloydWrite asks for a new one, and so how long a session in a thread has to finish. |
 | `GitHubOrg` | `ServerlessOpsIO` | The GitHub organisation whose public repositories the agent may read. It reads no other. Set it to an empty string and the agent reads none. |
-| `GitHubAppClientId` | from the variable `X_GITHUB_APP_CLIENT_ID` | The client ID of the agent's GitHub App. Empty turns publishing off. |
-| `GitHubAppPrivateKey` | from the secret `X_GITHUB_APP_PRIVATE_KEY_B64` | The app's private key, base64 on one line. Empty turns publishing off. See [GitHub](11-github.md). |
+| `GitHubAppClientId` | from the variable `X_GITHUB_APP_CLIENT_ID` | The client ID of the agent's GitHub App. Empty turns off publishing and spec implementation. |
+| `GitHubAppPrivateKey` | from the secret `X_GITHUB_APP_PRIVATE_KEY_B64` | The app's private key, base64 on one line. Hidden; kept in Secrets Manager by the stack. Empty turns off publishing and spec implementation. See [GitHub](11-github.md). |
 
 `ModelId` has no default in `template.yaml`, so it must be set in `cfn-parameters.json`. It
 must be the name of a Claude model on the Anthropic API, which starts with `claude-`, such
@@ -79,10 +79,34 @@ it.
 as output, so a lower level costs less and answers sooner. A level the configured model
 does not accept makes requests fail until it is corrected.
 
+### The GitHub App and spec implementation
+
+The agent has one GitHub App, and `GitHubAppClientId` and `GitHubAppPrivateKey` are its only
+credentials. `cfn-parameters.json` already passes both, from this repository's variable and
+secret. Two things use the app:
+
+- **Publishing a session's document** is on wherever both values are given.
+- **Implementing specs** (`sdd-implement`) also needs `SpecImplementationEnabled` set to
+  `true`, `SpecImplementationRepositories` and `SpecRunnerTag`. It is off by default, and
+  `cfn-parameters.json` passes none of the three, so the stacks CI deploys have it off. Do
+  not add them there. Who may turn it on, and when, is in the
+  [operator's page](../../src/common/common/spec_implementation/README.md).
+
+| To turn off | Do this | What stays on |
+| --- | --- | --- |
+| Spec implementation only | Set `SpecImplementationEnabled` to `false` | Publishing |
+| Both | Remove the client ID or the key. Either one missing is enough | Reading public repositories, which uses no credential |
+
+`SpecImplementationAppClientId` and `SpecImplementationAppPrivateKey` no longer exist. They
+were for a second app, and the template does not know them. Remove them from any parameter
+overrides before deploying. Nothing takes their place: the shared pair is enough.
+
 ## Environment variables
 
 The runtime passes these to the agent: `MODEL_ID`, `ANTHROPIC_API_KEY_SECRET_ARN`,
 `REASONING_EFFORT`, `MAX_PROMPT_CHARS`, `LOG_LEVEL`, `MEMORY_ID` and `GITHUB_ORG`.
+Where the GitHub App is configured it also passes `GITHUB_APP_CLIENT_ID` and
+`GITHUB_APP_KEY_SECRET_ARN`, which names the secret that holds the key and is not the key.
 Add more under `EnvironmentVariables` in `template.yaml`.
 
 `MODEL_ID` is required. The agent has no fallback model and does not start without it.
