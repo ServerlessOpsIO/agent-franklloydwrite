@@ -109,11 +109,12 @@ Parameters:
     AllowedPattern: '^([A-Za-z0-9][A-Za-z0-9-]{0,38})?$'
     Default: ServerlessOpsIO
 
-  # The agent's own GitHub App, which it publishes as. With either of these two
-  # empty, publishing is off: no secret is made and the agent does not offer it.
+  # The agent's own GitHub App: the one it publishes as, and the one it implements
+  # specs as where that is turned on. With either of these two empty both are
+  # off: no secret is made and the agent offers neither.
   GitHubAppClientId:
     Type: String
-    Description: "The client ID of the agent's GitHub App. Not a secret. Empty turns publishing off."
+    Description: "The client ID of the agent's GitHub App. Not a secret. Empty turns publishing and spec implementation off."
     AllowedPattern: '^[A-Za-z0-9._-]{0,64}$'
     Default: ''
 
@@ -123,7 +124,7 @@ Parameters:
   GitHubAppPrivateKey:
     Type: String
     NoEcho: true
-    Description: "The private key of the agent's GitHub App, base64 on one line. Empty turns publishing off."
+    Description: "The private key of the agent's GitHub App, base64 on one line. Empty turns publishing and spec implementation off."
     Default: ''
 
   Hostname:
@@ -151,8 +152,9 @@ Parameters:
 
 
   # --- Spec Kit implementation (sdd-implement) --------------------------------
-  # Off unless SpecImplementationEnabled is true and the four settings after it
-  # are given. See src/common/common/spec_implementation/README.md.
+  # Off unless SpecImplementationEnabled is true, SpecImplementationRepositories
+  # and SpecRunnerTag are given, and the agent has its GitHub App (the two
+  # GitHubApp settings above). See src/common/common/spec_implementation/README.md.
   SpecImplementationEnabled:
     Type: String
     Description: "Whether the agent takes sdd-implement requests. Turn it on only after the staging checks pass."
@@ -165,20 +167,6 @@ Parameters:
     Type: String
     Description: "The repositories the workflow may work in, as owner/name separated by commas. Empty: none"
     AllowedPattern: '^([A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}(,[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100})*)?$'
-    Default: ''
-
-  # The workflow's own GitHub App, apart from the one that publishes documents.
-  # Its manifest is apps/github/implementation-manifest.json.
-  SpecImplementationAppClientId:
-    Type: String
-    Description: "The client ID of the implementation GitHub App. Not a secret."
-    AllowedPattern: '^[A-Za-z0-9._-]{0,64}$'
-    Default: ''
-
-  SpecImplementationAppPrivateKey:
-    Type: String
-    NoEcho: true
-    Description: "The private key of the implementation GitHub App, base64 on one line."
     Default: ''
 
   # Who may ask: a JSON object from principal to GitHub user ID, for example
@@ -209,9 +197,9 @@ Parameters:
 
 Conditions:
   NameAgentAfterBranch: !Equals [!Ref AgentName, '']
-  # The agent can publish only when it has been given both the app's client ID
-  # and its key. See docs/handbook/11-github.md.
-  PublishToGitHub: !And
+  # The agent can act on GitHub as its app only when it has been given both the
+  # app's client ID and its key. See docs/handbook/11-github.md.
+  GitHubAppConfigured: !And
     - !Not [!Equals [!Ref GitHubAppClientId, '']]
     - !Not [!Equals [!Ref GitHubAppPrivateKey, '']]
   # Only the stack deployed from main receives Slack's events, and only once
@@ -229,8 +217,7 @@ Conditions:
   ImplementSpecs: !And
     - !Equals [!Ref SpecImplementationEnabled, 'true']
     - !Not [!Equals [!Ref SpecImplementationRepositories, '']]
-    - !Not [!Equals [!Ref SpecImplementationAppClientId, '']]
-    - !Not [!Equals [!Ref SpecImplementationAppPrivateKey, '']]
+    - !Condition GitHubAppConfigured
     - !Not [!Equals [!Ref SpecRunnerTag, '']]
   ImplementSpecsFromSlack: !And
     - !Condition ImplementSpecs
@@ -339,18 +326,19 @@ Resources:
                 Effect: Allow
                 Action: secretsmanager:GetSecretValue
                 Resource: !Ref AnthropicApiKeyStore
-              # The agent may read one more secret, the key of its GitHub App,
-              # and only where publishing is set up. It may read no other.
+              # The agent may read the key of its GitHub App, only where the app
+              # is configured. It publishes with it and, for sdd-implement, reads
+              # GitHub with it.
               - !If
-                - PublishToGitHub
+                - GitHubAppConfigured
                 - Sid: GitHubAppKey
                   Effect: Allow
                   Action: secretsmanager:GetSecretValue
                   Resource: !Ref GitHubAppKeyStore
                 - !Ref AWS::NoValue
               # For sdd-implement the agent reads and writes the workflow's
-              # records, reads GitHub as the implementation app, and checks who
-              # is asking. It starts no runner and holds no model key for one.
+              # records and checks who is asking. It starts no runner and holds
+              # no model key for one.
               - !If
                 - ImplementSpecs
                 - Sid: SpecImplementationRecords
@@ -364,12 +352,10 @@ Resources:
                 - !Ref AWS::NoValue
               - !If
                 - ImplementSpecs
-                - Sid: SpecImplementationSecrets
+                - Sid: SpecImplementationIngress
                   Effect: Allow
                   Action: secretsmanager:GetSecretValue
-                  Resource:
-                    - !Ref SpecImplementationAppKeyStore
-                    - !Ref SpecImplementationIngressSecret
+                  Resource: !Ref SpecImplementationIngressSecret
                 - !Ref AWS::NoValue
 
   # Runtime and memory names allow only letters, digits and underscores, with a
@@ -400,16 +386,15 @@ Resources:
         LOG_LEVEL: !Ref LogLevel
         MEMORY_ID: !GetAtt AgentMemory.MemoryId
         GITHUB_ORG: !Ref GitHubOrg
-        # Both are absent where publishing is off, and the agent then offers none.
-        GITHUB_APP_CLIENT_ID: !If [PublishToGitHub, !Ref GitHubAppClientId, !Ref AWS::NoValue]
-        GITHUB_APP_KEY_SECRET_ARN: !If [PublishToGitHub, !Ref GitHubAppKeyStore, !Ref AWS::NoValue]
+        # Both are absent where the app is not configured, and the agent then
+        # neither publishes nor takes sdd-implement requests.
+        GITHUB_APP_CLIENT_ID: !If [GitHubAppConfigured, !Ref GitHubAppClientId, !Ref AWS::NoValue]
+        GITHUB_APP_KEY_SECRET_ARN: !If [GitHubAppConfigured, !Ref GitHubAppKeyStore, !Ref AWS::NoValue]
         # All absent where the spec implementation workflow is off.
         SPEC_IMPLEMENTATION_ENABLED: !If [ImplementSpecs, 'true', !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_TABLE: !If [ImplementSpecs, !Ref SpecImplementationTable, !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_REPOSITORIES: !If [ImplementSpecs, !Ref SpecImplementationRepositories, !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_PRINCIPALS: !If [ImplementSpecs, !Ref SpecImplementationPrincipals, !Ref AWS::NoValue]
-        SPEC_IMPLEMENTATION_APP_CLIENT_ID: !If [ImplementSpecs, !Ref SpecImplementationAppClientId, !Ref AWS::NoValue]
-        SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationAppKeyStore, !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_INGRESS_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationIngressSecret, !Ref AWS::NoValue]
 
   # Short-term conversation memory: the events of each session are kept for
@@ -433,12 +418,14 @@ Resources:
       Description: "The agent's Anthropic API key. Set by deployment from the GitHub secret ANTHROPIC_API_KEY."
       SecretString: !Ref AnthropicApiKey
 
-  # The key of the agent's GitHub App, readable only by the agent. Its value is
-  # whatever the last deployment was given: to replace it, change the GitHub
-  # secret and deploy again.
+  # The key of the agent's GitHub App, and the only copy the stack keeps. The
+  # agent may read it and, where the spec implementation workflow is on, so may
+  # its two coordinator functions. The runner may not. Its value is whatever the
+  # last deployment was given: to replace it, change the GitHub secret and
+  # deploy again.
   GitHubAppKeyStore:
     Type: AWS::SecretsManager::Secret
-    Condition: PublishToGitHub
+    Condition: GitHubAppConfigured
     Properties:
       Description: "Private key of the agent's GitHub App. Set by deployment from the GitHub secret X_GITHUB_APP_PRIVATE_KEY_B64."
       SecretString: !Ref GitHubAppPrivateKey
@@ -696,21 +683,12 @@ Resources:
   # made only where the workflow is turned on (ImplementSpecs).
   #
   # Three parts, each with only what it needs:
-  # - the coordinator (two functions and, in a conversation, the agent) holds
-  #   the GitHub App's key and the workflow's records, and is the only part
-  #   that writes to GitHub;
+  # - the coordinator (two functions and, in a conversation, the agent) may read
+  #   the key of the agent's GitHub App (GitHubAppKeyStore) and holds the
+  #   workflow's records, and is the only part that writes to GitHub;
   # - the runner (a Fargate task) runs a repository's own code, in a network
   #   with no way out, with a role that allows nothing;
   # - the broker (a private API) is the runner's one door to the coordinator.
-
-  # The key of the implementation GitHub App. Its value is whatever the last
-  # deployment was given.
-  SpecImplementationAppKeyStore:
-    Type: AWS::SecretsManager::Secret
-    Condition: ImplementSpecs
-    Properties:
-      Description: "Private key of the implementation GitHub App. Set by deployment."
-      SecretString: !Ref SpecImplementationAppPrivateKey
 
   # What the Slack worker signs a sender with and the agent checks. Made here;
   # no person is given it.
@@ -1137,8 +1115,8 @@ Resources:
           SPEC_IMPLEMENTATION_TABLE: !Ref SpecImplementationTable
           SPEC_IMPLEMENTATION_ARTIFACT_BUCKET: !Ref SpecImplementationArtifacts
           SPEC_IMPLEMENTATION_REPOSITORIES: !Ref SpecImplementationRepositories
-          SPEC_IMPLEMENTATION_APP_CLIENT_ID: !Ref SpecImplementationAppClientId
-          SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN: !Ref SpecImplementationAppKeyStore
+          GITHUB_APP_CLIENT_ID: !Ref GitHubAppClientId
+          GITHUB_APP_KEY_SECRET_ARN: !Ref GitHubAppKeyStore
           SPEC_IMPLEMENTATION_BROKER_SECRET_ARN: !Ref SpecImplementationBrokerSecret
           SPEC_IMPLEMENTATION_PROTECTED_PATHS: !Ref SpecImplementationProtectedPaths
           GITHUB_ORG: !Ref GitHubOrg
@@ -1179,7 +1157,7 @@ Resources:
               Effect: Allow
               Action: secretsmanager:GetSecretValue
               Resource:
-                - !Ref SpecImplementationAppKeyStore
+                - !Ref GitHubAppKeyStore
                 - !Ref SpecImplementationBrokerSecret
                 - !Ref AnthropicApiKeyStore
             - !If
@@ -1220,8 +1198,8 @@ Resources:
           SPEC_IMPLEMENTATION_TABLE: !Ref SpecImplementationTable
           SPEC_IMPLEMENTATION_ARTIFACT_BUCKET: !Ref SpecImplementationArtifacts
           SPEC_IMPLEMENTATION_REPOSITORIES: !Ref SpecImplementationRepositories
-          SPEC_IMPLEMENTATION_APP_CLIENT_ID: !Ref SpecImplementationAppClientId
-          SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN: !Ref SpecImplementationAppKeyStore
+          GITHUB_APP_CLIENT_ID: !Ref GitHubAppClientId
+          GITHUB_APP_KEY_SECRET_ARN: !Ref GitHubAppKeyStore
           SPEC_IMPLEMENTATION_BROKER_SECRET_ARN: !Ref SpecImplementationBrokerSecret
           SPEC_IMPLEMENTATION_PROTECTED_PATHS: !Ref SpecImplementationProtectedPaths
           GITHUB_ORG: !Ref GitHubOrg
@@ -1259,7 +1237,7 @@ Resources:
               Effect: Allow
               Action: secretsmanager:GetSecretValue
               Resource:
-                - !Ref SpecImplementationAppKeyStore
+                - !Ref GitHubAppKeyStore
                 - !Ref SpecImplementationBrokerSecret
             - !If
               - ImplementSpecsFromSlack
