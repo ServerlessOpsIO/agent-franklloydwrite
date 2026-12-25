@@ -249,10 +249,12 @@ On the app's page choose **Install App**, pick the organisation, and select **On
 repositories**. Add the repositories that a session's document belongs in and, where
 implementing specs is turned on, the ones it may work in, and no others.
 
-Installing the app does not let it implement specs in a repository. That also takes the
-repository's name in `SpecImplementationRepositories` and a person on the deployment's list.
-Publishing has no such list: it can reach **every repository the app is installed on**. So a
-repository added for implementing specs can also be named for a session's document.
+**The installation is the only list of repositories there is**, for both uses. Publishing can
+reach every repository of the organisation the app is installed on. Where implementing specs is
+turned on, any full member of the connected Slack workspace can ask for work in every
+repository the app is installed on, including one that was added only for documents. So look
+through the installation before turning that on. Each token is still for one repository and
+only the rights that use needs.
 
 **Contents: read and write is wider than what FrankLloydWrite does with it.** The permission
 allows any file on any unprotected branch of every repository the app is installed on.

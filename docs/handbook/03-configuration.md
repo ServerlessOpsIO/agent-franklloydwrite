@@ -87,15 +87,20 @@ secret. Two things use the app:
 
 - **Publishing a session's document** is on wherever both values are given.
 - **Implementing specs** (`sdd-implement`) also needs `SpecImplementationEnabled` set to
-  `true` and `SpecImplementationRepositories`. It is off by default, and
-  `cfn-parameters.json` passes neither, so the stacks CI deploys have it off. Do
-  not add them there. Who may turn it on, and when, is in the
-  [operator's page](../../src/common/common/spec_implementation/README.md).
+  `true`. It is off by default, and `cfn-parameters.json` does not pass it, so the stacks CI
+  deploys have it off. Do not add it there. Once it is on, every full member of the
+  connected Slack workspace may ask for work in every repository the app is installed on.
+  What to look at before turning it on, or before updating a stack that has it on, is in the
+  [operator's page](../../src/common/common/spec_implementation/README.md#before-turning-it-on-and-before-updating-a-stack-that-has-it-on).
 
 | To turn off | Do this | What stays on |
 | --- | --- | --- |
 | Spec implementation only | Set `SpecImplementationEnabled` to `false` | Publishing |
 | Both | Remove the client ID or the key. Either one missing is enough | Reading public repositories, which uses no credential |
+
+`SpecImplementationRepositories` and `SpecImplementationPrincipals` are deprecated and
+ignored. They once listed where the workflow may work and who may ask. A stack that still
+sets them deploys, and their values change nothing: do not count on them to keep anyone out.
 
 `SpecRunnerTag` no longer exists: the agent does the work itself, and there is no runner
 image to name. Remove it from any other set of parameters before deploying with it.

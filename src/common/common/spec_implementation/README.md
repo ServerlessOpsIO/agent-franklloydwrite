@@ -21,17 +21,19 @@ A request is for one issue, and only an issue:
 - With one issue and a spec's path, the issue decides. The path is not read.
 - Only the person's own message is read: not what Slack attached to it, and not earlier messages.
 
-Nothing is read from GitHub until the message names exactly one issue in a repository the deployment
-approves. That issue is then opened once, before anything else is read. If it does not open, nothing is
-started, and the agent says so without saying whether the issue exists. It suggests trying again only when
-GitHub itself reports that it is unavailable for now.
+Nothing is read from GitHub until the message names exactly one issue. That issue is then opened once, as
+the agent's GitHub App, before anything else is read. If it does not open, nothing is started, and the agent
+says so in the same words whether the issue does not exist or the App may not see it. It suggests trying
+again only when GitHub itself reports that it is unavailable for now.
 
 This replaces the request forms of
 [spec 002](../../../../specs/002-speckit-implementation/contracts/sdd-implement.md), and nothing else of
 it. The contract is in
 [`specs/004-github-issue-link-handling`](../../../../specs/004-github-issue-link-handling/contracts/slack-work-request.md).
-Who may ask, where, the Plan checks and the two confirmations are as they were. A confirmation still
-names the spec of the run it is for, in the exact sentence the person is shown. It starts no new work.
+The Plan checks and the two confirmations are as they were. A confirmation still names the spec of the run
+it is for, in the exact sentence the person is shown. It starts no new work. Who may ask and where changed
+with [spec 007](../../../../specs/007-use-github-app-access/contracts/slack-github-implementation.md): see
+[Who may ask](#who-may-ask) and [Where it may work](#where-it-may-work).
 
 The workflow finds the spec and its issue, checks that the Plan phase is finished, and has the target
 repository's own `/speckit-implement` skill do the work. It pushes one commit for each task group, opens a
@@ -43,26 +45,38 @@ This page is for whoever deploys and operates it.
 
 ## It is off by default
 
-Nothing of the workflow exists in a deployment until all of the following stack parameters are set. Until
+Nothing of the workflow exists in a deployment until the first three of these stack parameters are set. Until
 then the agent passes such a request to the model like any other message, and the model is told
 to say that it was not taken up.
 
 | Parameter | What it is | Default |
 |---|---|---|
 | `SpecImplementationEnabled` | `true` turns the workflow on. | `false` |
-| `SpecImplementationRepositories` | The repositories it may work in, as `owner/name` separated by commas. | empty |
 | `GitHubAppClientId` | The client ID of the agent's GitHub App. Not a secret. Publishing uses it too. | empty |
 | `GitHubAppPrivateKey` | That App's private key, base64 on one line. Publishing uses it too. | empty |
-| `SpecImplementationPrincipals` | Who may ask: a JSON object from principal to GitHub user ID. | `{}` |
 | `SpecImplementationProtectedPaths` | Paths no commit of the workflow may touch, separated by commas. | empty |
 
-The first four are required. With any of them missing, none of the workflow's resources are created. An
-empty `SpecImplementationPrincipals` leaves the workflow on with nobody allowed to ask.
+With any of the first three missing, none of the workflow's resources are created.
+
+`SpecImplementationRepositories` and `SpecImplementationPrincipals` are **deprecated and ignored**. The template
+still accepts them, so that a stack that sets them can be updated. Nothing reads them: a value in either
+neither lets anyone in nor keeps anyone out. Remove them from your parameters when convenient.
 
 `cfn-parameters.json` passes the two `GitHubApp` parameters and none of the others, so the stacks that CI
 deploys have the App and have the workflow off.
 
-### Before turning it on
+### Before turning it on, and before updating a stack that has it on
+
+There are no lists to fall back on. Turning the workflow on lets **every full member of the connected Slack
+workspace** ask for work in **every repository the App is installed on**. A stack that has it on already gets
+the same as soon as it is updated, whatever its two old lists say. So look at both first:
+
+1. **The workspace's members.** In Slack, check who is a full member. Guests and people from other
+   organisations are not answered.
+2. **The App's installations.** In GitHub, open each installation's **Configure** page. A repository that was
+   added only so that documents can be published there can be worked in too. Take away what should not be.
+3. **What must not be changed.** Set branch protection in those repositories, and
+   `SpecImplementationProtectedPaths` for this deployment.
 
 Do not turn it on in a deployment until every scenario in spec 006's
 [`quickstart.md`](../../../../specs/006-agentcore-direct-implementation/quickstart.md) has passed on a staging
@@ -102,12 +116,20 @@ these permissions, and publishing's own tokens ask for less:
 In a conversation, where a request is answered and nothing is written, the token asks for the same six as
 read only.
 
-The App must be installed on every repository named in `SpecImplementationRepositories`. It may also be
-installed where only documents are published: that does not let the workflow in. A request for a repository
-that is not named there is refused before anything is fetched.
+### Where it may work
 
-If the App is not installed on a repository, or has not been granted a permission, the step that needed it is
-refused. No other App and no wider token is tried.
+Wherever the App is installed and has been granted the permissions above, under any owner. The installation is
+the only list. `GitHubOrg` does not limit it: that setting is for publishing documents. A repository is always
+taken with its owner, so two of the same name under two owners are two repositories, each with a token of its
+own.
+
+To let the workflow into a repository, install the App there. To keep it out, remove the repository from the
+installation.
+
+If the App is not installed on a repository, is suspended, or has not been granted a permission, the step that
+needed it stops the run (`denied`). It is not tried again by itself. No other App, no other identity and no
+wider token is tried, and nothing is read without the App, even from a public repository. Nobody can wave
+that through in Slack: a Plan that cannot be read is not an unfinished Plan.
 
 Do not give it more. In particular it has no `workflows` permission, so GitHub itself refuses a commit
 that touches `.github/workflows/`, and it is not an administrator or a bypass actor of any branch rule.
@@ -120,24 +142,21 @@ work refuses the whole unit.
 
 ## Who may ask
 
-A request is acted on only when the ingress has signed who sent it, and that sender is on the deployment's
-list. `SpecImplementationPrincipals` maps each principal to a GitHub user ID:
+Any full member of the connected Slack workspace. Nobody is registered, and no GitHub account is needed. A
+request is acted on only when the ingress has verified and signed who sent it. A message whose sender could not
+be verified gets a fixed refusal, and nothing is read for it.
 
-```json
-{"slack:T0123ABCD:U0123ABCD": 583231}
-```
-
-- The principal for Slack is `slack:<team ID>:<user ID>`.
-- The value is GitHub's numeric ID for the account, which never changes. It is not the login. Find it
-  with `gh api users/<login> --jq .id`.
-
-The mapping is how the workflow knows the requester on GitHub: the requester may direct a correction in a
-pull-request comment even with read access only. Changing the mapping takes a deployment. A person who is
-not on the list gets a fixed refusal, and nothing is read for them.
+Being able to ask is no more than that. It gives the person no access to GitHub, and it says nothing of who
+they are there. So **asking in Slack does not let someone direct corrections on the pull request**: that is
+decided on GitHub, by the rules under
+[Corrections](#corrections-after-the-pull-request-is-open), and a comment that claims to be from the requester
+counts for nothing by itself. A run that already held a verified GitHub ID from the old list keeps it, for the
+same person and the same run.
 
 The two confirmations the workflow may ask for (to proceed despite an unverified Plan, and to resume an
 existing implementation) are exact sentences that it shows. Only the person who made the request can give
-them, for that target, once.
+them, for that target, once, and only for what they were shown. When someone else asks for the same work
+meanwhile, the question stays with the first person, and the second is told so.
 
 ## Where the work is done
 
@@ -184,7 +203,7 @@ runs without being installed as root. Otherwise it reports what is missing, and 
 | Where | What | How long |
 |---|---|---|
 | DynamoDB table | One record for each target: IDs, SHAs, states, times, task IDs, check names and outcomes. No source, no credential, no text of an issue, comment or conversation. | Until deleted. The table is retained when the stack or the workflow is removed. |
-| The same table | For each notice of readiness: which it is, where it goes, how often it was tried and how that ended. Not its text. | With its record. |
+| The same table | For each notice of the start and of readiness: which it is, where it goes, how often it was tried and how that ended. Not its text. | With its record. |
 | The runtime session's own disk | An attempt's copy of the repository and the changes it proposes. | Until the attempt ends. |
 | Attempt | One piece of work. | 2 hours, then given up. |
 | Lease on a run | One worker at a time. | 5 minutes. |
@@ -201,8 +220,9 @@ attempt can finish. Checks that stay pending on one commit for 6 hours pause the
   and to the requester, and it is not tried again. A pass followed by a later failure allows one more.
 - **A failing check that is not required** is named in the readiness comment. It is not corrected.
 - **A pull-request comment** is acted on only when a line of it starts with `@<the App's name>` and asks
-  for something, and GitHub confirms its author as the requester, as holding write, maintain or admin
-  rights, or as a reviewer currently requested on the pull request. That is confirmed again immediately
+  for something, and GitHub confirms its author as holding write, maintain or admin rights, or as a reviewer
+  currently requested on the pull request. The requester counts too, but only where a run holds their verified
+  GitHub ID, which a request from Slack does not give it. All of that is confirmed again immediately
   before the correction is published. A comment that was edited, deleted or taken back by its author
   ("never mind", "ignore my previous comment") loses the work in hand for it. An edited comment is a new
   request.
@@ -211,8 +231,13 @@ attempt can finish. Checks that stay pending on one commit for 6 hours pause the
 
 Messages go to the thread or direct message the request was made in, whoever asked for a correction later.
 
-Two of them follow the pull request, and are kept until they are settled:
+The first answer says that the work is **queued**, which is not started. The start is told in two places, in
+this order: a comment on the issue, which is read back to be sure of it, and then a message in Slack. No work
+is done before the issue has it. If the Slack message does not arrive, the work goes on all the same.
 
+Three messages are kept until they are settled:
+
+- **started**, after the issue says so. It is dropped if the run stops before it could be sent;
 - **ready for review**, after the issue says so. The workflow asks GitHub once more right before it sends it.
   If it no longer holds, it is not sent;
 - **no longer ready**, when a correction is pushed to a pull request the issue had called ready, whether or
@@ -236,9 +261,11 @@ unfinished step without repeating a commit, a pull request or an issue comment.
 
 | Stopped at | Reason | What it means |
 |---|---|---|
+| any step that reads GitHub | `denied` | The App has no access to what the step needs: it is not installed there, is suspended, or lacks a permission. Put the installation right, then ask again. |
+| the repository | `another_repository` | The name now belongs to another repository than the one the run was for. Nothing is written to it. |
 | the repository's command | `missing_command` | `/speckit-implement` is not in the checkout. Nothing else is run in its place. |
 | the branch | `not_owned`, `diverged` | A branch of that name exists that the workflow did not make, or its own branch was changed by someone. Resuming is not offered. |
-| the start comment | `refused`, `unconfirmed` | The issue could not be told. The command is not started without it. |
+| the start comment | `refused`, `unconfirmed` | The issue could not be told, or did not show the comment. The command is not started, and Slack is not told that it was. |
 | keeping the work apart | `not_installed`, `not_available`, `open_…` | The sandbox cannot be made here, or something in it is open. Nothing was run. This is the deployment's to solve. |
 | starting the work | `attempt_unavailable` | The attempt could not be started. Look in the agent's log. |
 | the command's work | `interrupted`, `time_limit` | The attempt was cut off, for example because its session ended, or its 2 hours ran out. What was pushed stays, and it is not started again by itself. |
@@ -280,7 +307,7 @@ publishing with it.
   against stand-ins for GitHub and Slack, and its sandbox only outside AgentCore.
 - A reviewer counts only while GitHub lists them as requested on the pull request. GitHub takes a person
   off that list when they submit their review, and reviewers requested through a team are not looked up.
-  Such a person needs write access, or to be the requester, for a comment to count.
+  Such a person needs write access for a comment to count.
 - Requests are read from the pull request's conversation and from comments on lines of the change. The
   summary text of a submitted review is not read.
 - What a correction may change is bounded by the same path rules as the implementation, not by a judgement
