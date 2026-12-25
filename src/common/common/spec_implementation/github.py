@@ -1,10 +1,11 @@
 """What the workflow may ask of GitHub, and nothing more.
 
-The workflow acts as an app of its own, apart from the one that publishes a
-session's document: it has other rights, a key of its own, and is installed
-only on the repositories a deployment approves. Its manifest is
-apps/github/implementation-manifest.json. The signing and the calls are those
-of common.github.app; the document publisher is not used and not changed.
+The workflow acts as the agent's one app, the same that publishes a session's
+document, with that app's client ID and key. What differs is what its tokens
+may do: each names one repository and the rights listed here, whatever the app
+itself has been granted, and the publisher's tokens go on asking for less. The
+signing and the calls are those of common.github.app; the document publisher
+is not used and not changed.
 
 Every operation the workflow has is a method here, one for each, and there is
 no other way to reach GitHub. There is no method that merges, closes or
@@ -44,8 +45,6 @@ PERMISSIONS = {
     "metadata": "read",
 }
 
-ENV_CLIENT_ID = "SPEC_IMPLEMENTATION_APP_CLIENT_ID"
-ENV_KEY_SECRET = "SPEC_IMPLEMENTATION_APP_KEY_SECRET_ARN"
 ENV_REPOSITORIES = "SPEC_IMPLEMENTATION_REPOSITORIES"
 
 PAGE = 100
@@ -101,16 +100,9 @@ class Uncertain(Exception):
 
 
 class ImplementationApp(github_app.App):
-    """The workflow's own app. It asks for its own rights and reads its own settings."""
+    """The agent's app, asking for the rights the workflow needs and no others."""
 
     permissions = PERMISSIONS
-
-    def __init__(self, org, client_id=None, secret_id=None, **more):
-        super().__init__(
-            org,
-            client_id=client_id if client_id is not None else os.environ.get(ENV_CLIENT_ID, ""),
-            secret_id=secret_id if secret_id is not None else os.environ.get(ENV_KEY_SECRET, ""),
-            **more)
 
 
 class ReadingApp(ImplementationApp):

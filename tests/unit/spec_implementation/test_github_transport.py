@@ -1,10 +1,13 @@
 """The workflow's own way to GitHub: what it may ask, and how an answer is read."""
 
+import time
+
 import pytest
 
 from common.github import app as publisher_app
+from common.spec_implementation import BLOCKED, state
 from common.spec_implementation import github as transport
-from conftest import BOT, ERROR_TEXT, ISSUE, ORG, PLAN_PULL, REPO, SLUG, SPEC_DIR, WRITER
+from conftest import BOT, ERROR_TEXT, ISSUE, ISSUE_REQUEST, ORG, PLAN_PULL, REPO, SLUG, SPEC_DIR, WRITER
 
 
 @pytest.fixture
@@ -12,12 +15,95 @@ def hub(app):
     return transport.GitHub(app, REPO)
 
 
+# What the coordinator's token may do, written out: it does not follow what the app is granted.
+WRITE_PROFILE = {"contents": "write", "pull_requests": "write", "issues": "write",
+                 "checks": "read", "statuses": "read", "metadata": "read"}
+
+
 def test_the_app_asks_for_its_own_rights_and_the_publisher_s_are_as_they_were(hub, github):
     hub.about()
-    [request] = github.token_requests
-    assert request == {"repositories": [REPO], "permissions": transport.PERMISSIONS}
+    assert github.token_requests == [{"repositories": [REPO], "permissions": WRITE_PROFILE}]
     assert publisher_app.PERMISSIONS == {"contents": "write", "pull_requests": "write", "metadata": "read"}
     assert publisher_app.App.permissions is publisher_app.PERMISSIONS
+
+
+# --- the coordinator as a deployment makes it (spec 005) ----------------------------
+
+
+@pytest.fixture
+def deployed(monkeypatch, github, table, clock):
+    """What both coordinator functions are deployed with, and the function's own factory to use it."""
+    from fake_github import Deployment
+    from src.handlers.FollowSpecImplementation import function as fn
+    clock.now = time.time()  # the workflow a deployment makes reads the real time
+    deployment = Deployment(monkeypatch, github, clock)
+    monkeypatch.setenv("GITHUB_ORG", ORG)
+    monkeypatch.setenv("SPEC_IMPLEMENTATION_TABLE", "records")
+    monkeypatch.setenv("SPEC_IMPLEMENTATION_ARTIFACT_BUCKET", "artifacts")
+    monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", SLUG)
+    monkeypatch.setenv("SPEC_IMPLEMENTATION_BROKER_SECRET_ARN", "arn:broker")
+    monkeypatch.setattr(state, "DynamoTable", lambda name: table)
+    monkeypatch.setattr(fn, "_workflow", None)
+    deployment.build, deployment.tick = fn.build, fn.tick
+    return deployment
+
+
+def test_the_coordinator_is_the_shared_app_with_its_own_token_for_one_repository(deployed, github):
+    wired = deployed.build()
+    assert type(wired.app) is transport.ImplementationApp and wired.app.set_up
+    hub = transport.GitHub(wired.app, REPO)
+    hub.about()
+    deployed.check_one_app()
+    assert github.token_requests == [{"repositories": [REPO], "permissions": WRITE_PROFILE}]
+    # Who the app is comes from GitHub's answer about the installation, and from no name kept here.
+    assert hub.bot == BOT
+
+
+def test_the_retired_settings_are_no_app_at_all(deployed, github, monkeypatch):
+    from fake_github import RETIRED
+    for name in ("GITHUB_APP_CLIENT_ID", "GITHUB_APP_KEY_SECRET_ARN"):
+        monkeypatch.delenv(name)
+    for name in RETIRED:
+        monkeypatch.setenv(name, "Iv23liRETIRED")
+    for made in (transport.ImplementationApp(ORG), transport.ReadingApp(ORG)):
+        assert not made.set_up
+        with pytest.raises(transport.Unavailable) as failed:
+            transport.GitHub(made, REPO).about()
+        assert failed.value.reason == "not_set_up"
+    assert github.calls == [] and deployed.secrets.asked == []
+
+
+@pytest.mark.parametrize("on, reason", [("/installation", "not_visible"), ("/access_tokens", "cannot_write")])
+def test_a_write_the_app_is_denied_is_refused_and_no_other_app_or_token_is_tried(deployed, github, on, reason):
+    hub = transport.GitHub(deployed.build().app, REPO)
+    github.fail(on=on, status=404 if on == "/installation" else 403)
+    with pytest.raises(transport.Refused) as refused:
+        hub.post_comment(ISSUE, "started")
+    assert refused.value.reason == reason
+    deployed.check_one_app()
+    assert github.writes() == [] and github.token_requests == []
+    assert len([call for call in github.asked() if call.endswith("/access_tokens")]) <= 1
+
+
+@pytest.mark.parametrize("denied, step, made", [
+    (f"POST /repos/{SLUG}/git/refs", "branch", ["/git/refs"]),
+    (f"POST /repos/{SLUG}/issues/{ISSUE}/comments", "start_comment", ["/git/refs", f"/issues/{ISSUE}/comments"]),
+])
+def test_a_required_step_github_denies_goes_no_further(deployed, github, requester, denied, step, made):
+    wired, launched = deployed.build(), []
+    wired.launch, wired.notify = lambda *job: launched.append(job), lambda *told: True
+    assert wired.handle(ISSUE_REQUEST, requester).code == "queued"
+    github.fail(on=denied, status=403)
+    deployed.tick(wired)
+
+    run = wired.store.load(1001, SPEC_DIR)
+    assert (run.state, run.blocker["step"], run.blocker["reason"]) == (BLOCKED, step, "refused")
+    assert launched == [] and github.open_pulls() == []
+    # The refused write was the last one, it was sent once, and every token asked for was the same.
+    assert [path[len(f"/repos/{SLUG}"):] for _, path in github.writes()] == made
+    deployed.check_one_app()
+    assert github.token_requests and all(
+        asked == {"repositories": [REPO], "permissions": WRITE_PROFILE} for asked in github.token_requests)
 
 
 def test_there_is_no_way_to_merge_close_delete_or_force(hub):
