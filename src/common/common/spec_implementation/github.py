@@ -351,6 +351,8 @@ class GitHub:
 
         changes is {path: bytes, or None to remove the file}. A commit that no
         branch points at is seen by nobody, so making one twice does no harm.
+        None is made of files that are all as they were already: Refused, with
+        the reason `no_changes`.
         """
         if any(path.startswith(WORKFLOWS) for path in changes):
             raise Refused("workflow_file")
@@ -367,6 +369,8 @@ class GitHub:
             entries.append(entry)
         tree = self._write("POST", "/git/trees", {
             "base_tree": base["commit"]["tree"]["sha"], "tree": entries}, (201,))
+        if tree["sha"] == base["commit"]["tree"]["sha"]:
+            raise Refused("no_changes")
         made = self._write("POST", "/git/commits", {
             "message": message, "tree": tree["sha"], "parents": [parent]}, (201,))
         return made["sha"]

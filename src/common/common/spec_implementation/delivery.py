@@ -119,6 +119,18 @@ def _accepted(workflow, run, hub, result, before):
         raise NotPublished(refused.step, refused.reason, **refused.detail) from None
 
 
+def _published(workflow, run, hub, unit):
+    """Publish an accepted unit. Return the commit's record. A correction that changes nothing is refused."""
+    job = run.job
+    try:
+        return publisher.publish(workflow, run, hub, unit, job)
+    except Blocked as blocked:
+        if job["mode"] == MODE_IMPLEMENTATION or (blocked.step, blocked.reason) != (checkpoints.STEP, "no_changes"):
+            raise
+        watch.failed(workflow, run, job, blocked.reason)
+        raise NotPublished(checkpoints.CORRECTION, blocked.reason) from None
+
+
 def result(workflow, run, job, result):
     """Take a runner's result for a held run. Return its acknowledgement, or None for "ask again".
 
@@ -148,7 +160,7 @@ def result(workflow, run, job, result):
             before = hub.file(checkpoints.tasks_path(run), run.branch["recorded_head"])
             unit = _accepted(workflow, run, hub, result, before)
             if unit.changes:
-                ack = _acknowledge(workflow, run, publisher.publish(workflow, run, hub, unit, run.job))
+                ack = _acknowledge(workflow, run, _published(workflow, run, hub, unit))
             else:
                 ack = _nothing_to_publish(workflow, run, unit)
         if result["status"] == jobs.COMPLETE:

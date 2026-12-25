@@ -484,3 +484,17 @@ def test_a_change_made_after_readiness_was_reported_makes_it_pending_and_then_re
     assert the_run(workflow).state == READY and notices.codes().count("ready") == 2
     assert kinds(github, workflow) == [journals.START, journals.PR_OPENED, journals.READY,
                                        journals.READINESS_PENDING, journals.READY]
+
+
+def test_a_correction_that_writes_every_file_as_it_was_is_not_a_commit(workflow, people, github, look, notices):
+    asked = say(github, WRITER)
+    look()
+    assert taken(workflow.runner.invoke())
+    before = head_of(github)
+    [answer] = send(workflow.runner, correction(changes={"src/cart.py": github.files(before)["src/cart.py"]}))
+
+    assert answer["blocker"]["reason"] == "no_changes" and head_of(github) == before
+    assert the_run(workflow).state != BLOCKED and state_of(workflow, asked) == ("failed", "no_changes")
+    assert notices.codes()[-1] == "directive_failed"
+    look()
+    assert the_run(workflow).state == READY and marks(github, workflow, journals.READINESS_PENDING) == []
