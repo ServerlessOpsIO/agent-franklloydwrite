@@ -14,6 +14,8 @@
 
 - Q: When AgentCore runs a repository's implementation commands directly, which limits from the separate runner must still apply? → A: Keep agent credentials and unrelated workspaces out of reach of repository implementation commands, but allow general outbound network access.
 
+- Q: What should happen to unfinished implementation requests when the separate runner is removed? → A: No special cutover requirement for existing runner jobs; the agent is not in widespread use.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Request implementation and receive work ready for review (Priority: P1)
@@ -44,7 +46,7 @@ As the agent owner, I want to ask the agent in Slack to implement a planned spec
 
 - **FR-001**: The agent MUST continue to accept implementation requests in Slack through the existing GitHub issue reference flow. Changing where the work runs MUST NOT change requester authorization, approved repositories, how the issue and spec are selected, or Plan verification and explicit override rules.
 - **FR-002**: The AgentCore instance MUST perform the Spec Kit implementation phase itself for accepted requests and MUST NOT dispatch that work to a separate runner, including as a fallback.
-- **FR-003**: The separate spec runner MUST be removed. Deploying, configuring, and using Spec Kit implementation MUST NOT require a separate spec-runner deployment or runner-specific configuration.
+- **FR-003**: The separate spec runner MUST be removed. Deploying, configuring, and using Spec Kit implementation MUST NOT require a separate spec-runner deployment or runner-specific configuration. Runner removal has no special cutover requirement for jobs already running on the old runner.
 - **FR-004**: For a fresh successful request, the agent MUST publish the completed changes and open one new pull request for the requested spec, following existing review and branch protections. It MUST NOT merge the pull request as part of implementation.
 - **FR-005**: The agent MUST post a completion update on the issue used to request the work, linking the implementation pull request, only after the changes are published, the pull request is open, and required checks have passed or none apply.
 - **FR-006**: The agent MUST send the requester a Slack completion update identifying the completed work, linking its pull request, and stating that it is ready for review. It MUST NOT send that notice until the existing completion conditions, including confirmation of required issue updates, are met.
