@@ -31,7 +31,7 @@ As a user, I can point the agent at an issue or a spec and have it start impleme
 
 **Acceptance Scenarios**:
 
-1. **Given** a GitHub issue that uniquely identifies a spec and links to a merged pull request whose source branch matches the spec’s `plan/` branch, and the spec directory on `main` contains `tasks.md`, **when** the user requests `sdd-implement` for that issue, **then** the agent comments on the issue that work is starting and invokes the target repository's `/specify-implement` on `<spec_type>/<spec_name>`.
+1. **Given** a GitHub issue that uniquely identifies a spec and links to a merged pull request whose source branch matches the spec’s `plan/` branch, and the spec directory on `main` contains `tasks.md`, **when** the user requests `sdd-implement` for that issue, **then** the agent comments on the issue that work is starting and invokes the target repository's `/speckit-implement` on `<spec_type>/<spec_name>`.
 2. **Given** the same Plan evidence and an explicit reference between the issue and spec in either direction, **when** the user supplies the repository spec instead of the issue, **then** the agent resolves the same issue and starts the same workflow. If explicit references identify different issues, it reports the conflict and stops.
 3. **Given** either check fails or cannot be verified, **when** the user requests implementation, **then** the agent tells the requesting user or reviewer it believes the Plan phase is unfinished, explains each missing or unavailable item, asks the user to investigate and confirm, and does not start implementation.
 4. **Given** the warning was delivered and the target spec and issue are known, **when** the user explicitly directs the agent to proceed despite the warning, **then** the agent invokes the target skill without claiming the Plan is verified and reports any prerequisite blocker the target skill returns.
@@ -86,7 +86,7 @@ As a user, I want the agent to address CI/CD failures after opening the pull req
 - **FR-002**: The agent MUST verify Plan completion only when both conditions hold: the related GitHub issue links to a merged pull request whose source branch matches the spec's `plan/` branch, and `tasks.md` exists in the spec's directory on `main`.
 - **FR-003**: If either Plan check fails or is unavailable, the agent MUST tell the requesting user or reviewer that it believes the Plan phase is unfinished, identify each failed or unverified check and why, and ask the user to investigate and confirm before proceeding.
 - **FR-004**: After that warning, the agent MUST proceed despite unverified evidence only if the user explicitly directs it to proceed. It MUST continue to treat the Plan as unverified, defer prior-phase enforcement to the target implementation skill, and report any blocker that skill returns.
-- **FR-005**: The agent MUST invoke the target repository's `/specify-implement` on `<spec_type>/<spec_name>`, using the related GitHub issue type mapped to a lower-case, hyphenated branch segment and the spec directory basename as `<spec_name>`. The agent MUST NOT overwrite unrelated branch work to obtain the required branch name.
+- **FR-005**: The agent MUST invoke the target repository's `/speckit-implement` on `<spec_type>/<spec_name>`, using the related GitHub issue type mapped to a lower-case, hyphenated branch segment and the spec directory basename as `<spec_name>`. The agent MUST NOT overwrite unrelated branch work to obtain the required branch name.
 - **FR-006**: The agent MUST comment on the related issue when implementation begins, identifying the spec and implementation branch.
 - **FR-007**: The agent MUST split the work into commits based on the spec's tasks, with each commit covering an identifiable task or cohesive task group. It MUST push each commit after creating it, before creating the next commit.
 - **FR-008**: The agent MUST open a pull request only after all planned work is complete and pushed. It MUST then comment on the related issue that the pull request has opened and include its link.
@@ -114,7 +114,7 @@ As a user, I want the agent to address CI/CD failures after opening the pull req
 
 ## Assumptions
 
-- The target repository provides the requested `/specify-implement` skill. The agent has authorized access to inspect the repository and issue, publish work, open a pull request, post comments, and see check results; missing access is a reported blocker.
+- The target repository provides the requested `/speckit-implement` skill. The agent has authorized access to inspect the repository and issue, publish work, open a pull request, post comments, and see check results; missing access is a reported blocker.
 - The spec name is the spec directory basename. Issue types are normalized to lower-case, hyphenated branch segments (for example, `Feature` becomes `feature`). An absent or unusable issue type is not inferred from labels or the issue title.
 - Evidence may be rechecked after the user investigates; only an explicit instruction to proceed despite remaining gaps overrides verification. Silence or acknowledgment is not authorization.
 - Completion means ready for review, not merged. The completion milestone follows applicable required checks; a check that is pending does not count as passed.

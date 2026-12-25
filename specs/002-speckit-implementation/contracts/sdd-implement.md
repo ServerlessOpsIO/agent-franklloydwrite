@@ -28,7 +28,7 @@ Validate exact target boundaries and deployment eligibility before fetching. Use
 
 ## Downstream skill and scheduled invocation boundaries
 
-- Runner request: run/generation and lease version, pinned repo/checkout identity, spec path and exact implementation branch, `/specify-implement`, mode (`implementation`, `ci_correction`, `review_correction`), and authorized task or correction context. No installation credentials in the runner. Select only the approved target checkout's exact command; no substitution. Run bounded sessions; a checkpoint waits for publication acknowledgement before starting another publication unit.
+- Runner request: run/generation and lease version, pinned repo/checkout identity, spec path and exact implementation branch, `/speckit-implement`, mode (`implementation`, `ci_correction`, `review_correction`), and authorized task or correction context. No installation credentials in the runner. Select only the approved target checkout's exact command; no substitution. Run bounded sessions; a checkpoint waits for publication acknowledgement before starting another publication unit.
 - Runner result: invocation evidence and status (`checkpoint`, `validated_complete`, `blocked`), targeted task IDs or check/comment reference, expected parent, proposed changes/validation outcome or blocker. Controller validates results and creates the published commits, not the runner. Missing or contradictory task/validation evidence is not completion.
 - Scheduled trigger takes no user text or target parameters. It selects due persisted runs and revalidates relevant ownership, head, checks and comment authority; a tick is never a new assignment or an override. Stale/duplicate ticks or stale results must not duplicate effects.
 
