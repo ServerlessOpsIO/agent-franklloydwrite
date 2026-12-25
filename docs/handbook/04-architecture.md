@@ -30,12 +30,19 @@ secrets exist. A branch stack does not.
 
 How a message travels through these is in [Slack messaging](09-slack-messaging.md).
 
-A stack with spec implementation turned on also has that workflow's resources: its two
-coordinator functions, `FollowSpecImplementation` and `ServeSpecRunner`, its records, and the
-runner with a network of its own. No stack CI deploys has it on. The coordinators act on
-GitHub as the agent's one app and may read its key. The runner, which runs a repository's
-own code, may not: its role allows nothing, and it is started with a broker's address, a
-job's token and the model's name. The Slack functions are not given the app either. See the
+A stack with spec implementation turned on also has that workflow's resources. No stack CI
+deploys has it on.
+
+| Resource | Type | Purpose |
+| --- | --- | --- |
+| `SpecImplementationTable` | `AWS::DynamoDB::Table` | The workflow's records. Kept when the stack is deleted. |
+| `SpecImplementationTickRule` | `AWS::Events::Rule` | Fires every 5 minutes. |
+| `FollowSpecImplementationFunction` | `AWS::Serverless::Function` | Wakes the agent, and can do nothing else. It cannot read a record, GitHub or Slack. |
+| `SpecImplementationIngressSecret`, `SpecImplementationWakeupSecret` | `AWS::SecretsManager::Secret` | Made by the stack. One proves which person Slack said wrote a message, the other that a wake-up is the schedule's. |
+
+The work itself is done in the agent's runtime. A repository's own code runs there in a
+sandbox, with no credential and out of reach of the agent. The Slack functions are not given
+the GitHub App. See the
 [operator's page](../../src/common/common/spec_implementation/README.md).
 
 The image repository is not in the template. The workflows create it in the CI/CD account as
@@ -43,7 +50,8 @@ The image repository is not in the template. The workflows create it in the CI/C
 the AWS organization pull from it.
 
 Sessions end after 5 idle minutes and live for at most 30 (`LifecycleConfiguration`). Raise
-both for agents that run long tasks.
+both for agents that run long tasks. Where spec implementation is turned on, a session may
+live for 3 hours, and one that is at work on a spec is not idle.
 
 ## Repository layout
 
@@ -61,6 +69,11 @@ src/agent/            # The code that ships in the image
 ├── publishing.py     # Publishing to GitHub: its tools, and what the model is told
 ├── publishing.md     # How to offer and carry out a publication
 ├── publish.py        # The branch, the path and the words of a pull request
+├── implementation.py # Implementing specs: requests in a conversation, and the wake-up
+├── direct_execution.py  # Makes one attempt at a repository's command, and ends it
+├── sandbox.py        # What keeps an attempt apart from the agent, and the check that it does
+├── mediation.py      # An attempt's only ways out: to the model, and to the public internet
+├── attempt/          # What runs inside the sandbox
 └── Dockerfile        # arm64 image, non-root user, port 8080
 src/common/common/    # Code the agent shares with the Slack functions. Copied into the image.
 ├── session/          # The session engine. A new kind of session needs no change here.
@@ -76,11 +89,13 @@ src/common/common/    # Code the agent shares with the Slack functions. Copied i
 │   ├── reading.py    # The tools that read public repositories of one organisation
 │   ├── app.py        # Acts on GitHub as the agent's own app
 │   └── pulls.py      # The steps of opening a pull request
+├── spec_implementation/  # Implementing specs: what is decided, kept, published and told
 data/sessions/        # Fixed sessions to play against the deployed agent. You add them.
 src/handlers/         # The Lambda functions of the Slack receiving service
 ├── ReceiveSlackEvent/    # function.py and the requirements.txt packaged with it
 ├── AnswerSlackMessage/
-└── CleanUpSlackMessage/
+├── CleanUpSlackMessage/
+└── FollowSpecImplementation/  # Not Slack's: the schedule's call, where specs are implemented
 data/handlers/        # Sample events and schemas for the functions
 openapi.yaml          # The one route of the public address
 apps/slack/           # The Slack app's definition
