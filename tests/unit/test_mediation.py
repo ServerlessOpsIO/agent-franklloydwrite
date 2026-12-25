@@ -1,5 +1,6 @@
 """What a repository's commands may reach from their sandbox, and what they are told when they may not."""
 
+import gzip
 import http.client
 import io
 import json
@@ -217,6 +218,24 @@ def test_a_call_is_passed_on_with_the_key_the_sandbox_never_had(relay, place):
 def test_only_a_session_s_calls_and_only_this_deployment_s_model(relay, place, asked, status, reason):
     answered = ask(place, **asked)
     assert (answered[0], json.loads(answered[2])) == (status, {"error": reason}) and relay.sent == []
+
+
+def test_a_packed_call_is_read_and_sent_plain(relay, place):
+    """The SDK's program packs its longer calls."""
+    packed = {"Content-Encoding": "gzip"}
+    assert ask(place, body=gzip.compress(json.dumps({"model": MODEL, "messages": []}).encode()), headers=packed)[0] == 200
+    [(_, sent, asked)] = relay.sent
+    assert asked == {"model": MODEL, "messages": []} and "content-encoding" not in sent
+    assert ask(place, body=gzip.compress(b'{"model": "another-model"}'), headers=packed)[0] == 403
+    assert ask(place, body=b"not packed", headers=packed)[0] == 400
+    assert ask(place, body=gzip.compress(b'{"model": "m"}')[:-9], headers=packed)[0] == 400
+    assert ask(place, headers={"Content-Encoding": "br"})[0] == 400
+    assert len(relay.sent) == 1
+
+
+def test_a_packed_call_is_not_unpacked_beyond_its_limit(relay, place, monkeypatch):
+    monkeypatch.setattr(mediation, "MODEL_BYTES", 10_000)
+    assert ask(place, body=gzip.compress(b" " * 5_000_000), headers={"Content-Encoding": "gzip"})[0] == 413
 
 
 def test_the_model_that_is_checked_is_the_model_that_is_sent(relay, place):

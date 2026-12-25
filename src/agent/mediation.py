@@ -21,6 +21,7 @@ import ipaddress
 import json
 import socket
 import threading
+import zlib
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
@@ -274,9 +275,28 @@ class _Call(BaseHTTPRequestHandler):
         else:
             body = self.rfile.read(int(length))
             if len(body) == int(length):
-                return body
+                return self._unpacked(body)
             self._refuse(400, "bad_request")
         return None
+
+    def _unpacked(self, body):
+        """Return the body as it was before it was packed, or None when the call was refused."""
+        packing = (self.headers.get("Content-Encoding") or "identity").strip().lower()
+        if packing == "identity":
+            return body
+        unpacking, plain = zlib.decompressobj(zlib.MAX_WBITS | 16), None
+        if packing == "gzip":
+            try:
+                plain = unpacking.decompress(body, MODEL_BYTES + 1)  # and no more, however much there is
+            except zlib.error:
+                pass
+        if plain is None or (len(plain) <= MODEL_BYTES and not unpacking.eof):
+            self._refuse(400, "bad_request")
+            return None
+        if len(plain) > MODEL_BYTES:
+            self._refuse(413, "too_large")
+            return None
+        return plain
 
     def _other(self):
         if self._body() is not None:
