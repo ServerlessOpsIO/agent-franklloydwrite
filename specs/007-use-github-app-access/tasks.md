@@ -11,7 +11,7 @@ description: "Dependency-ordered implementation tasks for Use GitHub App Access"
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-- [ ] T001 Sync the Python 3.14 Pipenv dev environment from `Pipfile`, then establish the pre-change pytest and SAM lint baseline using `specs/007-use-github-app-access/quickstart.md` and `template.yaml`; reuse the existing fakes, toolchain and dependency set.
+- [X] T001 Sync the Python 3.14 Pipenv dev environment from `Pipfile`, then establish the pre-change pytest and SAM lint baseline using `specs/007-use-github-app-access/quickstart.md` and `template.yaml`; reuse the existing fakes, toolchain and dependency set.
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
