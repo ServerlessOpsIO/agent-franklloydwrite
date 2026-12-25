@@ -7,13 +7,13 @@ make namespaces, and is skipped where there is none, as on a Mac.
 import json
 import os
 import subprocess
-import sys
 import time
 
 import pytest
 
 import sandbox
 from common.spec_implementation import Blocked
+from real_sandbox import real
 
 GOOD = dict(sandbox.MUST)
 
@@ -116,19 +116,6 @@ def test_a_sandbox_that_does_not_start_or_does_not_answer_stops_the_work(install
 
 
 # --- the real thing -------------------------------------------------------------------
-
-
-def _available():
-    if sys.platform != "linux" or sandbox.shutil.which(sandbox.BWRAP) is None:
-        return False
-    try:
-        sandbox.check()
-    except Blocked as blocked:
-        return blocked.reason != "not_available"
-    return True
-
-
-real = pytest.mark.skipif(not _available(), reason="needs Linux, and Bubblewrap that may make namespaces")
 
 
 @real

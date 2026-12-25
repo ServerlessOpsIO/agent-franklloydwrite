@@ -5,6 +5,7 @@ played: the sandbox, which needs Linux (it has tests of its own), and the
 skill's session with the model, which is a few lines of a script.
 """
 
+import http.client
 import json
 import subprocess
 import sys
@@ -14,10 +15,13 @@ from pathlib import Path
 import pytest
 
 import direct_execution
+import mediation
 import sandbox
 from common.spec_implementation import BLOCKED, IMPLEMENTING, WATCHING, Blocked, logs
 from common.spec_implementation.start import NoRoom, able
 from conftest import ISSUE_REQUEST, head_of, marked, the_run, TASKS_MD
+from fake_anthropic import FakeAnthropic
+from real_sandbox import real
 
 AGENT = Path(direct_execution.__file__).parent
 KEY = "sk-the-real-key"
@@ -253,3 +257,41 @@ def test_a_question_that_could_not_be_answered_may_be_asked_again(workflow, queu
     assert answers[0] == {"error": "unavailable"} and "job" in answers[1]
     assert ("question_failed", "ConnectionError") in [(event, facts.get("error")) for event, facts in lines]
     assert "SECRET" not in str(lines)
+
+
+# --- all of it for real, but the model and GitHub --------------------------------------
+
+
+@real
+def test_the_skill_s_session_in_the_real_sandbox(workflow, requester, tick, github, monkeypatch):
+    """The SDK's own program, in the sandbox, with its way to the model and no other way anywhere."""
+    looks = ("env; ls /app /repo; cat /proc/*/environ | tr '\\0' '\\n'; "
+             "curl -s -m 5 -w 'metadata %{http_code}\\n' http://169.254.169.254/latest/meta-data/ ; "
+             "curl -s -m 5 -w 'agent %{http_code}\\n' -x $http_proxy --noproxy '' http://127.0.0.1:8080/ping")
+    finish = "echo done > {0}.txt && sed -i 's/- \\[ \\] {0} /- [X] {0} /' " + TASKS_MD
+    api = FakeAnthropic([
+        [("Bash", {"command": looks})],
+        *[[("Bash", {"command": finish.format(task)})] for task in ("T001", "T002", "T003")],
+        "All tasks are done."])
+
+    def call(path, headers, body):
+        connection = http.client.HTTPConnection("127.0.0.1", api.server.server_address[1], timeout=20)
+        connection.request("POST", path, body, headers)
+        return connection.getresponse(), connection
+    monkeypatch.setattr(mediation.Model.__init__, "__defaults__", (call,))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+    executor = workflow.executor = direct_execution.Executor("claude-test-model", lambda: KEY, App(), beat=1)
+    executor.workflow = workflow
+    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    try:
+        tick()
+        assert executor.wait(90)
+    finally:
+        api.close()
+    run = the_run(workflow)
+    assert run.state == WATCHING and [commit["task_ids"] for commit in run.commits] == [["T001"], ["T002"], ["T003"]]
+    assert set(api.keys) == {KEY}, "the key is put in outside"
+    seen = "\n".join(text for _, text in api.calls[1].tool_results)
+    assert "ANTHROPIC_BASE_URL" in seen and KEY not in seen and "AWS_" not in seen
+    assert "metadata 000" in seen or "metadata 403" in seen
+    assert "agent 403" in seen and "No such file" in seen
