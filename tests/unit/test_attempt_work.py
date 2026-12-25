@@ -14,7 +14,7 @@ import pytest
 
 from common.spec_implementation import jobs
 from attempt import checkpoint, work
-from test_checkpoint import archive
+from test_attempt_checkpoint import archive
 
 SPEC_DIR = "specs/checkout-flow"
 BRANCH = "feature/checkout-flow"

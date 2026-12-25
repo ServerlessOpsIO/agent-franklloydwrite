@@ -117,7 +117,7 @@ def route(payload, session_id, now=None):
 
 def notify(reply_context, code, detail):
     """Send a requester one message outside a reply, where they asked. Return what is known of it."""
-    from common.slack import implementation_notices
+    import common.slack.implementation_notices as implementation_notices
     from common.spec_implementation import wording
     from common.spec_implementation.notices import UNDELIVERED, Outcome
     if reply_context.get("kind") != "slack":
