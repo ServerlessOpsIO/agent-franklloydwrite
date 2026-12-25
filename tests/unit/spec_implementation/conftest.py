@@ -819,9 +819,9 @@ def workflow(github, app, clock, table, artifacts, notices):
 @pytest.fixture
 def tick(workflow):
     """One firing of the scheduled rule: the dispatcher advances the runs that are due."""
-    from src.handlers.FollowSpecImplementation import function as fn
-    fn.connect()
-    return lambda: fn.tick(workflow)
+    from common.spec_implementation import dispatch
+    dispatch.connect()
+    return lambda: dispatch.tick(workflow)
 
 
 @pytest.fixture

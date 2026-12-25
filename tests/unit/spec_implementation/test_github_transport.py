@@ -34,6 +34,7 @@ def test_the_app_asks_for_its_own_rights_and_the_publisher_s_are_as_they_were(hu
 def deployed(monkeypatch, github, table, clock):
     """What both coordinator functions are deployed with, and the function's own factory to use it."""
     from fake_github import Deployment
+    from common.spec_implementation import dispatch
     from src.handlers.FollowSpecImplementation import function as fn
     clock.now = time.time()  # the workflow a deployment makes reads the real time
     deployment = Deployment(monkeypatch, github, clock)
@@ -44,7 +45,7 @@ def deployed(monkeypatch, github, table, clock):
     monkeypatch.setenv("SPEC_IMPLEMENTATION_BROKER_SECRET_ARN", "arn:broker")
     monkeypatch.setattr(state, "DynamoTable", lambda name: table)
     monkeypatch.setattr(fn, "_workflow", None)
-    deployment.build, deployment.tick = fn.build, fn.tick
+    deployment.build, deployment.tick = fn.build, dispatch.tick
     return deployment
 
 

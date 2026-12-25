@@ -31,9 +31,7 @@ from aws_lambda_powertools.logging import Logger
 
 from common import spec_implementation as si
 from common.spec_implementation import broker as brokers
-from common.spec_implementation import logs
-from common.spec_implementation.github import Unavailable
-from common.spec_implementation.state import Conflict
+from common.spec_implementation import dispatch, logs
 
 LOGGER = Logger(utc=True)
 
@@ -50,107 +48,12 @@ logs.use(_log)
 ENV_RULE = 'SPEC_IMPLEMENTATION_TICK_RULE_ARN'
 ENV_PROTECTED = 'SPEC_IMPLEMENTATION_PROTECTED_PATHS'  # paths no commit may touch, comma-separated
 
-TICK_RUNS = 10          # runs looked at in one tick
-TICK_SECONDS = 200      # no further run is begun after this long
-BACKOFF_FIRST = 60
-BACKOFF_MOST = 60 * 60
-NO_HANDLER_SECONDS = 5 * 60
-
 MODEL_API = 'https://api.anthropic.com'
 MODEL_PATHS = ('/v1/messages', '/v1/messages/count_tokens')
 MODEL_SECONDS = 270
 MAX_BODY_BYTES = 2 * 1024 * 1024
 
-# What takes a run in each state a step further: state -> callable(workflow, run).
-# It is filled as the workflow's parts are connected, below.
-HANDLERS: Dict[str, Callable[[Any, Any], None]] = {}
-
-
-def connect() -> None:
-    '''Connect each state to the part of the workflow that advances it.'''
-    if HANDLERS:
-        return
-    from common.spec_implementation import delivery, start, watch
-    HANDLERS.update({
-        si.QUEUED: start.begin,
-        si.IMPLEMENTING: delivery.follow,
-        si.WATCHING: watch.follow,
-        si.READY: watch.follow,
-    })
-
-
 # --- the scheduled tick -------------------------------------------------------
-
-
-def defer(workflow: Any, run: Any, retry_after: Optional[float] = None) -> None:
-    '''Put a run off: twice as long as last time, and no sooner than GitHub asked.'''
-    held = workflow.store.again(run)
-    if held is None or held.lease_epoch != run.lease_epoch:
-        return
-    held.backoff = min(max(held.backoff * 2, BACKOFF_FIRST), BACKOFF_MOST)
-    held.due_at = workflow.clock() + max(held.backoff, retry_after or 0)
-    try:
-        workflow.store.save(held)
-    except Conflict:
-        return
-    # Whatever the step changed in memory before it stopped is dropped: the run is as it is stored.
-    vars(run).update(vars(held))
-
-
-def advance(workflow: Any, run: Any) -> str:
-    '''Take one held run a step further. Return how it went, as one word.'''
-    handler = HANDLERS.get(run.state)
-    if handler is None:
-        defer(workflow, run, NO_HANDLER_SECONDS)
-        return 'deferred'
-    try:
-        handler(workflow, run)
-        return 'advanced'
-    except Unavailable as unavailable:
-        defer(workflow, run, unavailable.retry_after)
-        return 'deferred'
-    except si.Blocked as blocked:
-        workflow.stop(run, blocked)
-        return 'blocked'
-    except Conflict:
-        return 'skipped'  # someone else changed the run; they have it
-
-
-def tick(workflow: Any, limit: int = TICK_RUNS, seconds: float = TICK_SECONDS) -> Dict[str, int]:
-    '''Advance the runs that are due, within this tick's bounds. Return counts by outcome.'''
-    store, clock = workflow.store, workflow.clock
-    began = clock()
-    cursor = store.cursor()
-    runs, after = store.due(limit, cursor)
-    if cursor is not None and not runs:
-        runs, after = store.due(limit, None)  # the end was reached: begin again
-    counts = {'due': len(runs), 'advanced': 0, 'deferred': 0, 'blocked': 0, 'skipped': 0, 'failed': 0}
-    for found in runs:
-        if clock() - began > seconds:
-            after = None  # what is left is still due, and comes first next time
-            break
-        run = store.again(found)
-        if run is None or run.state not in si.SCHEDULED or run.due_at is None or run.due_at > clock():
-            counts['skipped'] += 1
-            continue
-        try:
-            store.claim(run)
-        except Conflict:
-            counts['skipped'] += 1
-            continue
-        outcome = 'failed'
-        try:
-            outcome = advance(workflow, run)
-        except Exception as error:  # pylint: disable=broad-except
-            # Its text may quote what GitHub or a repository said, so only its kind is kept.
-            logs.outcome('run_failed', run, error=type(error).__name__)
-            defer(workflow, run)
-        finally:
-            store.release(run)
-        counts[outcome] += 1
-        logs.outcome('run_looked_at', run, outcome=outcome)
-    store.set_cursor(after)
-    return counts
 
 
 def is_tick(event: Dict[str, Any]) -> bool:
@@ -341,7 +244,7 @@ def build() -> Any:
         from common.spec_implementation import github as transport
         from common.spec_implementation import state
         from common.spec_implementation.start import Workflow
-        connect()
+        dispatch.connect()
         secret = _secret('SPEC_IMPLEMENTATION_BROKER_SECRET_ARN')
         if not secret:
             raise RuntimeError('no broker secret')
@@ -365,7 +268,7 @@ def handler(event: Dict[str, Any], _context: Any) -> Dict[str, Any]:
     if not si.enabled():
         return {'statusCode': 404, 'body': json.dumps({'error': 'disabled'})}
     if is_tick(event):
-        counts = tick(build())
+        counts = dispatch.tick(build())
         logs.outcome('tick', **counts)
         return counts
     if is_http(event):

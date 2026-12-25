@@ -244,11 +244,11 @@ def test_a_request_that_was_carried_out_is_not_carried_out_again(workflow, peopl
     correct(workflow.runner)
     applied = head_of(github)
 
-    from src.handlers.FollowSpecImplementation import function as fn
+    from common.spec_implementation import dispatch
     again = restarted(workflow)
     for _ in range(3):
         clock.advance(301)
-        fn.tick(again)
+        dispatch.tick(again)
     run = the_run(workflow)
     assert len(workflow.runner.launched) == 2 and head_of(github) == applied
     assert [held for held in run.commits if held["correction_reference"] == {"comment": asked["id"]}] == [

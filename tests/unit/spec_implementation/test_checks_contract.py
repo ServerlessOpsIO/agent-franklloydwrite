@@ -37,11 +37,11 @@ def test_pending_checks_are_followed_across_restarts_with_no_further_message(wor
     assert notices.codes() == ["started", "pr_opened"]  # nothing is said while it only waits
 
     # Every process is replaced. What was being followed is in the table, not in anyone's memory.
-    from src.handlers.FollowSpecImplementation import function as fn
+    from common.spec_implementation import dispatch
     again = restarted(workflow)
     github.check(head(github), "build", "success")
     workflow.clock.advance(301)
-    fn.tick(again)
+    dispatch.tick(again)
 
     run = the_run(workflow)
     assert run.state == READY and run.watch["ready_head"] == head(github)
@@ -229,11 +229,11 @@ def test_a_check_that_still_fails_after_its_correction_is_reported_and_not_tried
     assert "build" in said["body"] and notices.codes()[-1] == "check_unresolved"
 
     # Not on a later look, and not after every process was replaced.
-    from src.handlers.FollowSpecImplementation import function as fn
+    from common.spec_implementation import dispatch
     again = restarted(workflow)
     for _ in range(3):
         workflow.clock.advance(301)
-        fn.tick(again)
+        dispatch.tick(again)
     assert len(corrections(workflow.runner)) == 1 and len(workflow.runner.launched) == 2
     assert len(marks(github, workflow, journals.BLOCKER)) == 1 and notices.codes().count("check_unresolved") == 1
     assert the_run(workflow).state == WATCHING

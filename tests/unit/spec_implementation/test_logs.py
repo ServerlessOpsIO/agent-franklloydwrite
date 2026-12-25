@@ -38,8 +38,9 @@ def test_a_line_holds_the_runs_ids_and_named_facts_and_nothing_else():
     assert logs.line("something a person typed")["event"] == "unnamed"
 
 
-def test_a_line_is_printed_as_one_json_object_when_nobody_takes_it(capsys):
+def test_a_line_is_printed_as_one_json_object_when_nobody_takes_it(capsys, monkeypatch):
     from common.spec_implementation import logs
+    monkeypatch.setattr(logs._logger, "handlers", [])  # one made in another test prints to that test's output
     before = logs._sink
     logs.use(None)
     try:
