@@ -10,18 +10,26 @@ until it is ready for review. The steps and their rules are in
 specs/002-speckit-implementation/, and how a request names its issue is in
 specs/004-github-issue-link-handling/.
 
-Three parts do this, and they are kept apart:
+All of it happens in the agent, in parts that are kept apart:
 
 - The **coordinator**, in this package, decides. It reads GitHub, keeps the
-  run's state, and is the only part that writes to GitHub. It runs where it is
-  trusted: in the agent, when a person asks, and in the scheduled function
-  that follows a run afterwards (src/handlers/FollowSpecImplementation).
-- The **runner**, in src/spec_runner, does the work. It runs the target
-  repository's skill in a container of its own, on a copy of the repository,
-  with no GitHub or AWS credentials. It proposes changes; it publishes nothing.
-- The **broker**, in this package, is all the runner can reach. It hands the
-  runner its job, takes what the runner proposes, and passes on its calls to
-  the model.
+  run's state, and is the only part that writes to GitHub or tells the
+  requester anything. In a conversation it only answers and queues. The work
+  is done when a schedule wakes the agent up to look at what is due
+  (`dispatch`): the function behind the schedule
+  (src/handlers/FollowSpecImplementation) sends a signed wake-up and nothing
+  else.
+- An **attempt**, in src/agent/attempt, does the work. It runs the target
+  repository's skill in the same runtime session, inside a sandbox: on a copy
+  of the repository, with no GitHub, AWS, Slack or model credentials and out
+  of reach of the agent's own files and processes. It proposes changes; it
+  publishes nothing. Where that sandbox cannot be made, no attempt is.
+- The **executor**, in src/agent/direct_execution.py, stands between the two.
+  It starts an attempt, answers the few things it may ask (`exchange`),
+  carries its calls to the model and to the internet, and ends it.
+
+What a requester is told of their pull request being ready, or no longer
+being so, is kept until it is settled (`notices`).
 
 The workflow is off unless a deployment turns it on (see README.md here).
 Nothing in this package logs what a person wrote, what a repository holds, a
@@ -37,7 +45,7 @@ TARGET_SKILL = "/speckit-implement"
 
 ENV_ENABLED = "SPEC_IMPLEMENTATION_ENABLED"
 
-# What the runner is asked to do.
+# What an attempt is asked to do.
 MODE_IMPLEMENTATION = "implementation"
 MODE_CI_CORRECTION = "ci_correction"
 MODE_REVIEW_CORRECTION = "review_correction"
@@ -45,7 +53,7 @@ MODES = (MODE_IMPLEMENTATION, MODE_CI_CORRECTION, MODE_REVIEW_CORRECTION)
 
 # Where a run stands. See "Lifecycle" in specs/002-speckit-implementation/data-model.md.
 AWAITING_CONSENT = "awaiting_consent"  # warned, or told of what exists; nothing is written
-QUEUED = "queued"                      # may start; the scheduled function takes it up
+QUEUED = "queued"                      # may start; the next tick takes it up
 IMPLEMENTING = "implementing"          # the skill is at work; commits are being published
 WATCHING = "watching"                  # the pull request is open and its checks are followed
 READY = "ready_for_review"             # reported ready; still watched for directed review
@@ -55,7 +63,7 @@ CLOSED = "closed"                      # the pull request was closed or merged b
 STATES = (AWAITING_CONSENT, QUEUED, IMPLEMENTING, WATCHING, READY, PAUSED, BLOCKED, CLOSED)
 # A run in one of these still owns its target: no second run may start beside it.
 ACTIVE = (QUEUED, IMPLEMENTING, WATCHING, READY, PAUSED)
-# A run in one of these is taken up by the scheduled function when it is due.
+# A run in one of these is taken up by a tick when it is due.
 SCHEDULED = (QUEUED, IMPLEMENTING, WATCHING, READY)
 
 

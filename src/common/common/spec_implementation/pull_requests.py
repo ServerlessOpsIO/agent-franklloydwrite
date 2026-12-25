@@ -1,6 +1,6 @@
 """Opening the run's pull request, once, and recording it on the issue.
 
-Review opens only on receipts, never on a runner's word alone:
+Review opens only on receipts, never on an attempt's word alone:
 
 - the run holds an accepted, validated completion;
 - every commit of the run is confirmed on the branch, and none is half

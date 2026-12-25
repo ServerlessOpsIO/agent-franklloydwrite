@@ -1,4 +1,4 @@
-"""What the workflow remembers between one request, tick or runner call and the next.
+"""What the workflow remembers between one request, tick or attempt's question and the next.
 
 A run is the workflow's record of one implementation target: one spec
 directory of one repository. There is at most one for a target, so a second
@@ -15,7 +15,7 @@ Three things guard a run against being worked on twice:
 - the version: every write names the version it read;
 - the lease: one worker at a time holds a run, for a few minutes, and a worker
   whose lease has run out finds that out before each write it makes to GitHub;
-- the job's own numbers: a runner's result is taken only for the job, the
+- the job's own numbers: an attempt's result is taken only for the job, the
   generation and the lease it was issued under.
 
 The work on a job goes on for much longer than a worker holds the run. So an
@@ -54,7 +54,7 @@ class Conflict(Exception):
 
 
 class Stale(Exception):
-    """A runner's result is not for the job this run is waiting on. The reason is one fixed word."""
+    """An attempt's result is not for the job this run is waiting on. The reason is one fixed word."""
 
     def __init__(self, reason):
         super().__init__(reason)
@@ -105,7 +105,7 @@ class Run:
     milestones: Dict[str, Any] = field(default_factory=dict)
 
     # --- work in hand ---
-    job: Optional[Dict[str, Any]] = None        # the runner job the run is waiting on
+    job: Optional[Dict[str, Any]] = None        # the job the run is waiting on
     invocations: List[Dict[str, Any]] = field(default_factory=list)  # evidence that the skill was started
     publishing: Optional[Dict[str, Any]] = None  # a commit made and not yet confirmed on the branch
     completion: Optional[Dict[str, Any]] = None  # the accepted, validated end of the planned work
@@ -313,7 +313,7 @@ class Store:
         """Forget the lease of an attempt that is over, however it ended."""
         self.table.delete(run.pk, self._attempt_sk(run.run_id, job_id))
 
-    # --- a runner's results ---
+    # --- an attempt's results ---
 
     def accept(self, run, result):
         """Check that a result is for the job this run is waiting on. Raises Stale when it is not."""

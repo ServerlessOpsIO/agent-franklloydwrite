@@ -1,6 +1,6 @@
 """Publishing one accepted unit: one commit, pushed and confirmed, before anything else is made.
 
-The runner proposes; this is the only place a commit of the implementation
+The attempt proposes; this is the only place a commit of the implementation
 is made. It takes a unit that `checkpoints.accept` passed and nothing else.
 
 In order:

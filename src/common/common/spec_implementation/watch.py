@@ -1,6 +1,6 @@
 """Following an open pull request until it is ready for review, and afterwards.
 
-Nobody asks for this again. The scheduled function comes back to every run
+Nobody asks for this again. A tick comes back to every run
 whose pull request is open (`follow`), every few minutes, and each time it
 believes only what GitHub says then:
 

@@ -1,13 +1,13 @@
 """From the command's work to an open pull request: taking results, in order, and opening review.
 
-A runner reports one unit of work at a time and holds the command until the
+An attempt reports one unit of work at a time and holds the command until the
 unit is acknowledged. For each result, while the run is held:
 
 1. A result that was already published is acknowledged again, as it was. A
    publication that was cut short is finished first.
 2. The result is checked (`checkpoints`), and what passes is published as one
    commit (`publisher`). The acknowledgement names that commit, which is what
-   the runner builds its next unit on. So the units are published in the
+   the attempt builds its next unit on. So the units are published in the
    order they were made, each confirmed before the next exists.
 3. When the command says it is done, and every planned task is marked done
    at the head that was published, the run holds its completion and the pull
@@ -15,9 +15,9 @@ unit is acknowledged. For each result, while the run is held:
 
 How a result can end:
 
-- acknowledged: published, and the runner may go on;
+- acknowledged: published, and the attempt may go on;
 - not yet (`None`): GitHub could not be read or reached before anything a
-  person could see was made; the runner asks again, and nothing is repeated;
+  person could see was made; the attempt asks again, and nothing is repeated;
 - stopped: the run is blocked, with the step and the reason, and what was
   confirmed until then stays as it is. A failed push leaves no pull request;
   a pull request that cannot be opened leaves no milestone.
@@ -81,7 +81,7 @@ def _complete(workflow, run, hub):
         watch.corrected(workflow, run, hub)
         return
     if not run.completion or run.completion.get("head") != head:
-        # Read from what was published, not from what the runner said of it.
+        # Read from what was published, not from what the attempt said of it.
         checkpoints.finished(run, hub.file(checkpoints.tasks_path(run), head))
         run.completion = {"job_id": job["job_id"], "head": head, "validated_at": now, "commits": len(run.commits)}
     job["finished"] = True
@@ -91,7 +91,7 @@ def _complete(workflow, run, hub):
     try:
         _open(workflow, run, hub)
     except Unavailable:
-        _reload(workflow, run)  # all of it is pushed; the scheduled function opens the pull request
+        _reload(workflow, run)  # all of it is pushed; the next tick opens the pull request
 
 
 def _open(workflow, run, hub):
@@ -132,7 +132,7 @@ def _published(workflow, run, hub, unit):
 
 
 def result(workflow, run, job, result):
-    """Take a runner's result for a held run. Return its acknowledgement, or None for "ask again".
+    """Take an attempt's result for a held run. Return its acknowledgement, or None for "ask again".
 
     Raises Blocked when the result cannot be published or review cannot be
     opened: the run is stopped, unless it was a correction that was refused
@@ -176,7 +176,7 @@ def result(workflow, run, job, result):
         raise
 
 
-# --- what the scheduled function does with a run ------------------------------------
+# --- what a tick does with a run ------------------------------------
 
 
 def follow(workflow, run):
@@ -233,7 +233,7 @@ def completed(run, job):
 
 
 def resume(workflow, run, hub):
-    """Take up what a stopped run had begun to deliver. Return whether no runner is needed any more.
+    """Take up what a stopped run had begun to deliver. Return whether no attempt is needed any more.
 
     A commit that was made and not confirmed is confirmed or pushed. A run
     whose work was all pushed goes on to its pull request, and one whose pull

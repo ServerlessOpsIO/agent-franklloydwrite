@@ -24,7 +24,7 @@ a person waits. What it can answer:
   so. No words make that go on;
 - otherwise the run is queued.
 
-A queued run is begun by the scheduled function (`begin`), which holds the run
+A queued run is begun by a tick (`begin`), which holds the run
 while it works: it checks that an attempt can be made here, isolated, and that
 the repository's command is in the pinned checkout, makes the branch, records
 the start on the issue and confirms that it is there, and only then starts an
@@ -380,7 +380,7 @@ class Workflow:
         return delivery.result(self, run, job, result)
 
 
-# --- what the scheduled function does with a run -----------------------------------
+# --- what a tick does with a run -----------------------------------
 
 
 def _command(hub, sha):
