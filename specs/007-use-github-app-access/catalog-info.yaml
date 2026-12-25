@@ -1,0 +1,32 @@
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: agent-franklloydwrite-spec-007
+  title: 007 - Use GitHub App access for agent repository selection
+  description: as an engineer agent-franklloydwrite can work on any repository.
+  annotations:
+    github.com/project-slug: ServerlessOpsIO/agent-franklloydwrite
+    serverlessops.io/spec-dir: specs/007-use-github-app-access
+    serverlessops.io/spec-number: '007'
+    serverlessops.io/spec-issue: '32'
+    serverlessops.io/spec-type: feature
+    backstage.io/source-location: url:https://github.com/ServerlessOpsIO/agent-franklloydwrite/tree/main/specs/007-use-github-app-access/
+    backstage.io/techdocs-ref: dir:.
+  tags:
+  - speckit
+  links:
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/blob/main/specs/007-use-github-app-access/spec.md
+    title: Specification
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/blob/main/specs/007-use-github-app-access/plan.md
+    title: Implementation plan
+    icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/issues/32
+    title: Spec tracking issue
+    icon: github
+spec:
+  type: doc-spec
+  owner: group:00gjdgxs1ur6lsu
+  system: default/engineering-agents
+  dependsOn:
+  - component:default/agent-franklloydwrite
