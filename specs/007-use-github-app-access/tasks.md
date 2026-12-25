@@ -28,7 +28,7 @@ description: "Dependency-ordered implementation tasks for Use GitHub App Access"
 
 **Goal**: An unregistered verified Slack member can request an eligible issue on an App-accessible repository, see the queued start on both surfaces, and get one open PR on fresh success.
 
-**Independent Test**: Run a fresh eligible issue with no lists and no linked GitHub ID, preferably outside `GitHubOrg`. Observe the pending queue acknowledgment, the confirmed issue start and Slack start in the originating thread without resubmission, then exactly one open, unmerged PR. Repeat with contradictory legacy overrides and exercise duplicate/resume without a second PR.
+**Independent Test**: Run a fresh eligible issue with no lists and no linked GitHub ID. The live target may be inside `GitHubOrg`; keep the automated cross-owner coverage. Observe the pending queue acknowledgment, the confirmed issue start and Slack start in the originating thread without resubmission, then exactly one open, unmerged PR. Repeat with contradictory legacy overrides and exercise duplicate/resume without a second PR.
 
 ### Tests
 
