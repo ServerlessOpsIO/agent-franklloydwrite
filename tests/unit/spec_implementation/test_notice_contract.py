@@ -489,6 +489,29 @@ def test_it_is_withdrawn_later_when_the_issue_cannot_be_read_until_after_the_cor
     assert kinds(github, workflow)[-2:] == [journals.READY, journals.READINESS_PENDING]
 
 
+def test_what_the_issue_said_of_an_old_head_is_never_taken_for_the_new_one(workflow, slack, github, look, said_ready,
+                                                                          ask, monkeypatch):
+    from common.spec_implementation.github import Unavailable
+    find = workflow.journal.find_comment
+
+    def unreadable(hub, number, mark):
+        if f":{journals.READY}" in mark:
+            raise Unavailable("unavailable")
+        return find(hub, number, mark)
+    monkeypatch.setattr(workflow.journal, "find_comment", unreadable)
+    ask()
+    correct(workflow.runner)
+    github.check(head_of(github), "build", "success")
+    look()  # the new head has passed, and what the issue says of the old one still cannot be read
+    assert the_run(workflow).state == WATCHING and slack.of("ready", "withdrawn") == []
+
+    monkeypatch.undo()
+    look()
+    look()
+    assert slack.of("ready", "withdrawn") == ["withdrawn", "ready"]
+    assert kinds(github, workflow)[-3:] == [journals.READY, journals.READINESS_PENDING, journals.READY]
+
+
 def test_a_ready_comment_that_was_never_posted_withdraws_nothing(workflow, slack, opened, github, look, ask,
                                                                  monkeypatch):
     passing(github)

@@ -122,6 +122,8 @@ def _ready(workflow, run, hub, head, snapshot):
         if journals.PR_OPENED not in run.milestones or any(held.get("kind") != journals.READY
                                                            for held in run.unreported):
             return  # the issue does not yet show what came before: nothing is called complete
+        if (watch.get("saying_ready") or {}).get("head", head) != head:
+            return  # whether the issue called an earlier head ready is not known yet, and comes first
         # The first is the run's completion. One after a correction is of that correction's head.
         of = head if watch.get("ready_steps") else None
         detail = {"head": head, "required": list(snapshot["required_contexts"]),
