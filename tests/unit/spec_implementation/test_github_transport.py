@@ -359,3 +359,102 @@ def test_a_repository_that_moved_is_not_followed(hub, github):
     github.fail(on=f"GET /repos/{SLUG}", status=301, after=1, headers={"location": "https://api.github.com/x"})
     assert unavailable(hub, lambda hub: hub.about()).reason == "moved"
     assert github.asked()[-1] == f"GET /repos/{SLUG}"
+
+
+# --- denied for good, unavailable for now, or not there (spec 007) --------------------
+
+
+@pytest.mark.parametrize("failure, reason, denied", [
+    ({"status": 401}, "no_identity", True),
+    ({"status": 403}, "forbidden", True),
+    ({"status": 404}, "not_visible", True),                       # a list is never simply not there
+    ({"status": 410}, "forbidden", True),
+    ({"status": 301}, "moved", True),
+    ({"status": 409}, "forbidden", False),                        # nothing GitHub said about access
+    ({"status": 429}, "unavailable", False),
+    ({"status": 403, "headers": {"retry-after": "5"}}, "unavailable", False),
+    ({"status": 503}, "unavailable", False),
+    ({"timeout": True}, "unavailable", False),
+])
+def test_a_read_that_was_denied_is_told_from_one_that_failed(hub, github, failure, reason, denied):
+    github.fail(on=f"GET /repos/{SLUG}/issues?", **failure)
+    failed = unavailable(hub, lambda hub: hub.issues())
+    assert (failed.reason, isinstance(failed, transport.Denied)) == (reason, denied)
+    assert ERROR_TEXT not in repr(failed) + repr(vars(failed))
+
+
+@pytest.mark.parametrize("on, failure, denied", [
+    ("/installation", {"status": 404}, True),
+    ("/installation", {"status": 403}, True),
+    ("/access_tokens", {"status": 422}, True),                    # the rights asked for were not granted
+    ("/access_tokens", {"status": 403}, True),
+    ("/access_tokens", {"status": 503}, False),
+    ("/installation", {"timeout": True}, False),
+])
+def test_an_app_that_is_denied_a_token_is_denied_and_asks_for_no_other(hub, github, on, failure, denied):
+    github.fail(on=on, **failure)
+    assert isinstance(unavailable(hub), transport.Denied) is denied
+    asked = github.asked()
+    assert asked.count("POST /app/installations/4242/access_tokens") <= 1
+    assert asked.count(f"GET /repos/{SLUG}/installation") == 1 and github.reads() == []
+
+
+def test_a_suspended_app_is_denied_and_a_key_that_could_not_be_fetched_is_not(hub, github, app):
+    github.answer(f"GET /repos/{SLUG}/installation", {"id": 4242, "app_slug": "x", "suspended_at": "2026-01-01"})
+    failed = unavailable(hub)
+    assert failed.reason == "suspended" and isinstance(failed, transport.Denied)
+    app._secrets.value, app._key = None, None  # AWS did not give it just now: GitHub denied nothing
+    assert not isinstance(unavailable(hub), transport.Denied)
+
+
+def test_what_may_not_be_there_is_still_none(hub):
+    assert hub.issue(999) is None and hub.branch_head("no-such") is None and hub.pull(999) is None
+
+
+def test_no_call_is_ever_made_without_the_app(hub, github, monkeypatch):
+    held, send = [], github.send
+    monkeypatch.setattr(hub.app, "send", lambda method, url, headers, body, timeout: (
+        held.append(headers.get("Authorization")), send(method, url, headers, body, timeout))[1])
+    for gone in (False, True):
+        github.gone = gone
+        transport.GitHub(hub.app, SLUG).open_issue(ISSUE)
+        hub.app._tokens.clear()
+    assert len(held) == 4 and all(value and value.startswith("Bearer ") for value in held)
+
+
+def test_a_token_that_was_denied_is_not_kept_and_the_next_asks_for_the_same_rights(hub, github):
+    hub.about()
+    github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", status=401)
+    assert isinstance(unavailable(hub), transport.Denied) and len(github.token_requests) == 1  # it is not tried again
+    assert hub.issue(ISSUE)["number"] == ISSUE
+    assert github.token_requests == [{"repositories": [REPO], "permissions": WRITE_PROFILE}] * 2
+
+
+def test_another_repository_s_answer_is_a_denial(hub, github):
+    github.answer(f"GET /repos/{SLUG}", {"id": 5, "full_name": "Acme/shop", "default_branch": "main"})
+    failed = unavailable(hub, lambda hub: hub.about())
+    assert isinstance(failed, transport.Denied) and failed.reason == "another_repository"
+
+
+@pytest.mark.parametrize("on, read", [
+    (f"/repos/{SLUG}/issues/{ISSUE}", lambda hub: hub.issue(ISSUE)), ("/access_tokens", lambda hub: hub.issue(ISSUE)),
+    ("/tarball/", lambda hub: hub.checkout("a" * 40))])
+def test_a_limit_github_names_only_in_words_is_for_now_and_no_denial(hub, github, monkeypatch, on, read):
+    send = github.send
+
+    def slowed(method, url, *rest):
+        if on in url:
+            return 403, {}, b'{"message": "You have exceeded a secondary rate limit. Please wait."}'
+        return send(method, url, *rest)
+    monkeypatch.setattr(hub.app, "send", slowed)
+    failed = unavailable(hub, read)
+    assert not isinstance(failed, transport.Denied) and failed.temporary is True
+    assert "secondary" not in repr(failed) + repr(vars(failed))
+
+
+def test_an_absence_is_settled_only_while_the_repository_is_still_to_be_seen(hub, github):
+    assert hub.settled(hub.pull(999)) is None and hub.settled("there") == "there"
+    gone = hub.pull(999)
+    github.gone = True
+    with pytest.raises(transport.Denied):
+        hub.settled(gone)

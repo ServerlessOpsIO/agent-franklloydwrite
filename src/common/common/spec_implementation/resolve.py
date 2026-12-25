@@ -31,7 +31,8 @@ establish nothing.
 Finding what refers to a spec means reading every issue and every issue
 comment of the repository, and every spec's spec.md. If any of that cannot be
 read to the end, nothing is established (Unresolved "unavailable"): part of a
-list would pass for all of it.
+list would pass for all of it. If the app may not read it, that is said as
+what it is (Unresolved "denied"), and not as something that is missing.
 
 Everything is read in the selected repository, on `main`, at one commit that
 is pinned first.
@@ -46,7 +47,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 from common.spec_implementation import COMMAND
-from common.spec_implementation.github import Unavailable
+from common.spec_implementation.github import Denied, Unavailable
 from common.spec_implementation.journal import MARK
 
 MAIN = "main"
@@ -322,18 +323,23 @@ def _own(comment):
 # --- resolving ----------------------------------------------------------------
 
 
+def unread(unavailable):
+    """Return the Unresolved for something that could not be read: for now, or because the app may not."""
+    return Unresolved("denied" if isinstance(unavailable, Denied) else "unavailable", why=unavailable.reason)
+
+
 def resolve(hub, request):
     """Return the Target a request is for, or raise Unresolved."""
     try:
         return _resolve(hub, request)
     except Unavailable as unavailable:
-        raise Unresolved("unavailable", why=unavailable.reason) from None
+        raise unread(unavailable) from None
 
 
 def _resolve(hub, request):
     about = hub.about()
     slug = about["slug"]
-    main_sha = hub.branch_head(MAIN)
+    main_sha = hub.settled(hub.branch_head(MAIN))
     if main_sha is None:
         raise Unresolved("no_main")
 
@@ -347,12 +353,12 @@ def _resolve(hub, request):
     names_by_issue = {number: set().union(*(spec_references(text, slug) for text in texts))
                       for number, texts in said.items()}
 
-    names = hub.directory(SPECS, main_sha) or []
+    names = hub.settled(hub.directory(SPECS, main_sha)) or []
     if len(names) > MAX_SPECS:
         raise Unresolved("unavailable", why="too_many_specs")
     declared = {}
     for name in names:
-        text = hub.file(f"{SPECS}/{name}/spec.md", main_sha)
+        text = hub.settled(hub.file(f"{SPECS}/{name}/spec.md", main_sha))
         if text is not None:
             declared[name] = issue_reference(text, slug)
 
@@ -382,7 +388,8 @@ def _resolve(hub, request):
             raise Unresolved("conflicting_issues", spec=request.spec_dir, issues=sorted(candidates))
         number = next(iter(candidates))
         if number not in issues:
-            raise Unresolved("not_an_issue" if hub.issue(number) is not None else "issue_not_found", issue=number)
+            raise Unresolved("not_an_issue" if hub.settled(hub.issue(number)) is not None else
+                             "issue_not_found", issue=number)
 
     # The other direction must agree: one spec for the issue, one issue for the spec.
     for_spec = {n for n, referred in names_by_issue.items() if name in referred} | declared[name]

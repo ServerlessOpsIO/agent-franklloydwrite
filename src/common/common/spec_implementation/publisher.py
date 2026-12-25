@@ -28,7 +28,7 @@ from common.spec_implementation import Blocked
 from common.spec_implementation import branch as branches
 from common.spec_implementation import checkpoints, wording
 from common.spec_implementation import journal as journals
-from common.spec_implementation.github import Refused, Unavailable, Uncertain
+from common.spec_implementation.github import Refused, Unavailable, Uncertain, required
 from common.spec_implementation.state import Conflict
 
 COMMIT = "commit"
@@ -76,7 +76,8 @@ def publish(workflow, run, hub, unit, job):
 
     The caller holds the run and saves it afterwards. Raises Blocked when the
     run must stop, Unavailable when nothing was published and it may be asked
-    for again, and Conflict when another worker has the run.
+    for again, Denied when it may not be published for want of access, and
+    Conflict when another worker has the run.
     """
     if not isinstance(unit, checkpoints.Unit) or not unit.changes:
         raise Blocked(checkpoints.STEP, "no_changes")
@@ -89,12 +90,13 @@ def publish(workflow, run, hub, unit, job):
     name, parent = run.branch["name"], run.branch["recorded_head"]
     if unit.expected_parent != parent:
         raise Blocked(checkpoints.STEP, "stale_parent")
-    if hub.branch_head(name) != parent:
+    if hub.settled(hub.branch_head(name)) != parent:
         raise Blocked(branches.STEP, branches.DIVERGED, branch=name)
 
     message = wording.commit_message(run.spec_dir, run.issue_number, unit.task_ids, unit.reference, unit.follow_up)
     try:
-        sha = hub.create_commit(parent, message, unit.changes)
+        with required(COMMIT):
+            sha = hub.create_commit(parent, message, unit.changes)
     except Refused as refused:
         if refused.reason == "no_changes":  # written anew, and all of it as it was
             raise Blocked(checkpoints.STEP, "no_changes") from None
@@ -119,6 +121,8 @@ def settle(workflow, run, hub):
     if not held:
         return None
     name = run.branch["name"]
-    if hub.branch_head(name) not in (held["sha"], held["parent"]):
+    with required(PUSH):
+        head = hub.settled(hub.branch_head(name))
+    if head not in (held["sha"], held["parent"]):
         raise Blocked(branches.STEP, branches.DIVERGED, branch=name)
     return _move(workflow, run, hub)

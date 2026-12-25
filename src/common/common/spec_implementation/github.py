@@ -19,11 +19,21 @@ no other way to reach GitHub. There is no method that merges, closes or
 deletes anything, none that moves a branch by force, and none that writes to
 the default branch or to a workflow file.
 
-A read tells three things apart: the answer, that the thing is not there
-(None), and that it could not be read (Unavailable). Something that could not
-be read is never taken to be absent. A write tells apart a refusal (Refused:
-it did not happen) and no answer (Uncertain: it may have happened, and the
-caller finds out before trying again).
+A read tells four things apart: the answer, that the thing is not there
+(None), that it could not be read just now (Unavailable), and that the app
+may not read it (Denied). Something that could not be read is never taken to
+be absent. Denied is final for this access: the app is not installed there or
+is suspended, the rights were not granted, or GitHub conceals what must be
+there. It is not asked again, and never with other rights or another
+identity. GitHub conceals by saying that a thing is not there, so where that
+answer would decide something, `settled` makes sure of it first.
+
+A write tells apart a refusal (Refused: it did not happen) and no answer
+(Uncertain: it may have happened, and the caller finds out before trying
+again).
+
+`required` names the step that cannot go on without what is read in it: a
+denial there stops the run at that step.
 
 A read that could not be made also says whether GitHub itself called that
 temporary (`Unavailable.temporary`): a limit on the app's calls, or a failure
@@ -35,12 +45,14 @@ else is read: it opened, it did not, or GitHub is unavailable for now.
 """
 
 import base64
+import contextlib
 import urllib.parse
 
 from dataclasses import dataclass
 
 from common.github import app as github_app
 from common.github.app import API, Failed
+from common.spec_implementation import Blocked
 
 PERMISSIONS = {
     "contents": "write",       # task commits on the implementation branch
@@ -54,6 +66,7 @@ PERMISSIONS = {
 PAGE = 100
 MAX_PAGES = 50  # A walk longer than this is not finished, and is reported as such.
 WORKFLOWS = ".github/workflows/"
+ANOTHER = "another_repository"  # what GitHub has under a name is not the repository that was meant
 # GitHub's words for a person who may push to a repository.
 MAY_WRITE = ("write", "maintain", "admin")
 
@@ -75,6 +88,31 @@ class Unavailable(Exception):
         self.reason = reason
         self.retry_after = retry_after
         self.temporary = bool(temporary)
+
+
+class Denied(Unavailable):
+    """The app may not read it, and asking again changes nothing. Why is one fixed word."""
+
+
+class AccessDenied(Blocked):
+    """A step cannot go on because the app is denied what it needs there."""
+
+
+@contextlib.contextmanager
+def required(step):
+    """Everything read in here is needed for a step: what is denied stops it there (AccessDenied)."""
+    denied = None
+    try:
+        yield
+    except Denied as error:
+        denied = error.reason
+    if denied is not None:
+        raise stopped(step, denied)
+
+
+def stopped(step, why):
+    """Return the blocker for a step that was denied what it needs."""
+    return AccessDenied(step, why if why == ANOTHER else "denied", why=why)
 
 
 @dataclass(frozen=True)
@@ -120,13 +158,15 @@ class ReadingApp(ImplementationApp):
     permissions = {name: "read" for name in PERMISSIONS}
 
 
-def _why(status, headers):
+def _why(status, headers, answer=None):
     """Return one fixed word for a read that was not answered as hoped."""
+    if github_app._slowed(status, answer):
+        return "unavailable"
     reason = github_app._reason(status, headers)
     return "forbidden" if reason == "cannot_write" else reason
 
 
-def _whole(value):
+def whole(value):
     """Say whether a value is an ID or a number as GitHub gives one."""
     return type(value) is int and value > 0  # True is no number here
 
@@ -162,17 +202,51 @@ class GitHub:
         return self.app._call(method, handle._base() + path, handle._token, body,
                               handle.deadline, write=write)
 
-    def _read(self, path, absent=(404,)):
-        """Return the parsed answer, or None when the thing is not there."""
+    def _denial(self, reason):
+        """Return the denial, and keep nothing that was given before it: access may be given back."""
+        self.app.forget(self.slug)
+        self._handle = None
+        return Denied(reason)
+
+    def _get(self, path):
         try:
-            status, headers, parsed = self._call("GET", path)
-        except Failed as failed:
-            raise Unavailable(failed.reason, temporary=failed.temporary) from None
+            return self._call("GET", path)
+        except Failed as error:
+            failed = error
+        if failed.denied:
+            raise self._denial(failed.reason)
+        raise Unavailable(failed.reason, temporary=failed.temporary)
+
+    def _unread(self, status, headers, answer=None):
+        """Return what an answer that is not the one hoped for comes to."""
+        why = _why(status, headers, answer)
+        if github_app._denied(status, headers, answer):
+            return self._denial(why)
+        return Unavailable(why, _seconds(headers),
+                           github_app._temporary(status, headers) or github_app._slowed(status, answer))
+
+    def settled(self, found):
+        """Return what a read gave. If that is None, GitHub was asked whether the repository is still to be seen.
+
+        A repository the app has just lost answers that nothing is there.
+        Raises Denied then, and None is an absence that may be relied on.
+        """
+        if found is None:
+            self.about()
+        return found
+
+    def _read(self, path, absent=(404,)):
+        """Return the parsed answer, or None when the thing is not there.
+
+        Where a thing that is not there is no answer to be had (`absent` is
+        empty), GitHub saying so is a denial: it conceals what the app may not see.
+        """
+        status, headers, parsed = self._get(path)
         if status == 200:
             return parsed
         if status in absent:
             return None
-        raise Unavailable(_why(status, headers), _seconds(headers), github_app._temporary(status, headers))
+        raise self._unread(status, headers, parsed)
 
     def _walk(self, path, items=None):
         """Return every item of a list GitHub gives in pages, or raise Unavailable.
@@ -214,14 +288,16 @@ class GitHub:
         """Return the repository's own ID, name and default branch.
 
         An answer that is not about the repository asked for, or does not say
-        which one it is about, is not used.
+        which one it is about, is not used. One about another repository is a
+        denial: the one that was asked for is not to be had under this name.
         """
         found = self._read("", absent=())
         found = found if isinstance(found, dict) else {}
         slug, default = found.get("full_name"), found.get("default_branch")
-        if not _whole(found.get("id")) or not isinstance(slug, str) or slug.lower() != self.slug.lower() \
-                or not isinstance(default, str):
-            raise Unavailable("another_repository")
+        if not whole(found.get("id")) or not isinstance(slug, str) or not isinstance(default, str):
+            raise Unavailable("unreadable")
+        if slug.lower() != self.slug.lower():
+            raise self._denial(ANOTHER)
         self.slug = slug
         return {"id": found["id"], "slug": slug, "default_branch": default}
 
@@ -246,8 +322,8 @@ class GitHub:
                                 unavailable.reason)
         if found is None:
             return IssueOpening(number, NOT_OPENED, "not_visible")
-        if not isinstance(found, dict) or not _whole(found.get("id")) or found.get("number") != number \
-                or not _whole(found.get("number")):
+        if not isinstance(found, dict) or not whole(found.get("id")) or found.get("number") != number \
+                or not whole(found.get("number")):
             return IssueOpening(number, NOT_OPENED, "unreadable")
         if "pull_request" in found:
             return IssueOpening(number, NOT_OPENED, "not_an_issue")
@@ -336,13 +412,12 @@ class GitHub:
 
     def checkout(self, sha):
         """Return the repository at one commit, as a gzipped tar archive."""
-        try:
-            status, headers, _ = self._call("GET", f"/tarball/{sha}")
-        except Failed as failed:
-            raise Unavailable(failed.reason, temporary=failed.temporary) from None
+        status, headers, answer = self._get(f"/tarball/{sha}")
         where = headers.get("location")
-        if status != 302 or not where:
-            raise Unavailable(_why(status, headers), _seconds(headers))
+        if status != 302:
+            raise self._unread(status, headers, answer)
+        if not where:
+            raise Unavailable("unreadable")
         content = None
         try:
             # The address is good for a short while and for this archive only, so no token goes with it.

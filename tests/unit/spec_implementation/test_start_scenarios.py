@@ -668,3 +668,75 @@ def test_later_steps_ask_too_whether_it_is_still_that_repository(workflow, reque
         look()
     workflow.runner.github = monkey
     assert the_run(workflow).blocker["reason"] == "another_repository" and github.writes() == before
+
+
+# --- whose question it is (spec 007) ------------------------------------------
+
+
+def test_another_member_s_request_leaves_a_question_with_the_one_who_was_asked(
+        workflow, requester, other_requester, github, tick, notices):
+    break_merge(github)
+    assert workflow.handle(ISSUE_REQUEST, requester).code == "awaiting_consent"
+    before = the_run(workflow)
+    outcome = workflow.handle(WORK_REQUEST, other_requester)
+    assert outcome.code == "awaiting_requester" and "Proceed with" not in outcome.text
+    assert vars(the_run(workflow)) == vars(before)  # who asked, where, for what, and what they were shown
+    assert workflow.handle(OVERRIDE, other_requester).code == "not_requester"
+    tick()
+    assert github.writes() == [] and workflow.runner.launched == []
+    assert workflow.handle(OVERRIDE, requester).code == "queued"
+    tick()
+    assert [(context, code) for context, code, _ in notices.sent] == [(requester.reply_context, "started")]
+
+
+def test_once_there_is_no_question_left_another_member_may_ask_for_the_work(
+        workflow, requester, other_requester, github):
+    break_merge(github)
+    workflow.handle(ISSUE_REQUEST, requester)
+    github.pulls[PLAN_PULL].update(merged=True, state="closed")
+    assert workflow.handle(ISSUE_REQUEST, other_requester).code == "queued"
+    run = the_run(workflow)
+    assert run.generation == 2 and run.requester_principal == other_requester.principal  # it is a run of their own
+    assert workflow.handle(OVERRIDE, requester).code == "not_outstanding"
+
+
+def stop_work(workflow, tick):
+    workflow.runner.invoke()
+    workflow.runner.will(blocked("validate", "tests_failed"))
+    assert taken(workflow.runner.step())
+
+
+@pytest.mark.parametrize("again, kept", [("the same person", 101), ("someone else", None)])
+def test_a_github_id_verified_earlier_stays_with_that_person_and_that_run(
+        workflow, requester, other_requester, github, tick, again, kept):
+    started(workflow, requester, tick)
+    run = the_run(workflow)
+    run.requester_github_user_id = 101  # as an earlier version recorded it
+    workflow.store.save(run)
+    stop_work(workflow, tick)
+    asks = requester if again == "the same person" else other_requester
+    assert workflow.handle(ISSUE_REQUEST, asks).code == "awaiting_consent"
+    assert workflow.handle(RESUME, asks).code == "queued"
+    run = the_run(workflow)
+    assert (run.generation, run.requester_principal, run.requester_github_user_id) == (1, asks.principal, kept)
+
+
+def test_a_github_id_verified_earlier_is_not_carried_into_a_new_generation(workflow, requester, github, tick):
+    workflow.runner.cannot = "no_namespaces"
+    started(workflow, requester, tick)
+    run = the_run(workflow)
+    run.requester_github_user_id = 101
+    workflow.store.save(run)
+    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert (the_run(workflow).generation, the_run(workflow).requester_github_user_id) == (2, None)
+
+
+def test_a_yes_to_a_plan_that_then_changed_is_not_used_from_any_conversation(workflow, requester, github):
+    import dataclasses
+    elsewhere = dataclasses.replace(requester, reply_context=dict(requester.reply_context, thread="9.9"))
+    break_merge(github)
+    workflow.handle(ISSUE_REQUEST, requester)
+    break_tasks(github)
+    outcome = workflow.handle(OVERRIDE, elsewhere)
+    assert outcome.code == "awaiting_consent" and outcome.detail["changed"] is True
+    assert the_run(workflow).reply_context == requester.reply_context and github.writes() == []

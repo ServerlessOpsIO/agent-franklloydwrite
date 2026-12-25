@@ -446,3 +446,71 @@ def test_the_start_comment_is_the_app_s_and_nothing_else_is_posted(workflow, req
     start(workflow, tick, requester)
     assert [comment["user"]["login"] for comment in github.comments.values()] == [BOT]
     assert github.open_pulls() == []
+
+
+# --- where the app has no access (spec 007) -----------------------------------
+
+
+def refused(github, workflow, requester):
+    outcome = workflow.handle(WORK_REQUEST, requester)
+    assert outcome.code == "issue_not_opened" and workflow.store.table.items == {} and github.writes() == []
+    return outcome.text, outcome.detail
+
+
+@pytest.mark.parametrize("arrange, reads", [
+    (lambda hub: setattr(hub, "gone", True), []),
+    (lambda hub: hub.fail(on="/access_tokens", status=422), []),
+    (lambda hub: hub.fail(on=f"/issues/{ISSUE}", status=403), [f"/issues/{ISSUE}"]),
+    (lambda hub: hub.fail(on=f"/issues/{ISSUE}", status=404), [f"/issues/{ISSUE}"]),
+    (lambda hub: hub.issues.pop(ISSUE), [f"/issues/{ISSUE}"]),
+], ids=["no installation", "rights not granted", "forbidden", "concealed", "no such issue"])
+def test_an_issue_that_may_not_be_seen_and_one_that_does_not_exist_are_answered_alike(
+        workflow, requester, github, tick, arrange, reads):
+    arrange(github)
+    assert refused(github, workflow, requester) == (
+        f"I could not open issue #{ISSUE} in `{SLUG}`, so I have started nothing.",
+        {"issue": ISSUE, "temporary": False})
+    assert github.reads() == reads  # and nothing was looked at after it
+    tick()
+    assert workflow.runner.launched == []
+
+
+REQUIRED_READS = [f"/repos/{SLUG}/issues?", f"/repos/{SLUG}/issues/comments", "/contents/specs?",
+                  f"/contents/{SPEC_DIR}/", f"/contents/{SPEC_DIR}/tasks.md",
+                  f"GET /repos/{SLUG}/pulls/{PLAN_PULL}", f"GET /repos/{SLUG}/pulls?",
+                  f"/issues/{ISSUE}/timeline", "/git/ref/heads/"]
+
+
+@pytest.mark.parametrize("denied", REQUIRED_READS)
+def test_a_read_the_app_is_denied_later_is_nothing_that_can_be_waved_through(workflow, requester, github, tick, denied):
+    github.fail(on=denied, status=403, times=50)
+    outcome = workflow.handle(ISSUE_REQUEST, requester)
+    assert outcome.code == "unresolved" and outcome.detail == {"reason": "denied"}
+    assert "Proceed with" not in outcome.text and "try again" not in outcome.text.lower()
+    assert "access" in outcome.text and "changed nothing" in outcome.text
+    assert workflow.handle(OVERRIDE, requester).code in ("not_outstanding", "unresolved")
+    tick()
+    assert the_run(workflow) is None and github.writes() == [] and workflow.runner.launched == []
+
+
+@pytest.mark.parametrize("at", ["tasks.md", f"/pulls/{PLAN_PULL}"])
+def test_what_is_not_to_be_seen_because_access_was_just_lost_is_not_taken_for_an_unfinished_plan(
+        workflow, requester, github, monkeypatch, at):
+    send = github.send
+
+    def losing(method, url, headers, body, timeout):
+        github.gone = github.gone or at in url
+        return send(method, url, headers, body, timeout)
+    monkeypatch.setattr(workflow.app, "send", losing)
+    outcome = workflow.handle(ISSUE_REQUEST, requester)
+    assert outcome.code == "unresolved" and outcome.detail == {"reason": "denied"} and the_run(workflow) is None
+
+
+def test_a_confirmation_where_the_app_has_no_access_changes_nothing_and_offers_nothing(workflow, requester, github):
+    unverify(github)
+    assert workflow.handle(ISSUE_REQUEST, requester).code == "awaiting_consent"
+    before = workflow.store.table.items.copy()
+    github.gone = True
+    outcome = workflow.handle(OVERRIDE, requester)
+    assert outcome.code == "unresolved" and outcome.detail == {"reason": "denied"}
+    assert "Proceed with" not in outcome.text and workflow.store.table.items == before and github.writes() == []

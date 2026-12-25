@@ -84,6 +84,9 @@ def unresolved(reason, detail, slug):
     said = {
         "unavailable": "GitHub could not be read just now, so I could not establish the spec and its issue. "
                        "Try again in a little while.",
+        "denied": f"GitHub does not give me the access to `{slug}` that this needs, so I could not establish the spec "
+                  "and its issue. Whoever looks after my GitHub App there can put that right, and no confirmation "
+                  "stands in for it.",
         "no_main": f"`{slug}` has no `main` branch.",
         "not_an_issue": f"#{issue} in `{slug}` is not an issue.",
         "issue_not_found": f"There is no issue #{issue} in `{slug}`.",
@@ -170,6 +173,12 @@ def not_outstanding():
     return "Nothing is waiting for that confirmation."
 
 
+def awaiting_requester(spec):
+    """Return that a question about the same work is somebody else's to answer. Who they are is not said."""
+    return (f"Someone else asked for `{spec}` before you, and I am waiting for their answer to a question about it. "
+            "Only they can answer it. I have changed nothing.")
+
+
 def not_requester():
     return "Only the person who asked for this implementation can confirm it."
 
@@ -191,6 +200,7 @@ STEPS = {
     "prerequisites": "what the command needs before it starts", "publish": "handing over the command's changes",
 }
 REASONS = {
+    "denied": "GitHub does not give me the access it needs",
     "refused": "GitHub refused it", "unreadable": "GitHub could not confirm it",
     "unconfirmed": "GitHub could not confirm it", "missing_command": f"`{TARGET_SKILL}` is not in the repository",
     "attempt_unavailable": "it could not be started here", "time_limit": "the time for it ran out",

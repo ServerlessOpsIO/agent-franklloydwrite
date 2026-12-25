@@ -13,7 +13,9 @@ write the workflow makes goes through here:
 When a step is asked for again and its intent is not confirmed, GitHub is
 asked first whether the thing is there. If it is, that is the confirmation and
 nothing is written. If it is not, the write is made. If GitHub cannot say, the
-step stops (Unconfirmed) and nothing is written until it can.
+step stops (Unconfirmed) and nothing is written until it can. The same when
+the app is denied the look: what was begun stays begun, and is settled in the
+same place when there is access again.
 
 A comment on the issue carries a marker, hidden in its text, that names the
 run, the milestone and, where it matters, the commit. That is how a comment
@@ -25,7 +27,7 @@ outcome is not known (Unconfirmed).
 """
 
 from common.spec_implementation import Blocked
-from common.spec_implementation.github import Refused, Unavailable, Uncertain
+from common.spec_implementation.github import Denied, Refused, Unavailable, Uncertain, stopped
 from common.spec_implementation.state import Conflict
 
 PREPARED = "prepared"
@@ -83,8 +85,9 @@ class Journal:
                 milestone_marker=None):
         """Make one write once. Return the ID of what it made.
 
-        write() makes it and returns the ID. probe() asks GitHub whether it is
-        already there: the ID, or None when it certainly is not.
+        write() makes it and returns the ID. If it reads anything, it does so
+        before it writes. probe() asks GitHub whether it is already there: the
+        ID, or None when it certainly is not.
         """
         intent = self.store.intent(run, action, step)
         if intent and intent["state"] == CONFIRMED:
@@ -108,16 +111,21 @@ class Journal:
 
         if not self.store.holds(run):
             raise Blocked(step, "lease_lost")
-        made, refused = None, None
+        made, refused, denied = None, None, None
         try:
             made = write()
         except Refused as error:
             refused = error.reason
+        except Denied as error:
+            denied = error.reason
         except (Uncertain, Unavailable):
             pass
         if refused is not None:
             self.store.drop_intent(run, action, step)  # GitHub said no: it did not happen
             raise Blocked(step, "refused", why=refused)
+        if denied is not None:
+            self.store.drop_intent(run, action, step)  # it did not get as far as the write
+            raise stopped(step, denied)
         if made is None:
             made = self._look(run, intent, probe)
             if made is None:
@@ -128,10 +136,12 @@ class Journal:
     def _look(self, run, intent, probe):
         try:
             return probe()
+        except Denied:
+            reason = "denied"
         except Unavailable:
-            pass
+            reason = "unreadable"
         self._unsettled(run, intent)
-        raise Unconfirmed(intent["logical_step"], "unreadable")
+        raise Unconfirmed(intent["logical_step"], reason)
 
     def _unsettled(self, run, intent):
         if intent["state"] != NEEDS_RECONCILIATION:
@@ -184,8 +194,8 @@ class Journal:
 
         It is among the run's milestones only once it was read back, and is
         then never asked about again. Raises ReportingFailed when it is not on
-        the issue, and Unavailable when GitHub cannot say just now: it is then
-        looked for later, and not posted a second time.
+        the issue, and Unavailable or Denied when GitHub does not say: it is
+        then looked for later, and not posted a second time.
         """
         if START in run.milestones:
             return run.milestones[START]

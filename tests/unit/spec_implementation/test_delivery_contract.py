@@ -8,8 +8,8 @@ import pytest
 
 from common.spec_implementation import BLOCKED, IMPLEMENTING, WATCHING
 from common.spec_implementation import journal as journals
-from conftest import (BOT, BRANCH, ISSUE, SLUG, SPEC_DIR, TASKS_MD, blocked, checkpoint, complete, first_group, marked,
-                      second_group, send, taken)
+from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, RESUME, SKILL_PATH, SLUG, SPEC_DIR, TASKS_MD, blocked,
+                      checkpoint, complete, first_group, marked, second_group, send, taken)
 
 REFS = f"/repos/{SLUG}/git/refs"
 PULLS = f"/repos/{SLUG}/pulls"
@@ -310,3 +310,131 @@ def test_the_runner_takes_the_coordinator_s_acknowledgement_for_the_unit_it_sent
     assert its_side.acknowledged(c["ack"], job_id, second, "validated_complete") == second
     # And one unit's acknowledgement is not another's.
     assert its_side.acknowledged(a["ack"], job_id, first, "checkpoint") is None
+
+
+# --- access that is denied on the way (spec 007) ------------------------------------------
+
+
+def told(notices):
+    """What was said when the run stopped: the one such message."""
+    [detail] = [detail for _, code, detail in notices.sent if code == "blocked"]
+    return detail
+
+
+def stays_stopped(workflow, github, look):
+    calls = len(github.calls)
+    for _ in range(3):
+        look(3600)
+    assert the_run(workflow).state == BLOCKED and len(github.calls) == calls, "a denial is not tried again"
+
+
+def without_a_token(workflow):
+    workflow.app._tokens.clear()
+    workflow._hubs.clear()
+
+
+@pytest.mark.parametrize("on, status, step, confirmed", [
+    ("/installation", 404, "repository", []),
+    ("/access_tokens", 422, "repository", []),
+    (f"/contents/{SKILL_PATH}", 403, "skill", []),
+    ("/tarball/", 403, "checkout", []),
+    (f"/repos/{SLUG}/issues/comments/", 403, "start_comment", ["branch"]),
+])
+def test_a_start_that_is_denied_something_stops_there_and_is_said_to_nobody_to_have_begun(
+        workflow, requester, github, tick, look, notices, on, status, step, confirmed):
+    workflow.handle(ISSUE_REQUEST, requester)
+    without_a_token(workflow)
+    github.fail(on, status=status)
+    tick()
+    assert stopped_at(workflow) == (step, "denied") and workflow.runner.launched == []
+    assert notices.codes() == ["blocked"] and told(notices)["confirmed"] == confirmed
+    assert journals.START not in the_run(workflow).milestones
+    from common.spec_implementation import wording
+    said = wording.notice("blocked", told(notices))
+    assert "access" in said and "ready" not in said and str(status) not in said
+    stays_stopped(workflow, github, look)
+    assert len(github.token_requests) <= 2
+
+
+@pytest.mark.parametrize("on", ["/installation", "/access_tokens", f"/contents/{SKILL_PATH}", "/tarball/"])
+def test_a_start_that_meets_a_passing_failure_is_put_off_and_then_goes_on(workflow, requester, github, tick, look, on,
+                                                                         notices):
+    workflow.handle(ISSUE_REQUEST, requester)
+    without_a_token(workflow)
+    github.fail(on, status=503)
+    tick()
+    assert the_run(workflow).state not in (BLOCKED, IMPLEMENTING) and notices.codes() == []
+    look()
+    assert the_run(workflow).state == IMPLEMENTING and notices.codes() == ["started"]
+
+
+@pytest.mark.parametrize("on, step", [
+    (f"/contents/{TASKS_MD}", "publish"),
+    (f"/git/ref/heads/{BRANCH}", "publish"),
+    (f"GET /repos/{SLUG}/commits/", "commit"),
+])
+def test_work_that_may_not_be_published_any_more_stops_and_what_was_published_stays(
+        workflow, begun, github, look, notices, on, step):
+    send(begun, one())
+    published = github.branches[BRANCH]
+    github.fail(on, status=403)
+    [answer] = send(begun, two())
+    assert answer["blocker"]["reason"] == "denied" and stopped_at(workflow) == (step, "denied")
+    assert github.branches[BRANCH] == published and github.open_pulls() == []
+    assert told(notices)["commits"] == 1 and told(notices)["confirmed"] == ["branch", "start_comment", "commits"]
+    assert send(begun, complete()) == [{"error": "finished"}]
+    stays_stopped(workflow, github, look)
+
+
+def test_a_pull_request_that_may_not_be_looked_for_is_not_opened_and_the_work_is_not_complete(
+        workflow, begun, github, look, notices):
+    send(begun, one(), two())
+    github.fail(f"GET {PULLS}?", status=403)
+    [answer] = send(begun, complete())
+    assert answer["blocker"]["step"] == "pull_request" and stopped_at(workflow) == ("pull_request", "denied")
+    assert github.open_pulls() == [] and "pr_opened" not in notices.codes()
+    stays_stopped(workflow, github, look)
+
+
+def test_access_that_is_lost_stops_the_work_with_no_other_token_and_given_back_it_goes_on(
+        workflow, begun, requester, github, tick, notices):
+    send(begun, one())
+    github.gone, asked = True, len(github.token_requests)
+    [answer] = send(begun, two())
+    assert answer["blocker"]["reason"] == "denied" and stopped_at(workflow) == ("repository", "denied")
+    assert len(github.token_requests) == asked and len(github.history(BRANCH)) == 1
+
+    github.gone = False
+    assert workflow.handle(ISSUE_REQUEST, requester).code == "awaiting_consent"
+    assert workflow.handle(RESUME, requester).code == "queued"
+    tick()
+    begun.invoke()
+    assert taken(send(begun, two(), complete())[-1])
+    assert len(github.open_pulls()) == 1 and len(github.history(BRANCH)) == 2
+    assert {str(request["permissions"]) for request in github.token_requests} == {str(workflow.app.permissions)}
+
+
+def test_a_push_whose_answer_was_lost_is_settled_where_it_was_made_once_access_is_back(
+        workflow, begun, requester, github, tick):
+    github.fail(f"PATCH {REFS}", timeout=True, applied=True)
+    github.fail(f"/git/ref/heads/{BRANCH}", status=403, after=1)  # before the push it is answered, and after it not
+    [answer] = send(begun, one())
+    assert answer["blocker"]["step"] == "push" and stopped_at(workflow) == ("push", "denied")
+    assert the_run(workflow).publishing is not None and the_run(workflow).commits == []  # it is not known, and not said
+    workflow.handle(ISSUE_REQUEST, requester)
+    assert workflow.handle(RESUME, requester).code == "queued"
+    tick()
+    assert len(github.history(BRANCH)) == 1 and [c["task_ids"] for c in the_run(workflow).commits] == [["T001"]]
+
+
+def test_a_command_that_is_not_seen_because_access_was_just_lost_is_not_called_missing(
+        workflow, requester, github, tick, monkeypatch):
+    workflow.handle(ISSUE_REQUEST, requester)
+    send_on = github.send
+
+    def losing(method, url, headers, body, timeout):
+        github.gone = github.gone or "/contents/.claude/" in url
+        return send_on(method, url, headers, body, timeout)
+    monkeypatch.setattr(workflow.app, "send", losing)
+    tick()
+    assert stopped_at(workflow) == ("skill", "denied") and github.writes() == []

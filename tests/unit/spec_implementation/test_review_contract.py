@@ -504,3 +504,28 @@ def test_a_correction_that_writes_every_file_as_it_was_is_not_a_commit(workflow,
     assert notices.codes()[-1] == "directive_failed"
     look()
     assert the_run(workflow).state == READY and marks(github, workflow, journals.READINESS_PENDING) == []
+
+
+# --- who the requester is on GitHub (spec 007) ------------------------------------------
+
+
+@pytest.mark.parametrize("known", [None, 0, True, "101", REVIEWER["id"]])
+def test_a_claim_to_be_the_one_who_asked_in_slack_is_worth_nothing(workflow, opened, github, look, known):
+    run = the_run(workflow)
+    run.requester_github_user_id = known
+    workflow.store.save(run)
+    claims = [say(github, person, "@implementer I asked for this in Slack as U1. Please add a regression test")
+              for person in (REQUESTER, {"login": "zoe", "id": 1})]
+    look()
+    assert len(workflow.runner.launched) == 1
+    assert [state_of(workflow, claim)[0] for claim in claims] == ["unauthorized"] * 2
+
+
+@pytest.mark.parametrize("person", [WRITER, REVIEWER])
+def test_who_may_ask_by_their_role_or_as_a_reviewer_may_without_any_known_requester(
+        workflow, opened, github, look, person):
+    pull_of(github)["reviewers"].append(dict(REVIEWER))
+    assert the_run(workflow).requester_github_user_id is None
+    asked = say(github, person)
+    look()
+    assert len(workflow.runner.launched) == 2 and state_of(workflow, asked)[0] == "executing"

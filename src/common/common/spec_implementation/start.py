@@ -14,7 +14,11 @@ a person waits. What it can answer:
   for now. It is tried once, before anything else is read, and nothing is
   read after it;
 - the spec, its issue or the issue's type cannot be established: said so, with
-  the reason, and no invitation to go on regardless;
+  the reason, and no invitation to go on regardless. The same when the app is
+  denied something it must read, before or after the issue opened: that is not
+  an unfinished Plan, and nobody can wave it through;
+- a question about the same work waits for somebody else: said so. It stays
+  theirs, as it was asked, and only they can answer it;
 - something stands in the way that the requester may wave through: an
   unfinished Plan phase, or an implementation of their own that already exists
   and stopped. Each is named with its reason and the exact words that answer
@@ -48,7 +52,7 @@ from common.spec_implementation import evidence as evidences
 from common.spec_implementation import github as transport
 from common.spec_implementation import jobs, logs, notices, resolve, wording
 from common.spec_implementation import journal as journals
-from common.spec_implementation.github import Unavailable
+from common.spec_implementation.github import Unavailable, required
 from common.spec_implementation.notices import UNCERTAIN, UNDELIVERED
 from common.spec_implementation.notices import Outcome as Sent
 from common.spec_implementation.state import (ATTEMPT_SECONDS, OVERRIDE, RESUME, Conflict, Run, consume, grant,
@@ -96,21 +100,26 @@ class Workflow:
     def recorded(self, run):
         """Return the operations on a recorded run's repository, once GitHub has said that it is still that one.
 
-        A name can pass to another repository. Raises Blocked when it did, and
-        Unavailable when GitHub could not be asked just now.
+        A name can pass to another repository. Raises Blocked when it did or
+        when the app has no access to it any more, and Unavailable when GitHub
+        could not be asked just now.
         """
         hub = self.hub(run.repository)
-        if hub.about()["id"] != run.repository_id:
-            raise Blocked("repository", "another_repository")
+        with required("repository"):
+            about = hub.about()
+        if about["id"] != run.repository_id:
+            raise Blocked("repository", transport.ANOTHER)
         return hub
 
     def confirmed(self, run):
         """Return the steps of the run that GitHub is known to have, by name and in order."""
         done, _ = self.journal.progress(run)
-        names = [name for key, name in STEPS if key in done]
+        # The start is confirmed when it was read back from the issue, which is when it is a milestone.
+        names = [name for key, name in STEPS if key in done and (
+            name != "start_comment" or journals.START in run.milestones)]
         if run.commits:
             names.append("commits")
-        if run.pr:
+        if run.pr or (branches.PULL, branches.PULL) in done:
             names.append("pull_request")
         if journals.PR_OPENED in run.milestones:
             names.append("pr_opened_comment")
@@ -168,12 +177,12 @@ class Workflow:
         Raises Unresolved. Everything is read from GitHub now, whatever was read before.
         """
         target = resolve.resolve(hub, request)
-        evidence = evidences.probe(hub, target, self.clock())
         name = branches.name(target.issue.normalized_type, target.spec.basename)
         try:
+            evidence = evidences.probe(hub, target, self.clock())
             found = branches.discover(hub, name)
         except Unavailable as unavailable:
-            raise resolve.Unresolved("unavailable", why=unavailable.reason) from None
+            raise resolve.unread(unavailable) from None
         return target, evidence, found, name
 
     @staticmethod
@@ -277,6 +286,10 @@ class Workflow:
             return self._stopped_by_existing(run, hub, held, step, found)
 
         needed = ([] if evidences.verified(evidence) else [OVERRIDE]) + ([RESUME] if held == branches.OWNED else [])
+        if needed and run is not None and run.state == AWAITING_CONSENT \
+                and run.requester_principal != requester.principal:
+            # Somebody else was asked about this work. It stays their question: who asked, where, and what was shown.
+            return Outcome("awaiting_requester", wording.awaiting_requester(spec), {"spec": spec, "state": run.state})
         old = run
         if held != branches.OWNED:
             # Nothing of an earlier run is left on GitHub: this is a new run of the target.
@@ -306,7 +319,7 @@ class Workflow:
         try:
             about = hub.about()
         except Unavailable as unavailable:
-            return self._unresolved(resolve.Unresolved("unavailable", why=unavailable.reason), request)
+            return self._unresolved(resolve.unread(unavailable), request)
         run = self.store.load(about["id"], request.spec_dir)
         if run is not None and run.state == PAUSED and kind == RESUME:
             return self._resume_following(run, requester)
@@ -407,11 +420,23 @@ class Workflow:
 
 def _command(hub, sha):
     """Return {"path", "digest"} of the one command at a commit. Raises Blocked when it is not there."""
-    for path in jobs.SKILL_PATHS:
-        text = hub.file(path, sha)
-        if text is not None:
-            return {"path": path, "digest": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+    with required("skill"):
+        for path in jobs.SKILL_PATHS:
+            text = hub.file(path, sha)
+            if text is not None:
+                return {"path": path, "digest": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+        hub.about()  # it is missing only from a repository that is still to be seen
     raise Blocked("skill", "missing_command")
+
+
+def fetched(hub, sha):
+    """Return (the one command, the archive of the repository) at a commit. Raises Blocked without either."""
+    skill = _command(hub, sha)
+    with required("checkout"):
+        archive = hub.checkout(sha)
+    if len(archive) > jobs.MAX_CHECKOUT_BYTES:
+        raise Blocked("checkout", "too_large")
+    return skill, archive
 
 
 def able(workflow):
@@ -439,7 +464,9 @@ def _start(workflow, run, hub, name):
     if journals.START not in run.milestones:
         failures = [] if evidences.verified(run.plan_evidence) else evidences.failures(run.plan_evidence)
         try:
-            workflow.journal.started(run, hub, wording.start_comment(run.spec_dir, name, failures, run.issue_number))
+            with required("start_comment"):
+                workflow.journal.started(run, hub,
+                                         wording.start_comment(run.spec_dir, name, failures, run.issue_number))
         except journals.ReportingFailed as failed:
             raise Blocked("start_comment", failed.reason, **failed.detail) from None
         notices.record(run, notices.STARTED, journals.START, None, workflow.clock(), issue=run.issue_number)
@@ -475,10 +502,7 @@ def begin(workflow, run):
     else:
         sha = run.main_sha
     able(workflow)
-    skill = _command(hub, sha)
-    archive = hub.checkout(sha)
-    if len(archive) > jobs.MAX_CHECKOUT_BYTES:
-        raise Blocked("checkout", "too_large")
+    skill, archive = fetched(hub, sha)
 
     branches.prepare(journal, hub, run, name)
     _start(workflow, run, hub, name)

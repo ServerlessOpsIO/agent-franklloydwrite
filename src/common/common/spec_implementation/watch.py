@@ -13,6 +13,10 @@ believes only what GitHub says then:
    is reported on the issue and stops the run; it is never taken for "no
    checks" or for a pass.
 
+When the app is denied the pull request itself, or what a correction needs,
+the run stops there. Nothing is called ready, and a correction that was not
+begun for that reason is not spent.
+
 Then, one thing at a time:
 
 - a correction is in hand: wait for it. The next look is at its commit;
@@ -52,6 +56,7 @@ from common.spec_implementation import (CLOSED, MODE_CI_CORRECTION, MODE_IMPLEME
 from common.spec_implementation import branch as branches
 from common.spec_implementation import checkpoints, checks, logs, notices, publisher, pull_requests, review, start
 from common.spec_implementation import journal as journals
+from common.spec_implementation.github import AccessDenied, required
 
 WATCH_SECONDS = 5 * 60
 PENDING_SECONDS = 6 * 60 * 60
@@ -195,9 +200,15 @@ def _take_back(workflow, run):
                        workflow.clock())
 
 
+def _pull(run, hub):
+    """Return the run's pull request as GitHub has it now, or None. Raises Blocked when the app may not see it."""
+    with required(pull_requests.STEP):
+        return hub.settled(hub.pull(run.pr["number"]))
+
+
 def _holds(workflow, run, hub, head):
     """Ask GitHub whether the pull request is, right now, still open, the run's own, and passed at this head."""
-    pull = hub.pull(run.pr["number"])
+    pull = _pull(run, hub)
     if pull is None or pull.get("state") != pull_requests.OPEN or not _ours(run, pull, head):
         return False
     try:
@@ -250,10 +261,7 @@ def _dispatch(workflow, run, hub, mode, head, scope, issued):
     Raises Blocked when it cannot be started.
     """
     start.able(workflow)
-    skill = start._command(hub, head)
-    archive = hub.checkout(head)
-    if len(archive) > jobs.MAX_CHECKOUT_BYTES:
-        raise Blocked("checkout", "too_large")
+    skill, archive = start.fetched(hub, head)
     job = jobs.issue(run, mode, head, skill, workflow.clock(), scope=scope)
     run.job = job
     issued(job)
@@ -268,15 +276,24 @@ def _dispatch(workflow, run, hub, mode, head, scope, issued):
 
 
 def _correct_check(workflow, run, hub, head, check):
-    """Spend the one attempt at a failing required check. Return whether it was started."""
+    """Spend the one attempt at a failing required check. Return whether it was started.
+
+    Without the access it needs, it was not tried: it is not spent, and the run stops.
+    """
     _room(workflow)  # an attempt that could not even be begun is not spent
     attempt = {"failed_head": head, "at": workflow.clock(), "job_id": None, "passed_since": False,
                "failure": None, "corrective_head": None, "reported": []}
+    before = run.watch["attempts"].get(check)
     run.watch["attempts"][check] = attempt  # spent from here on, whatever becomes of it
     try:
         _dispatch(workflow, run, hub, MODE_CI_CORRECTION, head,
                   {"reference": {"check": check}, "check": check, "head": head},
                   lambda job: attempt.update(job_id=job["job_id"]))
+    except AccessDenied:
+        run.watch["attempts"].pop(check)
+        if before is not None:
+            run.watch["attempts"][check] = before
+        raise
     except Blocked as blocked:
         attempt["failure"] = {"step": blocked.step, "reason": blocked.reason}
         workflow.store.save(run)
@@ -301,6 +318,8 @@ def _carry_out(workflow, run, hub, head):
             _dispatch(workflow, run, hub, MODE_REVIEW_CORRECTION, head,
                       {"reference": {"comment": record["comment_id"]}, "head": head},
                       lambda job: record.update(application_state=review.EXECUTING, job_id=job["job_id"]))
+        except AccessDenied:
+            raise  # the request stands, and waits until the run can go on
         except Blocked as blocked:
             _not_applied(workflow, run, record, blocked.reason)
             continue
@@ -328,7 +347,7 @@ def authorize(workflow, run, unit, hub):
         attempt = (run.watch.get("attempts") or {}).get(_check_of(job))
         if not attempt or attempt.get("job_id") != job["job_id"] or unit.reference != {"check": _check_of(job)}:
             raise Blocked(checkpoints.CORRECTION, "not_authorized")
-        pull = hub.pull(run.pr["number"])
+        pull = _pull(run, hub)
         if pull is None or pull.get("state") != pull_requests.OPEN:
             raise Blocked(checkpoints.CORRECTION, "closed")  # the next look finds the same, and stops following it
         return
@@ -459,7 +478,7 @@ def follow(workflow, run):
     notices.abandoned(run)
     _settle(workflow, run, hub)
 
-    pull = hub.pull(run.pr["number"])
+    pull = _pull(run, hub)
     if pull is None:
         raise Blocked(pull_requests.STEP, "missing", pull=run.pr["number"])
     if pull.get("state") != pull_requests.OPEN:

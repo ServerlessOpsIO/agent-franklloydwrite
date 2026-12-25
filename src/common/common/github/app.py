@@ -50,6 +50,8 @@ ENV_CLIENT_ID = "GITHUB_APP_CLIENT_ID"
 ENV_KEY_SECRET = "GITHUB_APP_KEY_SECRET_ARN"
 
 REDIRECTS = (301, 302, 307, 308)
+# Answers that will be the same next time: the app is not let in there, or what it asks for is not to be seen.
+DENIALS = (401, 403, 404, 410, 451) + REDIRECTS
 
 
 class Failed(Exception):
@@ -59,14 +61,19 @@ class Failed(Exception):
     limiting the app's calls, or its own servers failed. No answer at all, and
     time running out here, are not GitHub saying so. It is a yes or a no, and
     nothing of what GitHub wrote.
+
+    denied says that the app has no access, and that asking again changes
+    nothing: it is not there, it is suspended, it was not granted the rights,
+    or this deployment was never given it. A failure that may pass is not that.
     """
 
-    def __init__(self, reason, link=None, detail=None, temporary=False):
+    def __init__(self, reason, link=None, detail=None, temporary=False, denied=False):
         super().__init__(reason)
         self.reason = reason
         self.link = link      # a pull request's address, when the reason is about one
         self.detail = detail  # which form of the reason, from a fixed few words
         self.temporary = bool(temporary)
+        self.denied = bool(denied)
 
 
 def set_up():
@@ -125,9 +132,21 @@ def _temporary(status, headers):
     return _limited(status, headers) or status >= 500
 
 
-def _failed(status, headers):
+def _slowed(status, answer):
+    """Say whether a 403 is GitHub's limit on many calls at once, which it may say in words and nowhere else."""
+    said = answer.get("message") if status == 403 and isinstance(answer, dict) else None
+    return isinstance(said, str) and "rate limit" in said.lower()
+
+
+def _denied(status, headers, answer=None, also=()):
+    """Say whether an answer is a no that stands. `also` are statuses that are one for this call besides."""
+    return (status in DENIALS or status in also) and not _limited(status, headers) and not _slowed(status, answer)
+
+
+def _failed(status, headers, answer=None, also=()):
     """Return the failure for an answer that was not expected."""
-    return Failed(_reason(status, headers), temporary=_temporary(status, headers))
+    return Failed(_reason(status, headers), temporary=_temporary(status, headers) or _slowed(status, answer),
+                  denied=_denied(status, headers, answer, also))
 
 
 def read_key(text):
@@ -142,7 +161,7 @@ def read_key(text):
         except Exception:
             text = ""
     if "-----BEGIN" not in text or "PRIVATE KEY-----" not in text:
-        raise Failed("no_identity")
+        raise Failed("no_identity", denied=True)
     return text.encode("ascii")
 
 
@@ -195,7 +214,7 @@ class App:
         if self._key and now - self._key[1] < KEY_KEPT_SECONDS:
             return self._key[0]
         if not self.set_up:
-            raise Failed("not_set_up")
+            raise Failed("not_set_up", denied=True)
         held = None
         try:
             held = self._secrets_client().get_secret_value(SecretId=self.secret_id)["SecretString"]
@@ -220,7 +239,7 @@ class App:
             )
         except Exception:
             pass  # A signing error can quote the key.
-        raise Failed("no_identity")
+        raise Failed("no_identity", denied=True)
 
     # --- one repository -------------------------------------------------------
 
@@ -248,6 +267,10 @@ class App:
         if not self.exact:
             return repository.lower()
         return repository.lower(), tuple(sorted(self.permissions.items()))
+
+    def forget(self, repository):
+        """Drop the token kept for a repository, so that the next use asks for one anew, with the same rights."""
+        self._tokens.pop(self._held_as(repository), None)
 
     def _call(self, method, url, bearer, body, deadline, write=False):
         """Make one call within what is left of the time. Return (status, headers, parsed body)."""
@@ -297,22 +320,22 @@ class App:
         status, headers, found = self._call(
             "GET", f"{self.address(repository)}/installation", proof, None, deadline)
         if status == 404 and self.exact:
-            raise Failed("not_visible")  # nothing is looked at without the app, not even what is public
+            raise Failed("not_visible", denied=True)  # nothing is looked at without the app, not even what is public
         if status == 404:
             # GitHub will not say whether it is missing or private. A public one can be seen.
             seen, _, about = self._call("GET", self.address(repository), None, None, deadline)
             public = seen == 200 and isinstance(about, dict) and about.get("private") is False
-            raise Failed("not_installed" if public else "not_visible")
+            raise Failed("not_installed" if public else "not_visible", denied=True)
         if status != 200 or not isinstance(found, dict):
-            raise _failed(status, headers)
+            raise _failed(status, headers, found)
         if found.get("suspended_at"):
-            raise Failed("suspended")
+            raise Failed("suspended", denied=True)
 
         status, headers, given = self._call(
             "POST", f"{API}/app/installations/{found.get('id')}/access_tokens", proof,
             {"repositories": [self.target(repository)[1]], "permissions": self.permissions}, deadline)
         if status != 201 or not isinstance(given, dict) or not given.get("token"):
-            raise _failed(status, headers)
+            raise _failed(status, headers, given, also=(422,))  # the rights asked for were not granted there
         slug = f"{found.get('app_slug')}[bot]"
         self._tokens[self._held_as(repository)] = (given["token"], slug, _expiry(given.get("expires_at")))
         return given["token"], slug

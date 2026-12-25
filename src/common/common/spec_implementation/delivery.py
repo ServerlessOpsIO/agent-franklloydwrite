@@ -19,7 +19,8 @@ How a result can end:
 - not yet (`None`): GitHub could not be read or reached before anything a
   person could see was made; the attempt asks again, and nothing is repeated;
 - stopped: the run is blocked, with the step and the reason, and what was
-  confirmed until then stays as it is. A failed push leaves no pull request;
+  confirmed until then stays as it is. So it is when the app is denied what
+  publishing needs: that is not asked again. A failed push leaves no pull request;
   a pull request that cannot be opened leaves no milestone.
 
 An open pull request is the end of delivery and not of the work: the run goes
@@ -31,12 +32,12 @@ They are checked and published here like any other unit, after `watch` has
 said that this one may be. A correction that cannot be made, or that
 proposes what may not be written, ends that correction and not the run: the
 pull request goes on being followed. Only what would stop any publication (a
-branch that moved, a push GitHub refused) stops the run.
+branch that moved, a push GitHub refused, access that is denied) stops the run.
 """
 
 from common.spec_implementation import MODE_IMPLEMENTATION, WATCHING, Blocked, jobs
 from common.spec_implementation import checkpoints, logs, notices, publisher, pull_requests, watch
-from common.spec_implementation.github import Unavailable
+from common.spec_implementation.github import AccessDenied, Unavailable, required
 
 
 class NotPublished(Blocked):
@@ -82,7 +83,9 @@ def _complete(workflow, run, hub):
         return
     if not run.completion or run.completion.get("head") != head:
         # Read from what was published, not from what the attempt said of it.
-        checkpoints.finished(run, hub.file(checkpoints.tasks_path(run), head))
+        with required("publish"):
+            tasks = hub.settled(hub.file(checkpoints.tasks_path(run), head))
+        checkpoints.finished(run, tasks)
         run.completion = {"job_id": job["job_id"], "head": head, "validated_at": now, "commits": len(run.commits)}
     job["finished"] = True
     run.due_at, run.backoff = now, 0
@@ -110,6 +113,8 @@ def _accepted(workflow, run, hub, result, before):
             # A correction is published only for a check or a request that stands, as GitHub has it now.
             watch.authorize(workflow, run, unit, hub)
         return unit
+    except AccessDenied:
+        raise  # nothing is wrong with the correction, and no other could be published either
     except Blocked as refused:
         if job["mode"] == MODE_IMPLEMENTATION:
             raise
@@ -129,6 +134,25 @@ def _published(workflow, run, hub, unit):
             raise
         watch.failed(workflow, run, job, blocked.reason)
         raise NotPublished(checkpoints.CORRECTION, blocked.reason) from None
+
+
+def _taken(workflow, run, job, result):
+    """Publish what a result holds, and what follows from it. Return its acknowledgement."""
+    hub = workflow.recorded(run)
+    ack = checkpoints.duplicate(job, result)
+    if ack is None and run.publishing:
+        _acknowledge(workflow, run, publisher.settle(workflow, run, hub))
+        ack = checkpoints.duplicate(run.job, result)
+    if ack is None:
+        before = hub.settled(hub.file(checkpoints.tasks_path(run), run.branch["recorded_head"]))
+        unit = _accepted(workflow, run, hub, result, before)
+        if unit.changes:
+            ack = _acknowledge(workflow, run, _published(workflow, run, hub, unit))
+        else:
+            ack = _nothing_to_publish(workflow, run, unit)
+    if result["status"] == jobs.COMPLETE:
+        _complete(workflow, run, hub)
+    return ack
 
 
 def result(workflow, run, job, result):
@@ -151,21 +175,8 @@ def result(workflow, run, job, result):
         return {"job_id": job["job_id"], "blocked": True}
 
     try:
-        hub = workflow.recorded(run)
-        ack = checkpoints.duplicate(job, result)
-        if ack is None and run.publishing:
-            _acknowledge(workflow, run, publisher.settle(workflow, run, hub))
-            ack = checkpoints.duplicate(run.job, result)
-        if ack is None:
-            before = hub.file(checkpoints.tasks_path(run), run.branch["recorded_head"])
-            unit = _accepted(workflow, run, hub, result, before)
-            if unit.changes:
-                ack = _acknowledge(workflow, run, _published(workflow, run, hub, unit))
-            else:
-                ack = _nothing_to_publish(workflow, run, unit)
-        if result["status"] == jobs.COMPLETE:
-            _complete(workflow, run, hub)
-        return ack
+        with required("publish"):
+            return _taken(workflow, run, job, result)
     except Unavailable as unavailable:
         _reload(workflow, run)
         logs.outcome("result_held", run, job_id=job["job_id"], reason=unavailable.reason)

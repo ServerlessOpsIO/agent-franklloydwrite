@@ -99,6 +99,7 @@ class FakeGitHub:
         self.installation = installation
         self.default = "main"
         self.installed = True
+        self.gone = False      # whether the app lost the repository: nothing of it is to be seen any more
         self.commits = {}      # sha -> {"files", "parents", "message", "author"}
         self.trees = {}        # sha -> files
         self.blobs = {}        # sha -> text
@@ -334,10 +335,10 @@ class FakeGitHub:
         mine = found.group(1).lower() == self.org.lower() and found.group(2).lower() == self.name.lower()
         rest = found.group(3) or ""
         if rest == "/installation" and method == "GET":
-            if not (mine and self.installed):
+            if not (mine and self.installed) or self.gone:
                 return self._error(404, "Not Found")
             return 200, {"id": self.installation, "app_slug": BOT_SLUG, "suspended_at": None}
-        if bearer is None or not mine:
+        if bearer is None or not mine or self.gone:
             return self._error(404, "Not Found")
         if bearer not in self.tokens:
             return self._error(401, "Bad credentials")

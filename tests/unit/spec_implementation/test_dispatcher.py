@@ -4,7 +4,7 @@ import pytest
 
 from common.spec_implementation import BLOCKED, Blocked, IMPLEMENTING, QUEUED, WATCHING
 from common.spec_implementation import dispatch, logs, state
-from common.spec_implementation.github import Unavailable
+from common.spec_implementation.github import AccessDenied, Denied, Unavailable, required
 
 
 class Workflow:
@@ -147,3 +147,26 @@ def test_a_state_nothing_is_connected_for_is_put_off_not_dropped(workflow, monke
     monkeypatch.setattr(dispatch, "HANDLERS", {})
     assert dispatch.tick(workflow)["deferred"] == 1
     assert workflow.store.load(1001, "specs/a").due_at == clock() + 300
+
+
+@pytest.mark.parametrize("raised, outcome", [
+    (Denied("forbidden"), "blocked"), (Unavailable("unavailable"), "deferred")])
+def test_a_run_that_was_denied_is_stopped_and_one_that_could_not_be_read_for_is_put_off(workflow, monkeypatch, raised,
+                                                                                       outcome):
+    add(workflow, "a")
+
+    def handler(wired, run):
+        raise raised
+    monkeypatch.setattr(dispatch, "HANDLERS", {WATCHING: handler})
+    assert dispatch.tick(workflow)[outcome] == 1
+    assert workflow.stopped == ([("specs/a", "repository", "denied")] if outcome == "blocked" else [])
+
+
+def test_what_needs_access_names_its_step_when_that_is_denied():
+    with pytest.raises(AccessDenied) as stopped:
+        with required("checkout"):
+            raise Denied("not_visible")
+    assert stopped.value.as_dict() == {"step": "checkout", "reason": "denied", "detail": {"why": "not_visible"}}
+    with pytest.raises(Unavailable):
+        with required("checkout"):
+            raise Unavailable("unavailable")

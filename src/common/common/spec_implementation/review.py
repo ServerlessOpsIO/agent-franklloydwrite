@@ -5,7 +5,9 @@ request: a comment on the run's own open pull request that addresses the
 workflow's app by name and asks it for something, written by a person GitHub
 confirms as
 
-- the person who asked for the implementation,
+- the person who asked for the implementation, when GitHub's ID for them was
+  verified and is on the run. Asking in Slack does not put it there, and
+  saying so in a comment does not either,
 - someone who may push to the repository (write, maintain or admin), or
 - someone who is asked to review this pull request now.
 
@@ -40,7 +42,7 @@ revision of the comment.
 import hashlib
 import re
 
-from common.spec_implementation.github import MAY_WRITE, Unavailable
+from common.spec_implementation.github import MAY_WRITE, Unavailable, whole
 
 # What is kept of a request's progress (`ReviewDirective.application_state`).
 PENDING = "pending"            # a request from someone who may make it, waiting its turn
@@ -175,7 +177,8 @@ def eligibility(run, hub, user, pull):
     user_id, login = user.get("id"), user.get("login")
     if isinstance(user_id, bool) or not isinstance(user_id, int) or not isinstance(login, str) or _a_bot(user):
         return None
-    if user_id == run.requester_github_user_id:
+    known = run.requester_github_user_id
+    if whole(known) and user_id == known:  # nothing known is nobody, and matches nobody
         return "requester"
     if any(isinstance(asked, dict) and asked.get("id") == user_id
            for asked in pull.get("requested_reviewers") or []):
