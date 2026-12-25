@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 COMMON = ROOT / "src" / "common" / "common"
 # The parts of the common package the agent uses.
-FOR_THE_AGENT = ("github", "session", "spec_implementation")
+FOR_THE_AGENT = ("github", "session", "spec_implementation", "slack.implementation_notices")
 AGENT = ROOT / "src" / "agent"
 
 # In the image already: the standard library, and what Pipfile's [packages] bring.
@@ -39,7 +39,7 @@ def uses(name):
 def test_what_the_agent_uses_of_the_common_package_needs_nothing_the_image_lacks():
     """It may import the standard library, itself, and packages the image has."""
     for part in FOR_THE_AGENT:
-        for path in (COMMON / part).rglob("*.py"):
+        for path in [*(COMMON / part).rglob("*.py"), *COMMON.glob(part.replace(".", "/") + ".py")]:
             for name in imports(path):
                 top = name.split(".")[0]
                 allowed = top in sys.stdlib_module_names or top in IN_THE_IMAGE or uses(name)
