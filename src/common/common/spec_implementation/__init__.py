@@ -15,10 +15,10 @@ All of it happens in the agent, in parts that are kept apart:
 - The **coordinator**, in this package, decides. It reads GitHub, keeps the
   run's state, and is the only part that writes to GitHub or tells the
   requester anything. In a conversation it only answers and queues. The work
-  is done when a schedule wakes the agent up to look at what is due
-  (`dispatch`): the function behind the schedule
-  (src/handlers/FollowSpecImplementation) sends a signed wake-up and nothing
-  else.
+  is done when the agent is woken up to look at what is due (`dispatch`): at
+  once when a run was queued (`nudge`), and on a schedule. The function behind
+  both (src/handlers/FollowSpecImplementation) sends a signed wake-up and
+  nothing else.
 - An **attempt**, in src/agent/attempt, does the work. It runs the target
   repository's skill in the same runtime session, inside a sandbox: on a copy
   of the repository, with no GitHub, AWS, Slack or model credentials and out

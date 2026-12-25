@@ -79,8 +79,8 @@ Run on 2026-12-24 on macOS arm64 with the locked packages, and on Linux arm64 wh
 
 | What | Result |
 |---|---|
-| Whole unit suite | 2406 passed, 9 skipped. Four of the skipped ones need Linux, and passed there. The other five have no cases, as at the baseline |
-| The same, in one process and in CI's order | 2405 passed, 9 skipped, one commit earlier. The one test added since is in the count above |
+| Whole unit suite | 2417 passed, 9 skipped. Four of the skipped ones need Linux, and passed there. The other five have no cases, as at the baseline |
+| The same, in one process and in CI's order | 2405 passed, 9 skipped, some commits earlier. The tests added since are in the count above |
 | The tests that need Linux and Bubblewrap | Passed on Linux: 75 of the sandbox and its ways out, 50 of the attempt, 14 of the executor |
 | `sam validate --lint` | Valid |
 | Ordinary conversations and publishing documents | Their tests are in the suite, and pass unchanged |
@@ -97,6 +97,7 @@ These use stand-ins for GitHub, Slack, the model and time. What they show for ea
 | Corrections, and who may ask for one | `test_review_contract.py` |
 | Notices: retries, uncertainty, withdrawal and renewal | `test_notice_contract.py`, `test_notice_ledger.py`, `test_slack_implementation_notices.py` |
 | The wake-up is the schedule's and carries nothing | `test_wakeup_contract.py` |
+| A queued run is begun at once, and by the schedule if that is lost | `test_nudge.py`, `test_whole_way.py` |
 | No runner, broker or grant for one in the template | `test_infrastructure.py` |
 
 ### Found and fixed on the way

@@ -36,9 +36,10 @@ deploys has it on.
 | Resource | Type | Purpose |
 | --- | --- | --- |
 | `SpecImplementationTable` | `AWS::DynamoDB::Table` | The workflow's records. Kept when the stack is deleted. |
-| `SpecImplementationTickRule` | `AWS::Events::Rule` | Fires every 5 minutes. |
+| `SpecImplementationTickRule` | `AWS::Events::Rule` | Fires every 5 minutes, to follow the runs under way. |
+| `SpecImplementationQueuedRule` | `AWS::Events::Rule` | Fires when the agent says it has queued a run, so that work begins at once. |
 | `FollowSpecImplementationFunction` | `AWS::Serverless::Function` | Wakes the agent, and can do nothing else. It cannot read a record, GitHub or Slack. |
-| `SpecImplementationIngressSecret`, `SpecImplementationWakeupSecret` | `AWS::SecretsManager::Secret` | Made by the stack. One proves which person Slack said wrote a message, the other that a wake-up is the schedule's. |
+| `SpecImplementationIngressSecret`, `SpecImplementationWakeupSecret` | `AWS::SecretsManager::Secret` | Made by the stack. One proves which person Slack said wrote a message, the other that a wake-up is that function's. |
 
 The work itself is done in the agent's runtime. A repository's own code runs there in a
 sandbox, with no credential and out of reach of the agent. The Slack functions are not given

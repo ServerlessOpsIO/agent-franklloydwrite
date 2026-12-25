@@ -144,10 +144,13 @@ them, for that target, once.
 The agent does the work itself, in its own AgentCore runtime. There is no second image, service, network or
 credential to set up. The image that CI builds has everything.
 
-- **A conversation** only answers and queues. It can read GitHub and write nothing.
-- **A schedule** wakes the agent every 5 minutes. The function behind it, `FollowSpecImplementation`, signs a
-  wake-up with a secret made by the stack and calls the agent. The wake-up names no work and carries no text.
-  The agent refuses one that is not signed, is older than two minutes, or brings anything else with it.
+- **A conversation** only answers and queues. It can read GitHub and write nothing. When it has queued or
+  resumed a run it says so with an event, which names no run and carries no text.
+- **A wake-up** follows at once from that event, so work begins without waiting. A schedule also sends one every
+  5 minutes, to follow pull requests that are under way and to pick up anything whose event was lost. Both go
+  through one function, `FollowSpecImplementation`, which signs the wake-up with a secret made by the stack and
+  calls the agent. The wake-up names no work either. The agent refuses one that is not signed, is older than two
+  minutes, or brings anything else with it.
 - **The agent** then looks in the table for runs that are due and takes each a step further.
 - **An attempt** runs the target repository's command inside a sandbox in the same runtime session. A session
   makes one attempt at a time and stays alive for as long as it lasts.
@@ -256,7 +259,7 @@ A run **paused** on pending checks is resumed by the requester with the sentence
 ## Turning it off
 
 Set `SpecImplementationEnabled` to `false` and deploy. The agent stops routing requests for work, the
-schedule and its function are removed, and runs in progress are no longer looked at.
+schedule, the rule for queued runs and their function are removed, and runs in progress are no longer looked at.
 Branches, pull requests and issue comments that exist stay as they are: nothing is cleaned up or merged
 by the workflow, and removing them is a person's job. Publishing documents goes on as before.
 
