@@ -38,11 +38,11 @@ As the agent owner, I want to ask the agent in Slack to implement a planned spec
 4. **Given** required checks are still pending, have failed, or cannot be verified, or the required issue updates cannot be confirmed, **when** the agent reports the state of the work, **then** it does not send a Slack completion notice. An already opened pull request does not by itself count as completion.
 5. **Given** a request contains only a repository-spec path, is unauthorized, targets a repository outside the approved set, or has an unverified Plan and no permitted override, **when** the agent receives the request, **then** it does not start implementation and responds according to the existing request and authorization rules.
 
-6. **Given** the original requester was notified that the pull request was ready for review, **when** an authorized review correction causes readiness to be withdrawn and later confirmed again, **then** the original requester receives a Slack notice at each transition for the same pull request. The renewed readiness notice follows the existing completion conditions.
+6. **Given** GitHub readiness for the pull request is confirmed, even if the initial Slack readiness notice is pending, failed, or uncertain, **when** a published authorized review correction withdraws readiness and readiness is later confirmed again, **then** the agent sends withdrawal and renewed readiness notices to the original requester for the same pull request. The agent supersedes obsolete ready notices and sends renewed readiness only after the existing completion conditions are met for the corrected head.
 
 ### Edge Cases
 
-- A repeat request for a spec with an existing implementation branch or open pull request follows the existing explicit-resume rules; it does not automatically open another pull request.
+- A repeat request for a spec with an existing implementation branch or open pull request follows the existing explicit-resume rules; it does not automatically open another pull request. On expired-lease takeover after interrupted implementation, the agent automatically reconciles against confirmed checkpoints, then waits for explicit, authorized resume before restarting implementation.
 - If the issue completion update is confirmed but the Slack notice is confirmed undelivered, the pull request and issue update remain in place, and the agent retries only the notice, up to the set limit. If delivery is uncertain, the agent does not treat the notice as delivered or retry it while its delivery status remains uncertain.
 - If the agent cannot confirm a required issue update, it follows the existing milestone reporting and retry rules without treating the pull request as proof of completion.
 
@@ -60,7 +60,7 @@ As the agent owner, I want to ask the agent in Slack to implement a planned spec
 
 - **FR-008**: Repository implementation commands MUST NOT be able to access agent credentials or unrelated workspaces. These commands MAY have general outbound network access, without a restriction to explicitly approved services.
 
-- **FR-009**: For an authorized review correction, the agent MUST notify the original requester in Slack when readiness for review is withdrawn and again when it is confirmed for the same pull request. The renewed readiness notice MUST meet the completion conditions in FR-006.
+- **FR-009**: For an authorized review correction, the agent MUST notify the original requester in Slack when readiness for review is withdrawn and again when it is confirmed for the same pull request. Confirmed GitHub readiness, not initial Slack delivery, MUST determine whether a published authorized correction triggers withdrawal. The agent MUST stop sending or retrying obsolete ready notices. The renewed readiness notice MUST meet the completion conditions in FR-006 for the corrected head.
 
 ### Key Entities *(include if feature involves data)*
 
