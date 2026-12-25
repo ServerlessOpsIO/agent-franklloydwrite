@@ -10,56 +10,56 @@
 
 ## Requirement Completeness
 
-- [ ] CHK001 Are the App installation on the exact target repository and its granted permissions for each required operation specified as the sole repository access boundary? [Completeness] [Spec §FR-002] [Spec §FR-003]
-- [ ] CHK002 Do the requirements explicitly retire both `SpecImplementationRepositories` and `SpecImplementationPrincipals` as gates for both workflow enablement and request eligibility? [Completeness] [Spec §FR-001] [Spec §FR-002]
-- [ ] CHK003 Are the unaffected safeguards explicitly listed or referenced, including enablement, issue selection, Plan validation and consent, duplicate/resume rules, isolation, protected paths and branches, publication, and readiness? [Completeness] [Spec §FR-004] [Spec §FR-006]
+- [x] CHK001 Are the App installation on the exact target repository and its granted permissions for each required operation specified as the sole repository access boundary? [Completeness] [Spec §FR-002] [Spec §FR-003]
+- [x] CHK002 Do the requirements explicitly retire both `SpecImplementationRepositories` and `SpecImplementationPrincipals` as gates for both workflow enablement and request eligibility? [Completeness] [Spec §FR-001] [Spec §FR-002]
+- [x] CHK003 Are the unaffected safeguards explicitly listed or referenced, including enablement, issue selection, Plan validation and consent, duplicate/resume rules, isolation, protected paths and branches, publication, and readiness? [Completeness] [Spec §FR-004] [Spec §FR-006]
 
 ## Requirement Clarity
 
-- [ ] CHK004 Is eligibility defined as a supported request from a verified member of the connected Slack workspace, with neither separate requester approval nor a linked GitHub identity required? [Clarity] [Spec §FR-001]
-- [ ] CHK005 Do the documents distinguish permission to request work, authority to confirm an existing run as its original Slack requester, and authority to direct GitHub PR corrections under existing reviewer or repository-role rules or an already verified requester identity? [Clarity] [Spec §FR-004] [Spec §User Story 2, scenarios 4–6] [Contract §Request and authorization]
-- [ ] CHK006 Is the meaning of “work started” explicit at each stage: receipt, durable queueing, issue-side confirmation, and the beginning of implementation? [Clarity] [Spec §FR-005] [Spec §Assumptions] [Contract §Observable outcomes]
-- [ ] CHK007 Are the required start-notice destinations unambiguous—the originating Slack conversation and the referenced GitHub issue—and is the allowed queued wording distinguished from a claim that implementation is already running? [Clarity] [Spec §FR-005] [Spec §User Story 1, scenario 2] [Contract §Observable outcomes]
+- [x] CHK004 Is eligibility defined as a supported request from a verified member of the connected Slack workspace, with neither separate requester approval nor a linked GitHub identity required? [Clarity] [Spec §FR-001]
+- [x] CHK005 Do the documents distinguish permission to request work, authority to confirm an existing run as its original Slack requester, and authority to direct GitHub PR corrections under existing reviewer or repository-role rules or an already verified requester identity? [Clarity] [Spec §FR-004] [Spec §User Story 2, scenarios 4–6] [Contract §Request and authorization]
+- [x] CHK006 Is the meaning of “work started” explicit at each stage: receipt, durable queueing, issue-side confirmation, and the beginning of implementation? [Clarity] [Spec §FR-005] [Spec §Assumptions] [Contract §Observable outcomes]
+- [x] CHK007 Are the required start-notice destinations unambiguous—the originating Slack conversation and the referenced GitHub issue—and is the allowed queued wording distinguished from a claim that implementation is already running? [Clarity] [Spec §FR-005] [Spec §User Story 1, scenario 2] [Contract §Observable outcomes]
 
 ## Requirement Consistency
 
-- [ ] CHK008 Do the spec, plan, and contract reconcile queueing as the start milestone with a pending-only Slack acknowledgment before issue-comment confirmation and no Slack start claim if confirmation fails? [Consistency] [Ambiguity] [Spec §FR-005] [Spec §Edge Cases] [Plan §Phase 1, step 4] [Contract §Observable outcomes]
-- [ ] CHK009 Does the plan distinguish removing the legacy settings from decision-making from retaining inert deployment parameters, with no conflicting meaning for absent, empty, stale, or contradictory values? [Consistency] [Spec §FR-001] [Spec §FR-002] [Plan §Phase 1, step 1] [Contract §Request and authorization]
-- [ ] CHK010 Do the success requirements consistently describe exactly one open, unmerged, App-authored implementation PR containing changes for the requested issue in the target repository, subject to existing publication and readiness rules? [Consistency] [Spec §FR-006] [Spec §SC-002] [Contract §Observable outcomes]
+- [x] CHK008 Do the spec, plan, and contract reconcile queueing as the start milestone with a pending-only Slack acknowledgment before issue-comment confirmation and no Slack start claim if confirmation fails? [Consistency] [Ambiguity] [Spec §FR-005] [Spec §Edge Cases] [Plan §Phase 1, step 4] [Contract §Observable outcomes]
+- [x] CHK009 Does the plan distinguish removing the legacy settings from decision-making from retaining inert deployment parameters, with no conflicting meaning for absent, empty, stale, or contradictory values? [Consistency] [Spec §FR-001] [Spec §FR-002] [Plan §Phase 1, step 1] [Contract §Request and authorization]
+- [x] CHK010 Do the success requirements consistently describe exactly one open, unmerged, App-authored implementation PR containing changes for the requested issue in the target repository, subject to existing publication and readiness rules? [Consistency] [Spec §FR-006] [Spec §SC-002] [Contract §Observable outcomes]
 
 ## Acceptance Criteria Quality
 
-- [ ] CHK011 Does the fresh-run criterion establish the baseline clearly enough to show broader eligibility: neither legacy list configured, a previously unregistered member without a linked GitHub identity, a previously unlisted but eligible repository, and no operator intervention after submission? [Measurability] [Spec §SC-001] [Spec §User Story 1] [Quickstart §3]
-- [ ] CHK012 Does the successful-run criterion require observable evidence of both start notices and exactly one open, unmerged PR by successful conclusion without resubmission, rather than inferring notification delivery from recorded state? [Measurability] [Spec §SC-002] [Contract §Observable outcomes] [Quickstart §3]
-- [ ] CHK013 Does the blocked-run criterion define what counts as a prohibited fallback, bypass, or false completion and set the expected count to zero across unavailable access, missing permissions, and retained safeguards? [Measurability] [Spec §FR-003] [Spec §FR-004] [Spec §SC-003]
+- [x] CHK011 Does the fresh-run criterion establish the baseline clearly enough to show broader eligibility: neither legacy list configured, a previously unregistered member without a linked GitHub identity, a previously unlisted but eligible repository, and no operator intervention after submission? [Measurability] [Spec §SC-001] [Spec §User Story 1] [Quickstart §3]
+- [x] CHK012 Does the successful-run criterion require observable evidence of both start notices and exactly one open, unmerged PR by successful conclusion without resubmission, rather than inferring notification delivery from recorded state? [Measurability] [Spec §SC-002] [Contract §Observable outcomes] [Quickstart §3]
+- [x] CHK013 Does the blocked-run criterion define what counts as a prohibited fallback, bypass, or false completion and set the expected count to zero across unavailable access, missing permissions, and retained safeguards? [Measurability] [Spec §FR-003] [Spec §FR-004] [Spec §SC-003]
 
 ## Scenario Coverage
 
-- [ ] CHK014 Are alternate outcomes for a disabled workflow, failed Slack verification, wrong workspace, ineligible issue, incomplete Plan, and pending or invalid confirmation documented or tied to a named existing rule? [Coverage] [Spec §FR-001] [Spec §FR-004] [Spec §User Story 2, scenarios 3–6]
-- [ ] CHK015 Are exception requirements defined separately for absent App access, missing permission at a required step, and rejection or uncertainty of the required start comment? [Coverage] [Spec §FR-003] [Spec §FR-005] [Contract §Observable outcomes]
-- [ ] CHK016 Are duplicate and resume requirements clear enough to distinguish fresh success from a repeated or interrupted request, including whether a second PR is allowed and whose confirmation is required? [Recovery Coverage] [Spec §FR-004] [Spec §FR-006] [Spec §Edge Cases]
-- [ ] CHK017 Do the requirements define the recovery or rollback boundary after mid-run access loss, including where progress stops, what confirmed progress may be reported, and whether previously published changes are undone? [Recovery Coverage] [Spec §FR-003] [Spec §Edge Cases] [Contract §Observable outcomes]
+- [x] CHK014 Are alternate outcomes for a disabled workflow, failed Slack verification, wrong workspace, ineligible issue, incomplete Plan, and pending or invalid confirmation documented or tied to a named existing rule? [Coverage] [Spec §FR-001] [Spec §FR-004] [Spec §User Story 2, scenarios 3–6]
+- [x] CHK015 Are exception requirements defined separately for absent App access, missing permission at a required step, and rejection or uncertainty of the required start comment? [Coverage] [Spec §FR-003] [Spec §FR-005] [Contract §Observable outcomes]
+- [x] CHK016 Are duplicate and resume requirements clear enough to distinguish fresh success from a repeated or interrupted request, including whether a second PR is allowed and whose confirmation is required? [Recovery Coverage] [Spec §FR-004] [Spec §FR-006] [Spec §Edge Cases]
+- [x] CHK017 Do the requirements define the recovery or rollback boundary after mid-run access loss, including where progress stops, what confirmed progress may be reported, and whether previously published changes are undone? [Recovery Coverage] [Spec §FR-003] [Spec §Edge Cases] [Contract §Observable outcomes]
 
 ## Edge Case Coverage
 
-- [ ] CHK018 Do the requirements identify the repository by owner and name consistently from admission through queued work, including identical repository names under different owners or an inconsistent target identity? [Edge Case Coverage] [Spec §FR-002] [Plan §Phase 1, step 2] [Contract §Request and authorization]
-- [ ] CHK019 Are spec-only requests and requests with zero or multiple distinct issue references covered without broadening what qualifies as an eligible target? [Edge Case Coverage] [Spec §FR-004] [Spec §Edge Cases] [Contract §Request and authorization]
-- [ ] CHK020 Are confirmed, rejected, and uncertain Slack deliveries distinguished, including what can be claimed as delivered and when an ambiguous notice may be resent? [Edge Case Coverage] [Spec §FR-005] [Spec §SC-002] [Contract §Observable outcomes]
+- [x] CHK018 Do the requirements identify the repository by owner and name consistently from admission through queued work, including identical repository names under different owners or an inconsistent target identity? [Edge Case Coverage] [Spec §FR-002] [Plan §Phase 1, step 2] [Contract §Request and authorization]
+- [x] CHK019 Are spec-only requests and requests with zero or multiple distinct issue references covered without broadening what qualifies as an eligible target? [Edge Case Coverage] [Spec §FR-004] [Spec §Edge Cases] [Contract §Request and authorization]
+- [x] CHK020 Are confirmed, rejected, and uncertain Slack deliveries distinguished, including what can be claimed as delivered and when an ambiguous notice may be resent? [Edge Case Coverage] [Spec §FR-005] [Spec §SC-002] [Contract §Observable outcomes]
 
 ## Non-Functional Requirements
 
-- [ ] CHK021 Are access-failure reporting and credential constraints explicit: no disclosure of inaccessible issue existence, only sanitized blocker details, and no alternate credential or broader access? [Security] [Spec §FR-003] [Contract §Observable outcomes]
-- [ ] CHK022 Are unchanged security constraints, including isolated execution and protected publication, stated as requirements independent of broader Slack eligibility? [Security] [Spec §FR-001] [Spec §FR-004] [Plan §Technical Context]
-- [ ] CHK023 Are the existing bounded-admission constraints named, with a clear distinction between preserving current deadlines and limits and introducing a new latency commitment? [Performance Clarity] [Plan §Technical Context]
+- [x] CHK021 Are access-failure reporting and credential constraints explicit: no disclosure of inaccessible issue existence, only sanitized blocker details, and no alternate credential or broader access? [Security] [Spec §FR-003] [Contract §Observable outcomes]
+- [x] CHK022 Are unchanged security constraints, including isolated execution and protected publication, stated as requirements independent of broader Slack eligibility? [Security] [Spec §FR-001] [Spec §FR-004] [Plan §Technical Context]
+- [x] CHK023 Are the existing bounded-admission constraints named, with a clear distinction between preserving current deadlines and limits and introducing a new latency commitment? [Performance Clarity] [Plan §Technical Context]
 
 ## Dependencies & Assumptions
 
-- [ ] CHK024 Are rollout prerequisites explicit about existing App setup and operator review of connected-workspace membership and installation coverage, without implying new grants or installation changes are part of the feature? [Dependency] [Assumption] [Spec §Assumptions] [Plan §Phase 1, step 5]
-- [ ] CHK025 Is the scope exclusion for unrelated workflows, especially document publishing, consistent with the App-based boundary described for implementation requests? [Consistency] [Spec §Assumptions] [Plan §Phase 1, step 2]
+- [x] CHK024 Are rollout prerequisites explicit about existing App setup and operator review of connected-workspace membership and installation coverage, without implying new grants or installation changes are part of the feature? [Dependency] [Assumption] [Spec §Assumptions] [Plan §Phase 1, step 5]
+- [x] CHK025 Is the scope exclusion for unrelated workflows, especially document publishing, consistent with the App-based boundary described for implementation requests? [Consistency] [Spec §Assumptions] [Plan §Phase 1, step 2]
 
 ## Ambiguities & Conflicts
 
-- [ ] CHK026 If a fresh run produces the required PR but the Slack start notice is definitively rejected or remains unconfirmed, do the requirements distinguish run success from whether the acceptance criterion is satisfied? [Ambiguity] [Spec §FR-005] [Spec §FR-006] [Spec §SC-002] [Contract §Observable outcomes]
+- [x] CHK026 If a fresh run produces the required PR but the Slack start notice is definitively rejected or remains unconfirmed, do the requirements distinguish run success from whether the acceptance criterion is satisfied? [Ambiguity] [Spec §FR-005] [Spec §FR-006] [Spec §SC-002] [Contract §Observable outcomes]
 
 ## Notes
 
