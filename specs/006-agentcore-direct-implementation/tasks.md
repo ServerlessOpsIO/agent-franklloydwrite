@@ -12,7 +12,7 @@ description: "Implementation tasks for AgentCore Direct Implementation"
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-- [ ] T001 Establish the Python 3.14/Pipenv and AWS SAM CLI baseline from `Pipfile`, `Pipfile.lock` and `template.yaml`; run the local baseline in `specs/006-agentcore-direct-implementation/quickstart.md` and record pre-existing failures in `specs/006-agentcore-direct-implementation/validation.md`.
+- [X] T001 Establish the Python 3.14/Pipenv and AWS SAM CLI baseline from `Pipfile`, `Pipfile.lock` and `template.yaml`; run the local baseline in `specs/006-agentcore-direct-implementation/quickstart.md` and record pre-existing failures in `specs/006-agentcore-direct-implementation/validation.md`.
 - [ ] T002 Prepare the quickstart's disposable approved repository, Slack-connected staging stack, original requester, reviewers, controlled check and audited two-task fixture with the real skill; use synthetic secret/workspace markers and an owned HTTPS endpoint. Record the fixture and evidence checklist in `specs/006-agentcore-direct-implementation/validation.md`; leave external rollout disabled.
 - [ ] T003 Prototype the in-runtime boundary in controlled Linux arm64 staging and document candidate isolation, tool/model access, checkpoint exchange and measured lifetime/storage/concurrency/cleanup in `specs/006-agentcore-direct-implementation/validation.md` (RT-1–RT-3 in `research.md`; use `src/agent/Dockerfile` as the image baseline). Select only a demonstrated isolation mechanism and required dependencies/limits; record any unproven capability as a blocker, never a reason to allow unisolated or fallback execution. Repeat on the integrated build at T033.
 
