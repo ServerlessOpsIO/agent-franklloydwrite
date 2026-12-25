@@ -192,7 +192,8 @@ STEPS = {
 REASONS = {
     "refused": "GitHub refused it", "unreadable": "GitHub could not confirm it",
     "unconfirmed": "GitHub could not confirm it", "missing_command": f"`{TARGET_SKILL}` is not in the repository",
-    "attempt_unavailable": "it could not be started here", "runner_timeout": "the work did not report in time",
+    "attempt_unavailable": "it could not be started here", "time_limit": "the time for it ran out",
+    "interrupted": "it was cut off before it was done",
     "diverged": "the branch is not as this workflow left it", "not_owned": "this workflow did not make it",
     "lease_lost": "another worker took the run over", "in_progress": "another worker was already doing it",
     "unobservable": "GitHub would not let me read them", "missing": "it is no longer there",

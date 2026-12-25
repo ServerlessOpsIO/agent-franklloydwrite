@@ -46,7 +46,8 @@ from common.spec_implementation import github as transport
 from common.spec_implementation import jobs, logs, resolve, wording
 from common.spec_implementation import journal as journals
 from common.spec_implementation.github import Unavailable
-from common.spec_implementation.state import OVERRIDE, RESUME, Conflict, Run, consume, grant, granted
+from common.spec_implementation.state import (ATTEMPT_SECONDS, OVERRIDE, RESUME, Conflict, Run, consume, grant,
+                                              granted)
 
 # The steps of a start, in order, as the journal names them and as they are reported.
 STEPS = (((branches.ACTION, branches.STEP), "branch"), ((journals.COMMENT, journals.START), "start_comment"))
@@ -434,27 +435,11 @@ def begin(workflow, run):
 
     job = jobs.issue(run, MODE_IMPLEMENTATION, sha, skill, workflow.clock())
     run.job, run.state, run.blocker = job, IMPLEMENTING, None
-    run.due_at, run.backoff = job["expires_at"], 0
+    run.due_at, run.backoff = min(job["expires_at"], workflow.clock() + ATTEMPT_SECONDS), 0
     workflow.store.save(run)  # the job is the run's before an attempt can ask for it
     if not workflow.executor.start(run, job, archive):
         raise Blocked("launch", "attempt_unavailable")
     logs.outcome("attempt_started", run, mode=job["mode"], job_id=job["job_id"], sha=sha)
 
 
-def overdue(workflow, run):
-    """Look at a run whose attempt's time is up. The caller holds the run.
-
-    A job that was accepted and never reported in is not a start, and not
-    progress: the run stops and says so.
-    """
-    job = run.job
-    if job is None or job.get("finished"):
-        raise Blocked("implement", "no_job")
-    if job["expires_at"] > workflow.clock():
-        run.due_at = job["expires_at"]
-        workflow.store.save(run)
-        return
-    raise Blocked("implement" if job.get("invoked") else "invoke", "runner_timeout")
-
-
-__all__ = ["NoRoom", "Outcome", "Workflow", "able", "begin", "overdue", "TARGET_SKILL"]
+__all__ = ["NoRoom", "Outcome", "Workflow", "able", "begin", "TARGET_SKILL"]

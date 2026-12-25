@@ -279,8 +279,13 @@ def failed(workflow, run, job, reason, step=checkpoints.CORRECTION):
 
 
 def corrected(workflow, run, hub):
-    """A correction was published. What was known of the old head is not known of the new one."""
+    """A correction was published. What was known of the old head is not known of the new one.
+
+    The job's end and all that follows from it are one write: cut off before
+    it, the next look does this again, and after it, nothing is missing.
+    """
     job, head, watch = run.job, run.branch["recorded_head"], run.watch
+    job["finished"] = True
     run.pr["observed_head_sha"], run.pr["test_merge_sha"] = head, None
     watch["snapshot"], watch["pending_since"], watch["ready_head"] = None, None, None
     if job["mode"] == MODE_CI_CORRECTION:
@@ -304,19 +309,20 @@ def corrected(workflow, run, hub):
 
 
 def _settle(workflow, run, hub):
-    """Finish a correction's publication that was cut short, so that the head is known."""
-    if not run.publishing:
-        return
-    record = publisher.settle(workflow, run, hub)
+    """Finish a correction's publication that was cut short, so that the head is known.
+
+    It may have been cut short before the commit was confirmed on the branch,
+    or after, when it was acknowledged and nothing had followed from it yet.
+    """
+    from common.spec_implementation import delivery
     job = run.job
-    if job and record.get("job_id") == job["job_id"]:
-        job["acks"].append(checkpoints.acknowledgement(job, record))
-        if job["mode"] != MODE_IMPLEMENTATION and not job.get("finished"):
-            job["finished"] = True
-            workflow.store.save(run)
-            corrected(workflow, run, hub)
-            return
-    workflow.store.save(run)
+    if run.publishing:
+        record = publisher.settle(workflow, run, hub)
+        if job and record.get("job_id") == job["job_id"]:
+            job["acks"].append(checkpoints.acknowledgement(job, record))
+        workflow.store.save(run)
+    if _in_hand(run) and delivery.completed(run, job):
+        corrected(workflow, run, hub)
 
 
 def _closed(workflow, run, pull):
@@ -351,6 +357,7 @@ def follow(workflow, run):
     Raises Blocked when the run must stop, having said why on the issue, and
     Unavailable when GitHub could not be asked just now.
     """
+    from common.spec_implementation import delivery
     hub, now, watch = workflow.hub(run.repository), workflow.clock(), run.watch
     _settle(workflow, run, hub)
 
@@ -371,8 +378,10 @@ def follow(workflow, run):
     _retry(workflow, run, hub, head)
 
     job = _in_hand(run)
-    if job is not None and job["expires_at"] <= now:
-        failed(workflow, run, job, "runner_timeout", step="implement" if job.get("invoked") else "invoke")
+    why = delivery.lapsed(workflow, run, job) if job is not None else None
+    if why is not None:
+        workflow.store.end_attempt(run, job["job_id"])
+        failed(workflow, run, job, why, step="implement" if job.get("invoked") else "invoke")
     review.scan(run, hub, pull, now)
     for record in run.directives.values():
         if record["application_state"] == review.EXECUTING and review._job_of(run, record) is None:

@@ -549,7 +549,7 @@ def test_a_job_that_was_accepted_and_never_started_the_command_is_not_a_start(wo
     clock.advance(jobs.JOB_SECONDS + 1)
     tick()
     run = the_run(workflow)
-    assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("invoke", "runner_timeout")
+    assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("invoke", "time_limit")
     assert run.invocations == [] and notices.codes() == ["blocked"]
     assert notices.sent[0][2]["confirmed"] == ["branch", "start_comment"]
 

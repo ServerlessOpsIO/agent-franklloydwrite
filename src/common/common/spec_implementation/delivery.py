@@ -78,8 +78,6 @@ def _complete(workflow, run, hub):
     """Take the command's validated completion, and open review. Raises Blocked."""
     job, head, now = run.job, run.branch["recorded_head"], workflow.clock()
     if job["mode"] != MODE_IMPLEMENTATION:
-        job["finished"] = True
-        workflow.store.save(run)
         watch.corrected(workflow, run, hub)
         return
     if not run.completion or run.completion.get("head") != head:
@@ -173,13 +171,53 @@ def follow(workflow, run):
     """Look at a run that is implementing. The caller holds the run.
 
     One whose work is all pushed and whose pull request is not open yet gets
-    its pull request. Any other is waiting on its runner.
+    its pull request. Any other is waiting on its attempt, for as long as that
+    is alive.
     """
-    from common.spec_implementation import start
     if run.completion and run.pr is None:
         _open(workflow, run, workflow.hub(run.repository))
         return
-    start.overdue(workflow, run)
+    job = run.job
+    if job is None or job.get("finished"):
+        raise Blocked("implement", "no_job")
+    why = lapsed(workflow, run, job)
+    if why is None:
+        run.due_at, run.backoff = min(job["expires_at"], workflow.store.alive_until(run, job["job_id"])), 0
+        workflow.store.save(run)
+        return
+    _taken_over(workflow, run, job, why)
+
+
+def lapsed(workflow, run, job):
+    """Return why an attempt is over that never said so, or None while it is alive and has time."""
+    if job["expires_at"] <= workflow.clock():
+        return "time_limit"
+    return None if workflow.store.alive(run, job["job_id"]) else "interrupted"
+
+
+def _taken_over(workflow, run, job, why):
+    """An attempt is gone. Settle what it left, from what GitHub has, and do none of its work again.
+
+    A commit that was made and not confirmed is confirmed or pushed. If that,
+    or what was acknowledged before, was the end of the work, the pull request
+    is opened. Otherwise the run stops with what is confirmed, and goes on
+    only when the requester says so. The command is not started again here.
+    """
+    hub = workflow.hub(run.repository)
+    if run.publishing:
+        _acknowledge(workflow, run, publisher.settle(workflow, run, hub))
+    workflow.store.end_attempt(run, job["job_id"])
+    if completed(run, job):
+        logs.outcome("attempt_taken_over", run, job_id=job["job_id"], reason=why, commits=len(run.commits))
+        _complete(workflow, run, hub)
+        return
+    raise Blocked("implement" if job.get("invoked") else "invoke", why)
+
+
+def completed(run, job):
+    """Say whether the job's validated end is published, and all that is missing is what comes after it."""
+    last = job["acks"][-1] if job.get("acks") else {}
+    return last.get("status") == jobs.COMPLETE and last.get("sha") == run.branch["recorded_head"]
 
 
 def resume(workflow, run, hub):

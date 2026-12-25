@@ -627,6 +627,7 @@ class FakeRunner:
         self.cannot = None         # why it cannot, when it cannot
         self.busy = False          # whether it is at work on another attempt
         self.refuse_launch = False
+        self.dead = False          # whether the attempt is gone without a word: its lease is no longer renewed
         self.skill_present = None  # None: as the checkout has it
         self._held = None          # the job as the attempt last had it
 
@@ -647,7 +648,17 @@ class FakeRunner:
             return False
         self.launched.append(job["job_id"])
         self.archives.append(archive)
+        self.dead = False
+        self.beat()
         return True
+
+    def beat(self):
+        """Renew the attempt's lease, as the executor does for as long as it lives and is waited for."""
+        store = self._workflow().store
+        run = store.load(self.github.repo_id, SPEC_DIR)
+        if self.launched and not self.dead and run and run.job and not run.job.get("finished") \
+                and run.job["job_id"] == self.launched[-1] and run.job["expires_at"] > store.clock():
+            store.keep_alive(run, self.launched[-1])
 
     # --- as a test plays it ---
 
@@ -805,10 +816,17 @@ def workflow(github, app, clock, table, notices):
 
 @pytest.fixture
 def tick(workflow):
-    """One firing of the scheduled rule: the dispatcher advances the runs that are due."""
+    """One firing of the scheduled rule: the dispatcher advances the runs that are due.
+
+    An attempt under way has gone on renewing its lease until then, unless it is dead.
+    """
     from common.spec_implementation import dispatch
     dispatch.connect()
-    return lambda: dispatch.tick(workflow)
+
+    def fire():
+        workflow.runner.beat()
+        return dispatch.tick(workflow)
+    return fire
 
 
 @pytest.fixture
