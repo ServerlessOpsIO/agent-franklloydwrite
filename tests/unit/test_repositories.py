@@ -153,3 +153,22 @@ def test_without_an_organisation_no_repository_tool_is_offered(model, context, m
     assert "## Reading a repository" not in model.calls[0].system
     assert "start_session" in own_tools(model.calls[0])
     assert not {"list_repository_files", "read_repository_file", "hold_finding"} & set(own_tools(model.calls[1]))
+
+
+def test_reading_a_public_repository_is_anonymous_where_the_agent_has_an_app(monkeypatch):
+    from common.github import app as github_app
+
+    def never(*_, **__):
+        raise AssertionError("reading a public repository asks nothing of the app")
+
+    monkeypatch.setenv(github_app.ENV_CLIENT_ID, "Iv23liSHARED")
+    monkeypatch.setenv(github_app.ENV_KEY_SECRET, "arn:secret")
+    for name in ("__init__", "key", "proof", "_token"):
+        monkeypatch.setattr(github_app.App, name, never)
+    hub = FakeGitHub()
+    monkeypatch.setattr(reading.Repositories.__init__, "__defaults__", (hub, None, reading.AFTER_READING))
+    reader = part()
+    reader.repositories.list_repository_files("url-shortener")
+    reader.repositories.read_repository_file("url-shortener", "README.md")
+    assert reader.log()["repositoryFilesRead"] == 1
+    assert hub.asked and not any("/installation" in url or "/access_tokens" in url for url in hub.asked)

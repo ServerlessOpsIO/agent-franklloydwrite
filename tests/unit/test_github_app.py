@@ -8,7 +8,8 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 
 from common.github import app as github_app
-from fake_github import ERROR_TEXT, Clock, FakeGitHub, FakeSecrets, app_for, key_pem
+from fake_github import (ERROR_TEXT, SHARED_CLIENT_ID, SHARED_KEY_ARN, Clock, Deployment, FakeGitHub, FakeSecrets,
+                         app_for, key_pem)
 from common.github.app import Failed
 
 
@@ -114,6 +115,42 @@ def test_the_token_is_narrowed_to_one_repository_and_three_permissions(github):
         "repositories": ["billing"],
         "permissions": {"contents": "write", "pull_requests": "write", "metadata": "read"},
     }]
+
+
+def test_a_deployment_s_app_is_made_from_its_two_settings_and_asks_for_the_same(github, clock, monkeypatch):
+    deployed = Deployment(monkeypatch, github, clock)
+    app = github_app.app("ExampleOrg")
+    app.open("billing").connect()
+    assert (app.client_id, app.secret_id) == (SHARED_CLIENT_ID, SHARED_KEY_ARN)
+    assert deployed.secrets.asked == [SHARED_KEY_ARN]
+    deployed.check_one_app()
+    assert github.token_requests == [{
+        "repositories": ["billing"],
+        "permissions": {"contents": "write", "pull_requests": "write", "metadata": "read"},
+    }]
+
+
+@pytest.mark.parametrize("arrange, expected, asked", [
+    (lambda hub: hub.add("open", public=True, installed=False), "not_installed", 0),
+    (lambda hub: hub.add("open", installed=False), "not_visible", 0),
+    (lambda hub: (hub.add("open"), hub.fail(403, on="/access_tokens")), "cannot_write", 0),
+    (lambda hub: (hub.add("open"), hub.fail(422, on="/access_tokens")), "cannot_write", 0),
+    (lambda hub: (hub.add("open"), hub.fail(403, on="GET /repos/ExampleOrg/open/git")), "cannot_write", 1),
+])
+def test_a_refusal_is_final_and_no_other_app_or_wider_token_is_tried(github, clock, monkeypatch, arrange, expected,
+                                                                     asked):
+    deployed = Deployment(monkeypatch, github, clock)
+    arrange(github)
+    repo = github_app.app("ExampleOrg").open("open")
+    assert reason(lambda: repo.get("/git/ref/heads/main")) == expected
+    deployed.check_one_app()
+    assert len([path for _, path, _ in github.calls if path.endswith("/installation")]) == 1
+    assert len([path for _, path, _ in github.calls if path.endswith("/access_tokens")]) <= 1
+    assert github.token_requests == asked * [{
+        "repositories": ["open"],
+        "permissions": {"contents": "write", "pull_requests": "write", "metadata": "read"},
+    }]
+    assert github.writes() == []
 
 
 def test_a_token_is_kept_until_five_minutes_before_it_expires(github, clock):
