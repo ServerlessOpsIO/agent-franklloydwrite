@@ -38,7 +38,7 @@ Nothing here writes to GitHub or starts an attempt.
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
-from common.spec_implementation import logs
+from common.spec_implementation import BLOCKED, PAUSED, logs
 
 READY = "ready"
 WITHDRAWN = "withdrawn"
@@ -106,7 +106,7 @@ def abandoned(run):
     """Settle what a worker that is gone was sending. Only for the worker that holds the run now."""
     for held in run.notices:
         if held["state"] == SENDING:
-            held.update(state=UNCERTAIN, reason="interrupted")
+            held.update(state=UNCERTAIN, reason="interrupted", due_at=None)
             _log(run, held)
 
 
@@ -121,6 +121,19 @@ def due(run, kind, now):
     if held is None or held["due_at"] > now or (kind == READY and unsent(run, WITHDRAWN)):
         return None
     return held
+
+
+def outstanding(run):
+    """Return when a run that is not looked at by itself is due for its withdrawal alone, or None.
+
+    One that is waiting to be told to go on, or was stopped, still owes the
+    requester that. It owes no `ready`: whether that holds is found only by
+    following the pull request.
+    """
+    if run.state not in (PAUSED, BLOCKED):
+        return None
+    return next((held["due_at"] for held in run.notices
+                 if held["kind"] == WITHDRAWN and held["state"] in UNSENT + (SENDING,)), None)
 
 
 def next_at(run, now):
@@ -144,10 +157,10 @@ def send(workflow, run, notice):
     nothing was sent; after it, what became of it is not known, and the next
     look settles it as that.
     """
-    notice.update(state=SENDING, attempts=notice["attempts"] + 1, due_at=None, reason=None)
+    notice.update(state=SENDING, attempts=notice["attempts"] + 1, due_at=workflow.clock(), reason=None)
     workflow.store.save(run)
     came_to = workflow.send(run, notice["kind"], notice["to"], pull=notice["url"], **notice["detail"])
-    notice.update(state=came_to.state, reason=came_to.reason, receipt=came_to.receipt)
+    notice.update(state=came_to.state, reason=came_to.reason, receipt=came_to.receipt, due_at=None)
     if came_to.state == UNDELIVERED:
         if notice["attempts"] < MOST_ATTEMPTS:
             wait = max(WAITS[notice["attempts"] - 1], came_to.retry_after or 0)

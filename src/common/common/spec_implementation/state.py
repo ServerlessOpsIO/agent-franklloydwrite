@@ -33,7 +33,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from common.spec_implementation import AWAITING_CONSENT, SCHEDULED
+from common.spec_implementation import AWAITING_CONSENT, SCHEDULED, notices
 
 RUN = "run"
 INTENT = "intent#"
@@ -202,7 +202,8 @@ class Store:
         run.created_at = run.created_at or now
         run.updated_at = now
         if run.state not in SCHEDULED:
-            run.due_at = None  # only work that goes on by itself is in the index of due runs
+            # Only work that goes on by itself is in the index of due runs, and a notice that is still owed.
+            run.due_at = notices.outstanding(run)
         self.table.put(run.to_item(), expect=expect)
 
     def create(self, run):

@@ -169,6 +169,13 @@ def withdraw(workflow, run):
         notices.send(workflow, run, notice)
 
 
+def only_tell(workflow, run):
+    """Send what a paused or stopped run still owes the requester. The pull request is not looked at."""
+    notices.abandoned(run)
+    withdraw(workflow, run)
+    workflow.store.save(run)
+
+
 def _unresolved(workflow, run, hub, head, check):
     """Report a required check that fails and will not be corrected again, once for this head."""
     attempt = run.watch["attempts"][check]

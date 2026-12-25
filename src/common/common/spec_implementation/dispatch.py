@@ -35,6 +35,9 @@ def connect():
         si.IMPLEMENTING: delivery.follow,
         si.WATCHING: watch.follow,
         si.READY: watch.follow,
+        # Neither goes on by itself. They are due only for a notice the requester is still owed.
+        si.PAUSED: watch.only_tell,
+        si.BLOCKED: watch.only_tell,
     })
 
 
@@ -74,7 +77,7 @@ def tick(workflow, limit=TICK_RUNS, seconds=TICK_SECONDS):
             after = None  # what is left is still due, and comes first next time
             break
         run = store.again(found)
-        if run is None or run.state not in si.SCHEDULED or run.due_at is None or run.due_at > clock():
+        if run is None or run.due_at is None or run.due_at > clock():
             counts["skipped"] += 1
             continue
         try:

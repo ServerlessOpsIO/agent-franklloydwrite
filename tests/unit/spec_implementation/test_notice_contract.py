@@ -8,7 +8,7 @@ done on GitHub or by the skill because of a message.
 
 import pytest
 
-from common.spec_implementation import BLOCKED, CLOSED, READY, WATCHING, dispatch
+from common.spec_implementation import BLOCKED, CLOSED, PAUSED, READY, WATCHING, dispatch
 from common.spec_implementation import journal as journals
 from common.spec_implementation.notices import (DELIVERED, EXHAUSTED, PENDING, SENDING, SUPERSEDED, UNCERTAIN,
                                                 UNDELIVERED, Outcome)
@@ -330,6 +330,34 @@ def test_a_withdrawal_that_may_have_arrived_is_not_sent_again_and_holds_nothing_
         look()
     assert slack.of("ready", "withdrawn") == ["ready", "withdrawn", "ready"]
     assert kept(workflow, "withdrawn")[0]["state"] == UNCERTAIN
+
+
+@pytest.mark.parametrize("ends", [PAUSED, BLOCKED])
+def test_a_withdrawal_is_still_retried_when_the_run_pauses_or_stops_and_nothing_else_is_done(
+        workflow, slack, opened, github, look, ask, ends):
+    passing(github)
+    look()
+    ask()
+    correct(workflow.runner)
+    slack.will("withdrawn", Outcome(UNDELIVERED, "rate_limited", retry_after=7 * 60 * 60), LOST)
+    look()  # the new head's check has not reported
+    if ends == BLOCKED:
+        github.push(the_run(workflow).branch["name"], {"src/cart.py": "TOTAL = 9\n"}, message="theirs")
+        look()
+    else:
+        look(6 * 60 * 60 + 1)
+    run, before, asked = the_run(workflow), made(github, workflow), len(github.calls)
+    assert run.state == ends and run.due_at == kept(workflow, "withdrawn")[0]["due_at"]
+    assert slack.of("withdrawn") == ["withdrawn"]
+
+    look(7 * 60 * 60)
+    look()
+    look()
+    [held] = kept(workflow, "withdrawn")
+    assert (held["state"], held["attempts"]) == (DELIVERED, 3) and slack.of("ready") == ["ready"]
+    run = the_run(workflow)
+    assert run.state == ends and run.due_at is None
+    assert made(github, workflow) == before and len(github.calls) == asked
 
 
 def test_a_correction_before_anything_was_ready_withdraws_nothing(workflow, slack, opened, github, look):
