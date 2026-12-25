@@ -7,13 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from common.spec_implementation import logs, wakeup
+from common.spec_implementation import logs, nudge, wakeup
 from src.handlers.FollowSpecImplementation import function as fn
 
 RULE = 'arn:aws:events:us-east-1:012345678910:rule/stack-spec-tick'
 TICK = {'source': 'aws.events', 'detail-type': 'Scheduled Event', 'resources': [RULE], 'detail': {}}
 RUNTIME = 'arn:aws:bedrock-agentcore:us-east-1:012345678910:runtime/agent'
 SECRET = b'a-wake-up-secret-of-at-least-32-bytes'
+SOURCE = 'stack.spec-implementation'
+QUEUED = {'source': SOURCE, 'detail-type': nudge.DETAIL_TYPE, 'resources': [], 'detail': {}}
 COUNTS = {'due': 3, 'advanced': 1, 'deferred': 1, 'waiting': 1, 'blocked': 0, 'skipped': 0, 'failed': 0}
 
 
@@ -43,6 +45,7 @@ def agent(monkeypatch):
     held = Agent()
     monkeypatch.setenv('SPEC_IMPLEMENTATION_ENABLED', 'true')
     monkeypatch.setenv(fn.ENV_RULE, RULE)
+    monkeypatch.setenv(nudge.ENV_SOURCE, SOURCE)
     monkeypatch.setenv('AGENT_RUNTIME_ARN', RUNTIME)
     monkeypatch.setattr(wakeup, 'secret', lambda: SECRET)
     monkeypatch.setattr(fn, '_client', held)
@@ -58,6 +61,18 @@ def test_a_firing_wakes_the_agent_once_and_returns_its_counts(agent):
     wakeup.verify(payload, session, SECRET, payload['wakeup']['issuedAt'])
     with pytest.raises(wakeup.Refused):
         wakeup.verify(payload, session + 'x', SECRET, payload['wakeup']['issuedAt'])
+
+
+def test_a_run_that_was_queued_wakes_the_agent_just_the_same(agent):
+    assert fn.handler({**QUEUED, 'detail': {'target': 'ExampleOrg/shop'}}, Context()) == {'outcome': 'looked', **COUNTS}
+    [asked] = agent.asked
+    assert set(json.loads(asked['payload'])) == {'wakeup'} and b'ExampleOrg' not in asked['payload']
+
+
+@pytest.mark.parametrize('change', [{'source': 'other-stack.spec-implementation'}, {'source': None},
+                                    {'detail-type': 'Another'}])
+def test_another_deployment_s_queued_run_wakes_nobody(agent, change):
+    assert fn.handler({**QUEUED, **change}, Context()) == {'outcome': 'event_refused'} and agent.asked == []
 
 
 def test_each_firing_has_a_session_of_its_own(agent):
@@ -132,4 +147,5 @@ def test_it_has_no_part_of_the_workflow_that_does_any_work():
         elif isinstance(node, ast.ImportFrom):
             imported |= {f'{node.module}.{alias.name}' for alias in node.names}
     assert {name for name in imported if name.startswith('common')} == {
-        'common.spec_implementation', 'common.spec_implementation.logs', 'common.spec_implementation.wakeup'}
+        'common.spec_implementation', 'common.spec_implementation.logs', 'common.spec_implementation.nudge',
+        'common.spec_implementation.wakeup'}

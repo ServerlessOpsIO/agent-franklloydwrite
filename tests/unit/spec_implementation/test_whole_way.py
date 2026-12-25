@@ -207,3 +207,21 @@ def test_where_an_attempt_cannot_be_kept_apart_nothing_is_written_and_the_reques
     wake()
     assert seen(story.told) == ["slack:blocked"] and "cannot be kept apart" in story.told[0][1]
     assert deployed.runner.launched == [] and github.writes() == []
+
+
+def test_only_an_answer_that_leaves_something_to_do_asks_for_it_to_be_done_now(deployed, github, clock, monkeypatch):
+    from common.spec_implementation import nudge
+    said = []
+    monkeypatch.setattr(nudge, "send", lambda: said.append(the_run(deployed).state))
+    ask(clock, "Please work on")            # names no issue
+    assert said == []
+    ask(clock)
+    assert said == [si.QUEUED], "it is said once the run is on record, not before"
+    assert "already under way" in ask(clock) and len(said) == 1
+
+
+def test_a_request_is_begun_without_the_schedule(deployed, story, clock, wake, monkeypatch):
+    from common.spec_implementation import nudge
+    monkeypatch.setattr(nudge, "send", lambda: wake(seconds=0))  # as the rule and the function do with it
+    ask(clock)
+    assert len(deployed.runner.launched) == 1 and seen(story.told) == ["branch", f"issue:{START}"]

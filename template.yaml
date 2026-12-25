@@ -362,6 +362,18 @@ Resources:
                   Action: secretsmanager:GetSecretValue
                   Resource: !Ref SpecImplementationWakeupSecret
                 - !Ref AWS::NoValue
+              # It says when a run was queued, so that it is begun at once. Only
+              # under this stack's own name: the bus is the account's.
+              - !If
+                - ImplementSpecs
+                - Sid: SpecImplementationQueued
+                  Effect: Allow
+                  Action: events:PutEvents
+                  Resource: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default'
+                  Condition:
+                    StringEquals:
+                      events:source: !Sub '${AWS::StackName}.spec-implementation'
+                - !Ref AWS::NoValue
               # It tells the requester in Slack how the work went, only where
               # this stack is the one connected to Slack.
               - !If
@@ -413,6 +425,7 @@ Resources:
         SPEC_IMPLEMENTATION_PRINCIPALS: !If [ImplementSpecs, !Ref SpecImplementationPrincipals, !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_INGRESS_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationIngressSecret, !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_WAKEUP_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationWakeupSecret, !Ref AWS::NoValue]
+        SPEC_IMPLEMENTATION_EVENT_SOURCE: !If [ImplementSpecs, !Sub '${AWS::StackName}.spec-implementation', !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_PROTECTED_PATHS: !If [ImplementSpecs, !Ref SpecImplementationProtectedPaths, !Ref AWS::NoValue]
         SLACK_BOT_TOKEN_SECRET_ARN: !If [ImplementSpecsFromSlack, !Ref SlackBotTokenStore, !Ref AWS::NoValue]
 
@@ -766,9 +779,10 @@ Resources:
       SSESpecification:
         SSEEnabled: true
 
-  # The schedule's caller. Every five minutes it wakes this stack's agent, which
-  # finds the runs that are due and takes them a step further. It can do that
-  # and nothing else: it cannot read a record, GitHub, Slack or a model.
+  # The schedule's caller. Every five minutes, and as soon as the agent says a
+  # run was queued, it wakes this stack's agent, which finds the runs that are
+  # due and takes them a step further. It can do that and nothing else: it
+  # cannot read a record, GitHub, Slack or a model.
   FollowSpecImplementationFunction:
     Type: AWS::Serverless::Function
     Condition: ImplementSpecs
@@ -789,6 +803,7 @@ Resources:
           # The one rule whose events this function acts on. Written out, not
           # referred to, because the rule refers to the function.
           SPEC_IMPLEMENTATION_TICK_RULE_ARN: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${AWS::StackName}-spec-tick'
+          SPEC_IMPLEMENTATION_EVENT_SOURCE: !Sub '${AWS::StackName}.spec-implementation'
           SPEC_IMPLEMENTATION_WAKEUP_SECRET_ARN: !Ref SpecImplementationWakeupSecret
           AGENT_RUNTIME_ARN: !GetAtt AgentRuntime.AgentRuntimeArn
       Policies:
@@ -835,6 +850,34 @@ Resources:
       Action: lambda:InvokeFunction
       Principal: events.amazonaws.com
       SourceArn: !GetAtt SpecImplementationTickRule.Arn
+
+  # A run was queued: the same function, now and not at the next tick. The
+  # event names no run, and one that is lost is made up for by the tick.
+  SpecImplementationQueuedRule:
+    Type: AWS::Events::Rule
+    Condition: ImplementSpecs
+    Properties:
+      Description: Begins a spec implementation as soon as it is queued.
+      EventPattern:
+        account:
+          - !Ref AWS::AccountId
+        source:
+          - !Sub '${AWS::StackName}.spec-implementation'
+        detail-type:
+          - Spec run queued
+      State: ENABLED
+      Targets:
+        - Id: FollowSpecImplementation
+          Arn: !GetAtt FollowSpecImplementationFunction.Arn
+
+  SpecImplementationQueuedPermission:
+    Type: AWS::Lambda::Permission
+    Condition: ImplementSpecs
+    Properties:
+      FunctionName: !GetAtt FollowSpecImplementationFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt SpecImplementationQueuedRule.Arn
 
 
 Outputs:

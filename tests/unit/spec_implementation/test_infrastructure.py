@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from common.spec_implementation import dispatch, jobs
+from common.spec_implementation import dispatch, jobs, nudge
 from src.handlers.FollowSpecImplementation import function as follow
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -220,7 +220,7 @@ def test_the_schedule_can_wake_this_agent_and_do_nothing_else(template):
             {"Sub": "${AgentRuntime.AgentRuntimeArn}/runtime-endpoint/*"}]}
     assert set(function["Environment"]["Variables"]) == {
         "SPEC_IMPLEMENTATION_ENABLED", "SPEC_IMPLEMENTATION_TICK_RULE_ARN", "SPEC_IMPLEMENTATION_WAKEUP_SECRET_ARN",
-        "AGENT_RUNTIME_ARN"}
+        "SPEC_IMPLEMENTATION_EVENT_SOURCE", "AGENT_RUNTIME_ARN"}
     assert "Events" not in function  # it has no address anyone can call
 
 
@@ -241,7 +241,9 @@ def test_every_resource_of_the_workflow_exists_only_where_it_is_on(mine):
         "FollowSpecImplementationFunction": "AWS::Serverless::Function",
         "FollowSpecImplementationFunctionLogGroup": "AWS::Logs::LogGroup",
         "SpecImplementationTickRule": "AWS::Events::Rule",
-        "SpecImplementationTickPermission": "AWS::Lambda::Permission"}
+        "SpecImplementationTickPermission": "AWS::Lambda::Permission",
+        "SpecImplementationQueuedRule": "AWS::Events::Rule",
+        "SpecImplementationQueuedPermission": "AWS::Lambda::Permission"}
     for name, resource in mine.items():
         assert resource.get("Condition") == "ImplementSpecs", name
 
@@ -303,7 +305,7 @@ def test_no_right_of_the_agent_is_wider_than_it_was(template):
              if condition in ("ImplementSpecs", "ImplementSpecsFromSlack")]
     assert sorted(statement["Sid"] for statement, _ in added) == [
         "SpecImplementationDueRuns", "SpecImplementationIngress", "SpecImplementationNotices",
-        "SpecImplementationRecords", "SpecImplementationWakeup"]
+        "SpecImplementationQueued", "SpecImplementationRecords", "SpecImplementationWakeup"]
     for statement, _ in added:
         assert "*" not in json.dumps(statement), statement["Sid"]
 
@@ -316,6 +318,25 @@ def test_the_tick_is_every_five_minutes_and_is_the_rule_the_function_acts_on(min
     assert named.endswith(":rule/${AWS::StackName}-spec-tick") and rule["Name"] == {"Sub": "${AWS::StackName}-spec-tick"}
     permission = mine["SpecImplementationTickPermission"]["Properties"]
     assert permission["SourceArn"] == {"GetAtt": "SpecImplementationTickRule.Arn"}
+
+
+def test_a_queued_run_wakes_the_same_function_under_this_stack_s_own_name_only(template, mine):
+    """The agent sends it, the rule passes it on and the function takes it: all three by the same name."""
+    name = {"Sub": "${AWS::StackName}.spec-implementation"}
+    rule = mine["SpecImplementationQueuedRule"]["Properties"]
+    assert rule["EventPattern"] == {
+        "account": [{"Ref": "AWS::AccountId"}], "source": [name], "detail-type": [nudge.DETAIL_TYPE]}
+    assert [target["Arn"] for target in rule["Targets"]] == [{"GetAtt": "FollowSpecImplementationFunction.Arn"}]
+    assert "Input" not in json.dumps(rule)
+    assert mine["SpecImplementationQueuedPermission"]["Properties"]["SourceArn"] == {
+        "GetAtt": "SpecImplementationQueuedRule.Arn"}
+
+    agent = template["Resources"]["AgentRuntime"]["Properties"]["EnvironmentVariables"]
+    function = mine["FollowSpecImplementationFunction"]["Properties"]["Environment"]["Variables"]
+    assert agent[nudge.ENV_SOURCE]["If"][1] == name == function[nudge.ENV_SOURCE]
+    [right] = [statement for statement, _ in _statements(template["Resources"]["AgentExecutionRole"])
+               if statement.get("Sid") == "SpecImplementationQueued"]
+    assert right["Action"] == "events:PutEvents" and right["Condition"] == {"StringEquals": {"events:source": name}}
 
 
 def test_records_are_kept(mine):
