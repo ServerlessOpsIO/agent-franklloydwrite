@@ -13,6 +13,7 @@
 ### Session 2026-12-25
 
 - Q: What should happen to spec implementation runs that are still open when the deployment switches from the old implementation App to the shared App? → A: No cutover handling is needed for existing implementation runs because the separate implementation App was never set up.
+- Q: After consolidation, should each GitHub workflow keep its current token permissions, or should both workflows receive the combined permissions of the shared App? → A: Keep each workflow’s existing token permission limits, including any narrower read-only access it already uses.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -43,7 +44,7 @@ As the agent owner, I want to configure one GitHub App so the agent can perform 
 ### Functional Requirements
 
 - **FR-001**: The deployment MUST expose only `GitHubAppClientId` and `GitHubAppPrivateKey` as GitHub App credential inputs and MUST remove `SpecImplementationAppClientId` and `SpecImplementationAppPrivateKey` from the deployment template and active operator guidance.
-- **FR-002**: Basic GitHub interactions and every operation that formerly used the implementation App MUST use the App identified by the shared credential pair, with no fallback to a separate App.
+- **FR-002**: Basic GitHub interactions and every operation that formerly used the implementation App MUST use the App identified by the shared credential pair, with no fallback to a separate App. Each workflow MUST retain its existing token permission limits, including any narrower read-only access it already uses.
 - **FR-003**: Every existing check of the former implementation App client ID and private key MUST be run against the corresponding shared input with the same expected outcome. A missing shared client ID or private key MUST prevent spec implementation from enabling, and the shared private key MUST retain its existing secret protection.
 - **FR-004**: Sharing the App MUST NOT change the default-off behavior, non-credential prerequisites, requester authorization, or repository limits of spec implementation, and MUST NOT grant the runner access to GitHub App credentials.
 - **FR-005**: If GitHub denies an action because the shared App is not installed on the target repository or lacks permission, the affected workflow MUST handle the denial as before, without using another App or relaxing access rules.
