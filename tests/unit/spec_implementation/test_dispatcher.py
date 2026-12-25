@@ -3,7 +3,7 @@
 import pytest
 
 from common.spec_implementation import BLOCKED, Blocked, IMPLEMENTING, QUEUED, WATCHING
-from common.spec_implementation import dispatch, state
+from common.spec_implementation import dispatch, logs, state
 from common.spec_implementation.github import Unavailable
 from src.handlers.FollowSpecImplementation import function as fn
 
@@ -143,7 +143,9 @@ def test_a_blocker_that_escapes_is_recorded_and_the_run_is_not_called_done(workf
     assert workflow.store.load(1001, "specs/a").state == BLOCKED
 
 
-def test_an_unexpected_failure_is_logged_by_kind_only_and_tried_again_later(workflow, monkeypatch, caplog, clock):
+def test_an_unexpected_failure_is_logged_by_kind_only_and_tried_again_later(workflow, monkeypatch, clock):
+    logged = []
+    monkeypatch.setattr(logs, "_sink", lambda event, facts: logged.append((event, facts.get("error"), str(facts))))
     add(workflow, "a")
 
     def broken(wired, run):
@@ -151,8 +153,7 @@ def test_an_unexpected_failure_is_logged_by_kind_only_and_tried_again_later(work
 
     monkeypatch.setattr(dispatch, "HANDLERS", {WATCHING: broken})
     assert dispatch.tick(workflow)["failed"] == 1
-    logged = " ".join(repr(vars(record)) for record in caplog.records)
-    assert "ghs_ABC" not in logged and "'error': 'RuntimeError'" in logged
+    assert ("run_failed", "RuntimeError") in [line[:2] for line in logged] and "ghs_ABC" not in str(logged)
     run = workflow.store.load(1001, "specs/a")
     assert run.due_at == clock() + 60 and run.lease_until is None
 

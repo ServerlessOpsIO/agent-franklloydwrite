@@ -241,7 +241,7 @@ def test_questions_come_to_an_end(workflow, queued, tick, tmp_path, monkeypatch)
 
 def test_a_question_that_could_not_be_answered_may_be_asked_again(workflow, queued, tick, tmp_path, monkeypatch):
     lines = []
-    logs.use(lambda event, facts: lines.append((event, facts)))
+    monkeypatch.setattr(logs, "_sink", lambda event, facts: lines.append((event, facts)))
     held, failed = workflow.store.load, threading.Event()
 
     def load(*target):
@@ -250,10 +250,7 @@ def test_a_question_that_could_not_be_answered_may_be_asked_again(workflow, queu
             raise ConnectionError("SECRET")
         return held(*target)
     monkeypatch.setattr(workflow.store, "load", load)
-    try:
-        answers = conversation(queued, workflow, tick, tmp_path, "for _ in range(2): say('{\"ask\": \"job\"}\\n')")
-    finally:
-        logs.use(None)
+    answers = conversation(queued, workflow, tick, tmp_path, "for _ in range(2): say('{\"ask\": \"job\"}\\n')")
     assert answers[0] == {"error": "unavailable"} and "job" in answers[1]
     assert ("question_failed", "ConnectionError") in [(event, facts.get("error")) for event, facts in lines]
     assert "SECRET" not in str(lines)
