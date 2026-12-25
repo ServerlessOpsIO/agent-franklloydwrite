@@ -6,6 +6,14 @@ FROM public.ecr.aws/docker/library/python:3.14-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
+# What an attempt at implementing a spec needs (sdd-implement, see sandbox.py):
+# Bubblewrap, which keeps a repository's commands apart from the agent, and the
+# programs a repository's skill and tests commonly call. Everything else a
+# repository needs, its own commands fetch into the attempt's folder.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends bubblewrap ca-certificates curl git jq make \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 # The build context is the repository root, where the Pipfile lives. Only the

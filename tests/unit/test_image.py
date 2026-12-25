@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 COMMON = ROOT / "src" / "common" / "common"
 # The parts of the common package the agent uses.
-FOR_THE_AGENT = ("github", "session", "spec_implementation")
+FOR_THE_AGENT = ("github", "session", "spec_implementation", "slack.implementation_notices")
 AGENT = ROOT / "src" / "agent"
 
 # In the image already: the standard library, and what Pipfile's [packages] bring.
@@ -39,7 +39,7 @@ def uses(name):
 def test_what_the_agent_uses_of_the_common_package_needs_nothing_the_image_lacks():
     """It may import the standard library, itself, and packages the image has."""
     for part in FOR_THE_AGENT:
-        for path in (COMMON / part).rglob("*.py"):
+        for path in [*(COMMON / part).rglob("*.py"), *COMMON.glob(part.replace(".", "/") + ".py")]:
             for name in imports(path):
                 top = name.split(".")[0]
                 allowed = top in sys.stdlib_module_names or top in IN_THE_IMAGE or uses(name)
@@ -57,3 +57,18 @@ def test_the_agent_uses_nothing_else_of_the_common_package():
 def test_the_two_packages_the_image_needs_are_declared():
     pipfile = (ROOT / "Pipfile").read_text().split("[dev-packages]")[0]
     assert "pyjwt" in pipfile and "cryptography" in pipfile
+
+
+def test_the_image_has_what_an_attempt_is_kept_apart_with():
+    """And the agent is an ordinary user in it, so that a sandbox it makes gains no rights."""
+    dockerfile = (AGENT / "Dockerfile").read_text()
+    installed = dockerfile.split("--no-install-recommends", 1)[1].split("\\", 1)[0].split()
+    assert {"bubblewrap", "ca-certificates", "git"} <= set(installed)
+    assert dockerfile.index("USER agent") < dockerfile.index("CMD ")
+    assert "setuid" not in dockerfile and "chmod" not in dockerfile and "--privileged" not in dockerfile
+
+
+def test_the_untrusted_side_is_in_the_agent_s_image_and_there_is_no_other():
+    ignored = (ROOT / ".dockerignore").read_text()
+    assert "spec_runner" not in ignored and (AGENT / "attempt" / "work.py").is_file()
+    assert [path.parent.name for path in (ROOT / "src").rglob("Dockerfile")] == ["agent"]

@@ -1,6 +1,6 @@
 """Opening the run's pull request, once, and recording it on the issue.
 
-Review opens only on receipts, never on a runner's word alone:
+Review opens only on receipts, never on an attempt's word alone:
 
 - the run holds an accepted, validated completion;
 - every commit of the run is confirmed on the branch, and none is half
@@ -111,6 +111,21 @@ def open_pull(workflow, run, hub):
 # --- milestones on the issue ------------------------------------------------------
 
 
+def owe(run, kind, head, detail, now, reason="interrupted"):
+    """Keep on the run that a milestone is still to be posted on the issue. Return what is kept of it.
+
+    For a caller that saves it together with what the milestone is about: cut
+    off before `report` has posted it, the next look still does.
+    """
+    step = journals.step_of(kind, head)
+    held = next((held for held in run.unreported if held.get("step") == step), None)
+    if held is None:
+        held = {"kind": kind, "head": head, "step": step, "at": now, "told": False, "detail": dict(detail or {})}
+        run.unreported.append(held)
+    held["reason"] = reason
+    return held
+
+
 def report(workflow, run, hub, kind, head=None, detail=None):
     """Post one milestone on the issue, once. Return whether it is confirmed there.
 
@@ -134,12 +149,7 @@ def report(workflow, run, hub, kind, head=None, detail=None):
     if failed.reason == LEASE_LOST:
         raise Conflict()
     logs.outcome("milestone_unreported", run, milestone=kind, reason=failed.reason)
-    held = next((held for held in run.unreported if held.get("step") == step), None)
-    if held is None:
-        held = {"kind": kind, "head": head, "step": step, "reason": failed.reason, "at": workflow.clock(),
-                "told": False, "detail": dict(detail or {})}
-        run.unreported.append(held)
-    held["reason"] = failed.reason
+    held = owe(run, kind, head, detail, workflow.clock(), failed.reason)
     workflow.store.save(run)
     if not held["told"] and workflow.tell(run, "milestone_unreported", milestone=kind, reason=failed.reason,
                                           pull=(run.pr or {}).get("url")):

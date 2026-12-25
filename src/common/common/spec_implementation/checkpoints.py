@@ -1,6 +1,6 @@
-"""Taking a runner's result as a unit of work that may be published.
+"""Taking an attempt's result as a unit of work that may be published.
 
-A runner ran a repository's own code, so what it reports is a claim. Before
+An attempt ran a repository's own code, so what it reports is a claim. Before
 any of it is published, the claim is checked here against what the
 coordinator itself knows:
 
@@ -91,7 +91,7 @@ def refused(path, protected=()):
 
 
 def read(data):
-    """Return {path: bytes, or None to remove} from a runner's artifact. Raises Blocked.
+    """Return {path: bytes, or None to remove} from an attempt's artifact. Raises Blocked.
 
     The form is `{"version": 1, "changes": [{"path", "content": <base64>} | {"path", "delete": true}]}`,
     with nothing else in an entry and no path twice.
@@ -270,7 +270,7 @@ def commit(unit, job):
 
 
 def acknowledgement(job, record):
-    """Return what a runner is told of a published unit: the commit to build on, and the tasks it holds."""
+    """Return what an attempt is told of a published unit: the commit to build on, and the tasks it holds."""
     return {"job_id": job["job_id"], "order": record["order"], "sha": record["created_sha"],
             "parent": record["expected_parent"], "task_ids": list(record["task_ids"]),
             "status": record["status"], "digest": record["artifact_digest"], "claimed": list(record["claimed"])}

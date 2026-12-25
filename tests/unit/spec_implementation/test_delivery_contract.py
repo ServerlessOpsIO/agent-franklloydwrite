@@ -8,8 +8,8 @@ import pytest
 
 from common.spec_implementation import BLOCKED, IMPLEMENTING, WATCHING
 from common.spec_implementation import journal as journals
-from conftest import (BOT, BRANCH, ISSUE, SLUG, SPEC_DIR, TASKS_MD, blocked, checkpoint, complete, first_group,
-                      marked, second_group, send)
+from conftest import (BOT, BRANCH, ISSUE, SLUG, SPEC_DIR, TASKS_MD, blocked, checkpoint, complete, first_group, marked,
+                      second_group, send, taken)
 
 REFS = f"/repos/{SLUG}/git/refs"
 PULLS = f"/repos/{SLUG}/pulls"
@@ -38,9 +38,9 @@ def stopped_at(workflow):
 
 def test_each_task_group_is_one_commit_that_names_its_tasks(workflow, begun, github):
     main = github.branches["main"]
-    (first, a), (second, b) = send(begun, one(), two())
+    a, b = send(begun, one(), two())
 
-    assert (first, second) == (200, 200)
+    assert taken(a) and taken(b)
     history = published(github)
     assert [commit["author"] for commit in history] == [BOT, BOT]
     assert "T001" in history[0]["message"] and "T002" not in history[0]["message"]
@@ -93,9 +93,9 @@ def test_the_pull_request_opens_only_after_all_of_it_is_pushed(workflow, begun, 
     send(begun, one(), two())
     assert github.open_pulls() == [] and "pr_opened" not in notices.codes()
 
-    [(status, answer)] = send(begun, complete())
+    [answer] = send(begun, complete())
 
-    assert status == 200 and answer["ack"]["sha"] == github.branches[BRANCH]
+    assert taken(answer) and answer["ack"]["sha"] == github.branches[BRANCH]
     [pull] = github.open_pulls()
     assert (pull["base"], pull["head"], pull["user"]) == ("main", BRANCH, BOT)
     assert f"#{ISSUE}" in pull["body"] and SPEC_DIR in pull["body"]
@@ -153,9 +153,9 @@ def test_changes_made_after_the_last_task_are_a_commit_that_follows_that_task_gr
 
 def test_completion_with_planned_tasks_unfinished_is_not_completion(workflow, begun, github, notices):
     send(begun, one())
-    [(status, answer)] = send(begun, complete())
+    [answer] = send(begun, complete())
 
-    assert status == 409 and answer["blocker"]["reason"] == "tasks_unfinished"
+    assert answer["blocker"]["reason"] == "tasks_unfinished"
     assert stopped_at(workflow) == ("validate", "tasks_unfinished")
     assert github.open_pulls() == [] and len(github.history(BRANCH)) == 1
     assert notices.codes() == ["started", "blocked"]
@@ -175,9 +175,9 @@ def test_task_evidence_that_contradicts_the_plan_publishes_nothing(workflow, beg
     changes = {"src/cart.py": "TOTAL = 1\n"}
     if marked is not None:
         changes[TASKS_MD] = marked
-    [(status, answer)] = send(begun, checkpoint(claimed, changes))
+    [answer] = send(begun, checkpoint(claimed, changes))
 
-    assert status == 409 and answer["blocker"]["reason"] == reason
+    assert answer["blocker"]["reason"] == reason
     assert stopped_at(workflow) == ("checkpoint", reason)
     assert github.history(BRANCH) == [] and github.open_pulls() == []
     assert the_run(workflow).commits == []
@@ -186,15 +186,15 @@ def test_task_evidence_that_contradicts_the_plan_publishes_nothing(workflow, beg
 def test_a_task_that_was_done_cannot_be_marked_undone(workflow, begun, github):
     send(begun, one())
     undone = tasks("T002")  # T001, already published as done, is open again
-    [(status, _)] = send(begun, checkpoint(["T002"], {"src/receipt.py": "RECEIPT = True\n", TASKS_MD: undone}))
+    [answer] = send(begun, checkpoint(["T002"], {"src/receipt.py": "RECEIPT = True\n", TASKS_MD: undone}))
 
-    assert status == 409 and stopped_at(workflow) == ("checkpoint", "task_unmarked")
+    assert not taken(answer) and stopped_at(workflow) == ("checkpoint", "task_unmarked")
     assert len(github.history(BRANCH)) == 1
 
 
 def test_a_task_group_with_nothing_changed_is_not_a_task_group(workflow, begun, github):
-    [(status, _)] = send(begun, checkpoint(["T001"], {}))
-    assert status == 409 and stopped_at(workflow) == ("checkpoint", "no_changes")
+    [answer] = send(begun, checkpoint(["T001"], {}))
+    assert not taken(answer) and stopped_at(workflow) == ("checkpoint", "no_changes")
     assert github.history(BRANCH) == []
 
 
@@ -202,9 +202,9 @@ def test_without_a_task_baseline_no_work_is_taken(workflow, begun, github):
     run = the_run(workflow)
     run.planned_task_ids = []  # as when the Plan was waved through with no readable tasks
     workflow.store.save(run)
-    [(status, _)] = send(begun, one())
+    [answer] = send(begun, one())
 
-    assert status == 409 and stopped_at(workflow) == ("checkpoint", "no_task_baseline")
+    assert not taken(answer) and stopped_at(workflow) == ("checkpoint", "no_task_baseline")
     assert github.history(BRANCH) == []
 
 
@@ -213,9 +213,9 @@ def test_without_a_task_baseline_no_work_is_taken(workflow, begun, github):
     lambda: complete(validation={"passed": False}),
 ])
 def test_work_that_failed_its_validation_is_not_published_and_not_completion(workflow, begun, github, step):
-    [(status, answer)] = send(begun, step())
+    [answer] = send(begun, step())
 
-    assert status == 409 and answer["blocker"]["reason"] == "validation_failed"
+    assert answer["blocker"]["reason"] == "validation_failed"
     assert stopped_at(workflow) == ("validate", "validation_failed")
     assert github.history(BRANCH) == [] and github.open_pulls() == []
 
@@ -237,15 +237,15 @@ def test_the_command_s_own_blocker_after_some_work_keeps_what_was_published(work
 def test_a_rejected_push_stops_there_and_no_pull_request_is_opened(workflow, begun, github, notices, status):
     send(begun, one())
     github.fail(f"PATCH {REFS}", status=status)
-    [(answered, answer)] = send(begun, two())
+    [answer] = send(begun, two())
 
-    assert answered == 409 and answer["blocker"]["step"] == "push"
+    assert answer["blocker"]["step"] == "push"
     assert stopped_at(workflow) == ("push", "refused")
     run = the_run(workflow)
     assert len(run.commits) == 1 and run.branch["recorded_head"] == github.branches[BRANCH]
     assert len(github.history(BRANCH)) == 1  # the second commit is on no branch
-    # The job is over: nothing more is taken from its runner, and so nothing can be called complete.
-    assert send(begun, complete())[0][0] == 409
+    # The job is over: nothing more is taken from its attempt, and so nothing can be called complete.
+    assert send(begun, complete()) == [{"error": "finished"}]
     assert github.open_pulls() == [] and journals.PR_OPENED not in the_run(workflow).milestones
     told = notices.sent[-1]
     assert told[1] == "blocked" and (told[2]["step"], told[2]["commits"]) == ("push", 1)
@@ -256,9 +256,9 @@ def test_a_rejected_push_stops_there_and_no_pull_request_is_opened(workflow, beg
 def test_a_pull_request_that_cannot_be_opened_is_reported_and_no_milestone_is_claimed(workflow, begun, github, notices):
     send(begun, one(), two())
     github.fail(f"POST {PULLS}", status=403)
-    [(status, answer)] = send(begun, complete())
+    [answer] = send(begun, complete())
 
-    assert status == 409 and answer["blocker"]["step"] == "pull_request"
+    assert answer["blocker"]["step"] == "pull_request"
     assert stopped_at(workflow) == ("pull_request", "refused")
     run = the_run(workflow)
     assert run.pr is None and github.open_pulls() == []
@@ -273,9 +273,9 @@ def test_an_open_pull_request_whose_issue_comment_fails_is_still_followed_and_th
         workflow, begun, github, notices, tick, clock):
     send(begun, one(), two())
     github.fail(f"POST {COMMENTS}", status=403)
-    [(status, _)] = send(begun, complete())
+    [answer] = send(begun, complete())
 
-    assert status == 200 and len(github.open_pulls()) == 1
+    assert taken(answer) and len(github.open_pulls()) == 1
     run = the_run(workflow)
     assert run.state == WATCHING and run.due_at is not None  # following the checks is not put off
     assert journals.PR_OPENED not in run.milestones
@@ -299,14 +299,14 @@ def test_an_open_pull_request_whose_issue_comment_fails_is_still_followed_and_th
 
 
 def test_the_runner_takes_the_coordinator_s_acknowledgement_for_the_unit_it_sent(workflow, begun, github):
-    from src.spec_runner import checkpoint as runner_side
+    from attempt import checkpoint as its_side
     main, job_id = github.branches["main"], the_run(workflow).job["job_id"]
-    (_, a), (_, b), (_, c) = send(begun, one(), two(), complete())
+    a, b, c = send(begun, one(), two(), complete())
 
-    first = runner_side.acknowledged(a["ack"], job_id, main, "checkpoint")
-    second = runner_side.acknowledged(b["ack"], job_id, first, "checkpoint")
+    first = its_side.acknowledged(a["ack"], job_id, main, "checkpoint")
+    second = its_side.acknowledged(b["ack"], job_id, first, "checkpoint")
     assert second == github.branches[BRANCH] and first == github.commits[second]["parents"][0]
     # A completion that changes nothing more is acknowledged at the head it found.
-    assert runner_side.acknowledged(c["ack"], job_id, second, "validated_complete") == second
+    assert its_side.acknowledged(c["ack"], job_id, second, "validated_complete") == second
     # And one unit's acknowledgement is not another's.
-    assert runner_side.acknowledged(a["ack"], job_id, first, "checkpoint") is None
+    assert its_side.acknowledged(a["ack"], job_id, first, "checkpoint") is None

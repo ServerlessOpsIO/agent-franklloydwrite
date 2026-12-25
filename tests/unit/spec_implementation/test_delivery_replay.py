@@ -13,7 +13,7 @@ from common.spec_implementation import BLOCKED, IMPLEMENTING, WATCHING, Blocked
 from common.spec_implementation import journal as journals
 from common.spec_implementation.state import LEASE_SECONDS
 from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, RESUME, SLUG, SPEC_DIR, TASKS_MD, checkpoint, complete,
-                      first_group, marked, second_group, send)
+                      first_group, marked, second_group, send, taken)
 
 REFS = f"/repos/{SLUG}/git/refs"
 REF = f"/repos/{SLUG}/git/ref/heads/"
@@ -54,9 +54,9 @@ def resume(workflow, requester, tick):
 
 def test_a_push_that_was_accepted_and_not_answered_is_confirmed_and_not_repeated(workflow, begun, github):
     github.fail(f"PATCH {REFS}", applied=True)
-    [(status, answer)] = send(begun, first_group())
+    [answer] = send(begun, first_group())
 
-    assert status == 200 and answer["ack"]["sha"] == github.branches[BRANCH]
+    assert taken(answer) and answer["ack"]["sha"] == github.branches[BRANCH]
     assert len(github.history(BRANCH)) == 1 and made(github, "PATCH", REFS) == 1
     [commit] = the_run(workflow).commits
     assert commit["publication_status"] == "confirmed" and commit["created_sha"] == github.branches[BRANCH]
@@ -64,13 +64,13 @@ def test_a_push_that_was_accepted_and_not_answered_is_confirmed_and_not_repeated
 
 def test_a_commit_that_was_not_answered_for_is_asked_for_again_and_published_once(workflow, begun, github):
     github.fail(f"POST {COMMITS}", applied=True)
-    [(status, answer)] = send(begun, first_group())
+    [answer] = send(begun, first_group())
     # Taken, and not yet published: no branch was moved, and the runner holds the command.
-    assert (status, answer) == (200, {"ack": None})
+    assert answer == {"ack": None}
     assert the_run(workflow).state == IMPLEMENTING and github.history(BRANCH) == []
 
-    [(status, answer)] = send(begun, first_group())
-    assert status == 200 and answer["ack"]["task_ids"] == ["T001"]
+    [answer] = send(begun, first_group())
+    assert taken(answer) and answer["ack"]["task_ids"] == ["T001"]
     assert len(github.history(BRANCH)) == 1 and len(the_run(workflow).commits) == 1
 
 
@@ -78,9 +78,9 @@ def test_a_push_whose_outcome_cannot_be_learned_stops_and_a_resume_confirms_it_w
         workflow, begun, github, requester, tick, notices):
     github.fail(f"PATCH {REFS}", applied=True)
     github.fail(f"GET {REF}", status=503, after=1)  # the look before the push is answered; the one after is not
-    [(status, answer)] = send(begun, first_group())
+    [answer] = send(begun, first_group())
 
-    assert status == 409 and answer["blocker"]["step"] == "push"
+    assert answer["blocker"]["step"] == "push"
     assert stopped_at(workflow) == ("push", "unreadable")
     # GitHub has the commit, but nothing claims so until it is confirmed.
     assert len(github.history(BRANCH)) == 1 and the_run(workflow).commits == []
@@ -96,17 +96,17 @@ def test_a_push_whose_outcome_cannot_be_learned_stops_and_a_resume_confirms_it_w
 
     # A new job goes on from there, on top of what was published.
     runner = workflow.runner
-    assert runner.invoke()[0] == 200 and runner.job()["checkout_sha"] == github.branches[BRANCH]
-    assert send(runner, second_group(), complete())[-1][0] == 200
+    assert taken(runner.invoke()) and runner.job()["checkout_sha"] == github.branches[BRANCH]
+    assert taken(send(runner, second_group(), complete())[-1])
     assert len(github.history(BRANCH)) == 2 and len(github.open_pulls()) == 1
 
 
 def test_a_pull_request_that_was_opened_and_not_answered_for_is_found_and_not_opened_twice(workflow, begun, github):
     send(begun, first_group(), second_group())
     github.fail(f"POST {PULLS}", applied=True)
-    [(status, _)] = send(begun, complete())
+    [answer] = send(begun, complete())
 
-    assert status == 200 and made(github, "POST", PULLS) == 1
+    assert taken(answer) and made(github, "POST", PULLS) == 1
     [pull] = github.open_pulls()
     run = the_run(workflow)
     assert run.pr["number"] == pull["number"] and run.state == WATCHING
@@ -127,9 +127,9 @@ def test_a_pull_request_whose_creation_is_uncertain_stops_and_a_resume_opens_it_
         workflow, begun, github, requester, tick):
     send(begun, first_group(), second_group())
     github.fail(f"POST {PULLS}", status=502)
-    [(status, _)] = send(begun, complete())
+    [answer] = send(begun, complete())
 
-    assert status == 409 and stopped_at(workflow) == ("pull_request", "unconfirmed")
+    assert not taken(answer) and stopped_at(workflow) == ("pull_request", "unconfirmed")
     assert github.open_pulls() == [] and marks(github, workflow, journals.PR_OPENED) == []
     launched, commits = len(begun.launched), github.history(BRANCH)
 
@@ -148,10 +148,10 @@ def test_a_pull_request_that_could_not_be_opened_yet_is_opened_by_the_scheduled_
         workflow, begun, github, tick, clock):
     send(begun, first_group(), second_group())
     github.fail(f"GET {PULLS}", status=503)  # GitHub cannot say which pull requests exist
-    [(status, answer)] = send(begun, complete())
+    [answer] = send(begun, complete())
 
     # All of the work is pushed, and that is acknowledged. Review is not open yet, and nothing says it is.
-    assert status == 200 and answer["ack"]["sha"] == github.branches[BRANCH]
+    assert taken(answer) and answer["ack"]["sha"] == github.branches[BRANCH]
     run = the_run(workflow)
     assert run.state == IMPLEMENTING and run.pr is None and github.open_pulls() == []
 
@@ -166,10 +166,10 @@ def test_a_pull_request_that_could_not_be_opened_yet_is_opened_by_the_scheduled_
 
 def test_the_same_result_sent_twice_is_published_once_and_acknowledged_the_same(workflow, begun, github):
     main = github.branches["main"]
-    [(_, first)] = send(begun, first_group())
-    [(status, again)] = send(begun, first_group(expected_parent=main))
+    [first] = send(begun, first_group())
+    [again] = send(begun, first_group(expected_parent=main))
 
-    assert status == 200 and again["ack"] == first["ack"]
+    assert again["ack"] == first["ack"]
     assert len(github.history(BRANCH)) == 1 and len(the_run(workflow).commits) == 1
     assert made(github, "POST", COMMITS) == 1
 
@@ -178,18 +178,18 @@ def test_a_unit_sent_without_the_last_acknowledgement_is_not_published(workflow,
     main = github.branches["main"]
     send(begun, first_group())
     # The runner did not take the acknowledgement's commit as its parent: it built on what was there before.
-    [(status, _)] = send(begun, second_group(expected_parent=main))
+    [answer] = send(begun, second_group(expected_parent=main))
 
-    assert status == 409 and stopped_at(workflow) == ("checkpoint", "stale_parent")
+    assert not taken(answer) and stopped_at(workflow) == ("checkpoint", "stale_parent")
     assert len(github.history(BRANCH)) == 1 and github.open_pulls() == []
 
 
 def test_nothing_is_taken_from_a_job_that_is_over(workflow, begun, github):
     send(begun, first_group(), second_group(), complete())
     writes = github.writes()
-    [(status, answer)] = send(begun, complete())
+    [answer] = send(begun, complete())
 
-    assert (status, answer) == (409, {"error": "finished"})
+    assert answer == {"error": "finished"}
     assert github.writes() == writes and len(github.open_pulls()) == 1
 
 
@@ -212,17 +212,17 @@ def test_ticks_after_review_opened_repeat_nothing(workflow, begun, github, tick,
 def test_a_worker_that_no_longer_holds_the_run_moves_no_branch(workflow, begun, github, monkeypatch, clock):
     holds = workflow.store.holds
     monkeypatch.setattr(workflow.store, "holds", lambda run: False)
-    [(status, answer)] = send(begun, first_group())
+    [answer] = send(begun, first_group())
 
     # Another worker has the run. This one writes nothing a person could see and stops nothing.
-    assert (status, answer) == (423, {"error": "busy"})
+    assert answer == {"error": "busy"}
     assert made(github, "PATCH", REFS) == 0 and github.history(BRANCH) == []
     assert the_run(workflow).state == IMPLEMENTING
 
     monkeypatch.setattr(workflow.store, "holds", holds)
     clock.advance(LEASE_SECONDS + 1)
-    [(status, answer)] = send(begun, first_group())
-    assert status == 200 and answer["ack"]["sha"] == github.branches[BRANCH]
+    [answer] = send(begun, first_group())
+    assert taken(answer) and answer["ack"]["sha"] == github.branches[BRANCH]
     # What was prepared is finished, not made a second time.
     assert made(github, "POST", COMMITS) == 1 and made(github, "PATCH", REFS) == 1
     assert len(github.history(BRANCH)) == 1 and len(the_run(workflow).commits) == 1
@@ -234,10 +234,10 @@ def test_the_runner_of_a_job_that_was_replaced_can_publish_nothing(workflow, beg
     github.fail(f"PATCH {REFS}", status=403)
     send(begun, second_group())
     resume(workflow, requester, tick)
-    assert len(begun.launched) == 2 and begun.invoke()[0] == 200
+    assert len(begun.launched) == 2 and taken(begun.invoke())
 
-    [(status, answer)] = send(begun, second_group(token=old))
-    assert (status, answer) == (409, {"error": "wrong_job"})
+    [answer] = send(begun, second_group(job_id=old))
+    assert answer == {"error": "wrong_job"}
     assert len(github.history(BRANCH)) == 1
 
 
@@ -248,9 +248,9 @@ def test_a_branch_someone_else_moved_is_not_written_to(workflow, begun, github):
     send(begun, first_group())
     theirs = github.push(BRANCH, {"src/other.py": "X = 1\n"}, author="a-person")
     writes = github.writes()
-    [(status, _)] = send(begun, second_group())
+    [answer] = send(begun, second_group())
 
-    assert status == 409 and stopped_at(workflow) == ("branch", "diverged")
+    assert not taken(answer) and stopped_at(workflow) == ("branch", "diverged")
     assert github.branches[BRANCH] == theirs and github.writes() == writes
     assert github.open_pulls() == []
 
@@ -258,18 +258,18 @@ def test_a_branch_someone_else_moved_is_not_written_to(workflow, begun, github):
 def test_a_branch_moved_before_review_opens_gets_no_pull_request(workflow, begun, github):
     send(begun, first_group(), second_group())
     github.push(BRANCH, {"src/other.py": "X = 1\n"}, author="a-person")
-    [(status, _)] = send(begun, complete())
+    [answer] = send(begun, complete())
 
-    assert status == 409 and stopped_at(workflow) == ("branch", "diverged")
+    assert not taken(answer) and stopped_at(workflow) == ("branch", "diverged")
     assert github.open_pulls() == [] and marks(github, workflow, journals.PR_OPENED) == []
 
 
 def test_a_pull_request_someone_else_opened_from_the_branch_is_not_adopted(workflow, begun, github):
     send(begun, first_group(), second_group())
     github.add_pull(77, head=BRANCH, user="a-person")
-    [(status, _)] = send(begun, complete())
+    [answer] = send(begun, complete())
 
-    assert status == 409 and stopped_at(workflow) == ("pull_request", "not_owned")
+    assert not taken(answer) and stopped_at(workflow) == ("pull_request", "not_owned")
     assert the_run(workflow).pr is None and made(github, "POST", PULLS) == 0
     assert marks(github, workflow, journals.PR_OPENED) == []
 
@@ -297,10 +297,10 @@ def test_a_change_to_a_path_outside_what_is_allowed_publishes_none_of_the_unit(w
                                                                               reason):
     workflow.protected = ("infra/", "CODEOWNERS")  # what this deployment adds to what is never written
     writes = github.writes()
-    [(status, answer)] = send(begun, checkpoint(["T001"], {
+    [answer] = send(begun, checkpoint(["T001"], {
         path: text, "src/cart.py": "TOTAL = 1\n", TASKS_MD: marked("T001")}))
 
-    assert status == 409 and answer["blocker"]["reason"] == reason
+    assert answer["blocker"]["reason"] == reason
     assert stopped_at(workflow) == ("checkpoint", reason)
     assert github.writes() == writes  # not even the unit's other files
     assert github.history(BRANCH) == []
@@ -308,17 +308,10 @@ def test_a_change_to_a_path_outside_what_is_allowed_publishes_none_of_the_unit(w
 
 def test_a_path_that_only_begins_like_a_protected_one_is_allowed(workflow, begun, github):
     workflow.protected = ("infra/", "CODEOWNERS")
-    [(status, _)] = send(begun, checkpoint(["T001"], {
+    [answer] = send(begun, checkpoint(["T001"], {
         "infrastructure.md": "# Notes\n", "docs/CODEOWNERS.md": "# Who\n", ".github/ISSUE_TEMPLATE.md": "# Hi\n",
         TASKS_MD: marked("T001")}))
-    assert status == 200 and len(github.history(BRANCH)) == 1
-
-
-def test_changes_that_are_not_the_ones_the_result_names_are_refused(workflow, begun, github):
-    [(status, answer)] = send(begun, first_group(uploaded=b'{"version": 1, "changes": []}'))
-
-    assert (status, answer) == (400, {"error": "artifact_digest_mismatch"})
-    assert github.history(BRANCH) == [] and the_run(workflow).state == IMPLEMENTING
+    assert taken(answer) and len(github.history(BRANCH)) == 1
 
 
 def entry(path, text="x\n"):

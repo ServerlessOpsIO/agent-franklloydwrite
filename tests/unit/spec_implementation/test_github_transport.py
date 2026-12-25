@@ -1,6 +1,7 @@
 """The workflow's own way to GitHub: what it may ask, and how an answer is read."""
 
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,19 +33,19 @@ def test_the_app_asks_for_its_own_rights_and_the_publisher_s_are_as_they_were(hu
 
 @pytest.fixture
 def deployed(monkeypatch, github, table, clock):
-    """What both coordinator functions are deployed with, and the function's own factory to use it."""
+    """What the agent is deployed with, and its own factory of the workflow that a wake-up uses."""
+    import implementation
     from fake_github import Deployment
-    from src.handlers.FollowSpecImplementation import function as fn
+    from common.spec_implementation import dispatch
     clock.now = time.time()  # the workflow a deployment makes reads the real time
     deployment = Deployment(monkeypatch, github, clock)
     monkeypatch.setenv("GITHUB_ORG", ORG)
     monkeypatch.setenv("SPEC_IMPLEMENTATION_TABLE", "records")
-    monkeypatch.setenv("SPEC_IMPLEMENTATION_ARTIFACT_BUCKET", "artifacts")
     monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", SLUG)
-    monkeypatch.setenv("SPEC_IMPLEMENTATION_BROKER_SECRET_ARN", "arn:broker")
     monkeypatch.setattr(state, "DynamoTable", lambda name: table)
-    monkeypatch.setattr(fn, "_workflow", None)
-    deployment.build, deployment.tick = fn.build, fn.tick
+    monkeypatch.setattr(implementation, "_worker", None)
+    deployment.build = lambda: implementation.worker(SimpleNamespace)  # an attempt is played, where there is one
+    deployment.tick = dispatch.tick
     return deployment
 
 
@@ -90,15 +91,16 @@ def test_a_write_the_app_is_denied_is_refused_and_no_other_app_or_token_is_tried
     (f"POST /repos/{SLUG}/issues/{ISSUE}/comments", "start_comment", ["/git/refs", f"/issues/{ISSUE}/comments"]),
 ])
 def test_a_required_step_github_denies_goes_no_further(deployed, github, requester, denied, step, made):
-    wired, launched = deployed.build(), []
-    wired.launch, wired.notify = lambda *job: launched.append(job), lambda *told: True
+    from conftest import FakeRunner, Notices
+    wired = deployed.build()
+    wired.executor, wired.notify = FakeRunner(github, lambda: wired), Notices()
     assert wired.handle(ISSUE_REQUEST, requester).code == "queued"
     github.fail(on=denied, status=403)
     deployed.tick(wired)
 
     run = wired.store.load(1001, SPEC_DIR)
     assert (run.state, run.blocker["step"], run.blocker["reason"]) == (BLOCKED, step, "refused")
-    assert launched == [] and github.open_pulls() == []
+    assert wired.executor.launched == [] and github.open_pulls() == []
     # The refused write was the last one, it was sent once, and every token asked for was the same.
     assert [path[len(f"/repos/{SLUG}"):] for _, path in github.writes()] == made
     deployed.check_one_app()

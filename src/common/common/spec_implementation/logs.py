@@ -28,9 +28,9 @@ FIELDS = frozenset((
     # which piece of work
     "mode", "job_id", "order", "tasks", "commits", "check", "comment", "milestone",
     # what on GitHub
-    "sha", "head", "pull", "issue", "checks", "required", "optional", "merged",
-    # a runner's request, and a tick's counts
-    "method", "path", "status", "due", "advanced", "deferred", "blocked", "skipped", "failed",
+    "sha", "head", "pull", "issue", "checks", "required", "optional", "merged", "attempts",
+    # a tick's counts
+    "due", "advanced", "deferred", "waiting", "blocked", "skipped", "failed",
 ))
 
 WORD = re.compile(r"^[A-Za-z0-9_.:/#\[\]@-]{1,200}$")

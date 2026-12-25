@@ -300,9 +300,8 @@ repository.
 
 Run **Main**, or merge a change to `main`. The stack then keeps the key in a Secrets
 Manager secret, `GitHubAppKeyStore`, and gives the agent the client ID and that secret's
-address. Only the agent's role may read it and, where implementing specs is turned on, the
-roles of that workflow's two coordinator functions. FrankLloydWrite offers to publish at the
-end of the next session. Deploying does not turn on implementing specs.
+address. Only the agent's role may read it. FrankLloydWrite offers to publish at the end of
+the next session. Deploying does not turn on implementing specs.
 
 ## Where the key is, and replacing it
 
@@ -310,12 +309,12 @@ end of the next session. Deploying does not turn on implementing specs.
 | --- | --- |
 | GitHub secret `X_GITHUB_APP_PRIVATE_KEY_B64` | The only place it is put by hand |
 | Stack parameter `GitHubAppPrivateKey` | Hidden (`NoEcho`); passed by the deployment |
-| Secrets Manager secret `GitHubAppKeyStore` | What the agent, and the coordinator functions where they exist, read, at most once in five minutes |
+| Secrets Manager secret `GitHubAppKeyStore` | What the agent reads, at most once in five minutes |
 
-None of them keeps the key or a token anywhere but in memory. With the key they sign a
-proof that lasts a few minutes, and exchange it for a token that lasts an hour and is
-narrowed to one repository and one task's permissions. The runner that implements a spec is
-given neither.
+The agent keeps the key and its tokens in memory only. With the key it signs a proof that
+lasts a few minutes, and exchanges it for a token that lasts an hour and is narrowed to one
+repository and one task's permissions. A repository's own command, which runs in a sandbox
+when a spec is implemented, is given neither.
 
 **To replace the key**, which both uses share:
 

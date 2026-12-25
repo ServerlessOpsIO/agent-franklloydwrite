@@ -1,6 +1,6 @@
 """Publishing one accepted unit: one commit, pushed and confirmed, before anything else is made.
 
-The runner proposes; this is the only place a commit of the implementation
+The attempt proposes; this is the only place a commit of the implementation
 is made. It takes a unit that `checkpoints.accept` passed and nothing else.
 
 In order:
@@ -96,6 +96,8 @@ def publish(workflow, run, hub, unit, job):
     try:
         sha = hub.create_commit(parent, message, unit.changes)
     except Refused as refused:
+        if refused.reason == "no_changes":  # written anew, and all of it as it was
+            raise Blocked(checkpoints.STEP, "no_changes") from None
         raise Blocked(COMMIT, "refused", why=refused.reason) from None
     except Uncertain:
         raise Unavailable("unavailable") from None  # nothing a person could see was made

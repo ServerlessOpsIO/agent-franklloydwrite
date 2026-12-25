@@ -39,6 +39,7 @@ from claude_agent_sdk import (
 )
 from starlette.responses import JSONResponse
 
+import direct_execution
 import implementation
 import loader
 import memory
@@ -46,6 +47,7 @@ import prompt as prompts
 from common.session import record as rec
 from common.session import tools as session_tools
 from common.session.tools import CHANNEL_THREAD, DIRECT_MESSAGE, Turn
+from common.spec_implementation import wakeup
 
 
 def _require_env(name):
@@ -478,11 +480,52 @@ async def _handle(session_id, actor_id, payload, prompt, log, now):
     return reply
 
 
+def _model_key():
+    """Return the key an attempt's calls to the model are made with, outside the attempt, or None."""
+    try:
+        return api_key() or os.environ.get("ANTHROPIC_API_KEY")
+    except ModelFailed:
+        return None
+
+
+def _executor():
+    """Return what makes attempts at implementing a spec, in this session."""
+    return direct_execution.Executor(MODEL_ID, _model_key, app)
+
+
+async def _wake(payload, session_id, request_id, started):
+    """Answer the schedule's call: how much was due and what became of it, and nothing else.
+
+    AgentCore is told that this session is at work, so that it is not put away
+    under a tick that takes longer than its caller waits.
+    """
+    record = {"requestId": request_id, "sessionId": session_id, "route": "wakeup"}
+    task = app.add_async_task("sdd-implement wake-up")
+    try:
+        counts = await asyncio.to_thread(implementation.wake, payload, session_id, _executor)
+    except wakeup.Refused as refused:
+        record["outcome"] = refused.reason
+        _log_request(record, started)
+        return JSONResponse({"kind": "wakeup_refused", "requestId": request_id}, status_code=403)
+    except Exception as error:  # Its text may quote what GitHub or a repository said.
+        record["outcome"], record["errorType"] = "error", type(error).__name__
+        _log_request(record, started)
+        return JSONResponse({"kind": "error", "requestId": request_id}, status_code=500)
+    finally:
+        app.complete_async_task(task)
+    record["outcome"] = "looked"
+    _log_request(record, started)
+    return {"kind": "wakeup", "counts": counts, "requestId": request_id}
+
+
 @app.entrypoint
 async def invoke(payload, context):
     started = time.monotonic()
     request_id = BedrockAgentCoreContext.get_request_id()
     session_id = getattr(context, "session_id", None)
+    # Settled before anything reads the payload as a message, and never read as one.
+    if wakeup.present(payload):
+        return await _wake(payload, session_id, request_id, started)
     payload = payload if isinstance(payload, dict) else {}
     prompt = payload.get("prompt")
     prompt = prompt.strip() if isinstance(prompt, str) else ""

@@ -10,8 +10,8 @@ import pytest
 
 from common.spec_implementation import BLOCKED, CLOSED, PAUSED, READY, WATCHING
 from common.spec_implementation import journal as journals
-from conftest import (BRANCH, ISSUE, ISSUE_REQUEST, RESUME, SLUG, blocked, correct, correction, head_of, kinds,
-                      marks, restarted, send, the_run)
+from conftest import (BRANCH, ISSUE, ISSUE_REQUEST, RESUME, SLUG, blocked, correct, correction, head_of, kinds, marks,
+                      restarted, send, taken, the_run)
 
 HOUR = 60 * 60
 ACTIONS = 15368  # the app that reports the repository's checks
@@ -37,11 +37,11 @@ def test_pending_checks_are_followed_across_restarts_with_no_further_message(wor
     assert notices.codes() == ["started", "pr_opened"]  # nothing is said while it only waits
 
     # Every process is replaced. What was being followed is in the table, not in anyone's memory.
-    from src.handlers.FollowSpecImplementation import function as fn
+    from common.spec_implementation import dispatch
     again = restarted(workflow)
     github.check(head(github), "build", "success")
     workflow.clock.advance(301)
-    fn.tick(again)
+    dispatch.tick(again)
 
     run = the_run(workflow)
     assert run.state == READY and run.watch["ready_head"] == head(github)
@@ -191,8 +191,8 @@ def test_a_required_failure_gets_one_correction_and_the_new_head_is_what_is_chec
     job = runner.job()
     assert (job["mode"], job["command"], job["checkout_sha"]) == ("ci_correction", "/speckit-implement", before)
     assert job["scope"]["reference"] == {"check": "build"}
-    status, answer = correct(runner)
-    assert status == 200 and answer["ack"]["sha"] == head(github) != before
+    answer = correct(runner)
+    assert taken(answer) and answer["ack"]["sha"] == head(github) != before
 
     run = the_run(workflow)
     last = run.commits[-1]
@@ -229,11 +229,11 @@ def test_a_check_that_still_fails_after_its_correction_is_reported_and_not_tried
     assert "build" in said["body"] and notices.codes()[-1] == "check_unresolved"
 
     # Not on a later look, and not after every process was replaced.
-    from src.handlers.FollowSpecImplementation import function as fn
+    from common.spec_implementation import dispatch
     again = restarted(workflow)
     for _ in range(3):
         workflow.clock.advance(301)
-        fn.tick(again)
+        dispatch.tick(again)
     assert len(corrections(workflow.runner)) == 1 and len(workflow.runner.launched) == 2
     assert len(marks(github, workflow, journals.BLOCKER)) == 1 and notices.codes().count("check_unresolved") == 1
     assert the_run(workflow).state == WATCHING
@@ -269,7 +269,7 @@ def test_a_correction_the_command_cannot_make_is_reported_and_not_tried_again(wo
     github.require("build")
     github.check(head(github), "build", "failure")
     look()
-    assert workflow.runner.invoke()[0] == 200
+    assert taken(workflow.runner.invoke())
     send(workflow.runner, blocked("validate", "tests_failed"))
 
     run = the_run(workflow)
@@ -287,9 +287,9 @@ def test_a_correction_github_refuses_to_take_is_not_published_and_not_tried_agai
     github.check(before, "build", "failure")
     look()
     github.fail(f"PATCH /repos/{SLUG}/git/refs", status=403)
-    status, answer = correct(workflow.runner)
+    answer = correct(workflow.runner)
 
-    assert (status, answer["blocker"]["step"], answer["blocker"]["reason"]) == (409, "push", "refused")
+    assert (answer["blocker"]["step"], answer["blocker"]["reason"]) == ("push", "refused")
     assert head(github) == before and len(corrections(workflow.runner)) == 1
     for _ in range(2):
         look()
@@ -331,9 +331,9 @@ def test_a_correction_for_another_check_than_the_one_that_failed_is_not_publishe
     github.check(head(github), "build", "failure")
     look()
     before = head(github)
-    assert workflow.runner.invoke()[0] == 200
-    [(status, answer)] = send(workflow.runner, correction(reference={"check": "lint"}))
-    assert (status, answer) == (400, {"error": "wrong_scope"}) and head(github) == before
+    assert taken(workflow.runner.invoke())
+    [answer] = send(workflow.runner, correction(reference={"check": "lint"}))
+    assert answer == {"error": "wrong_scope"} and head(github) == before
 
 
 # --- pull requests that are not as they were left ---------------------------------------
@@ -354,6 +354,24 @@ def test_a_closed_pull_request_is_no_longer_followed_and_is_not_called_ready(wor
     writes = github.writes()
     look(HOUR)
     assert github.writes() == writes
+
+
+@pytest.mark.parametrize("merged", [False, True])
+def test_a_check_is_not_corrected_on_a_pull_request_that_was_closed_meanwhile(workflow, opened, github, look, notices,
+                                                                             merged):
+    github.require("build")
+    github.check(head(github), "build", "failure")
+    look()
+    assert taken(workflow.runner.invoke())
+    before = head(github)
+    [pull] = github.open_pulls()
+    pull.update(state="closed", merged=merged)
+    [answer] = send(workflow.runner, correction())
+
+    assert (answer["blocker"]["step"], answer["blocker"]["reason"]) == ("correction", "closed")
+    assert head(github) == before
+    look()
+    assert the_run(workflow).state == CLOSED and notices.codes()[-1] == "closed"
 
 
 def test_a_head_someone_else_pushed_is_reported_and_not_adopted(workflow, opened, github, look, notices):

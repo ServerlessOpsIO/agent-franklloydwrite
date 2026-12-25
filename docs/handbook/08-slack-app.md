@@ -49,6 +49,11 @@ the command is running in a later message, when that is true. If something stand
 unfinished Plan phase or work that already exists, it says what and shows the exact sentence that answers
 it. That sentence names the spec of the run, and is the only place a spec is written.
 
+When the pull request's required checks have passed, the agent says in the same place that it is ready for
+review. If a correction is pushed after that, it says that the pull request is not ready for now, and later
+that it is ready again. A message that may have been lost is not repeated, so look at the issue if you hear
+nothing: everything is recorded there.
+
 How the workflow is deployed and operated is in
 [its own page](../../src/common/common/spec_implementation/README.md).
 

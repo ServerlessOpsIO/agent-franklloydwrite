@@ -10,7 +10,7 @@ from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING, 
 from common.spec_implementation import journal as journals
 from common.spec_implementation import resolve
 from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, PLAN_PULL, REPO, RESUME,
-                      SHORT_REQUEST, SKILL_PATH, SLUG, SPEC, SPEC_DIR, SPEC_REQUEST, WORK_REQUEST, blocked)
+                      SHORT_REQUEST, SKILL_PATH, SLUG, SPEC, SPEC_DIR, SPEC_REQUEST, WORK_REQUEST, blocked, taken)
 
 
 def the_run(workflow):
@@ -155,7 +155,7 @@ def test_the_start_is_recorded_on_the_issue_before_the_command_is_started(workfl
     assert (job["command"], job["mode"], job["branch"], job["checkout_sha"]) == (
         "/speckit-implement", "implementation", BRANCH, run.main_sha)
 
-    assert workflow.runner.invoke() == (200, {"recorded": True})
+    assert workflow.runner.invoke() == {"recorded": True}
     assert notices.codes() == ["started"]
     context, _, detail = notices.sent[0]
     assert context == requester.reply_context and detail["branch"] == BRANCH and detail["command"] == "/speckit-implement"
@@ -174,6 +174,7 @@ def test_ticks_and_requests_that_come_twice_start_one_run(workflow, requester, o
     assert len(workflow.runner.launched) == 1 and len(github.issue_comments(ISSUE)) == 1
     assert [path for _, path in github.changes()].count(f"/repos/{SLUG}/git/refs") == 1
     assert the_run(workflow).requester_principal == requester.principal  # the second asker did not take it over
+    assert the_run(workflow).reply_context == requester.reply_context  # and what is told still goes to the first
 
 
 # --- the Plan gate ------------------------------------------------------------
@@ -274,7 +275,7 @@ def interrupted(workflow, tick, requester):
     start(workflow, tick, requester)
     workflow.runner.invoke()
     workflow.runner.will(blocked("validate", "tests_failed"))
-    assert workflow.runner.step()[0] == 200
+    assert taken(workflow.runner.step())
     run = the_run(workflow)
     assert run.state == BLOCKED
     return run
@@ -401,7 +402,7 @@ def test_a_runner_that_cannot_be_started_is_a_blocker_not_a_start(workflow, requ
     workflow.handle(ISSUE_REQUEST, requester)
     tick()
     run = the_run(workflow)
-    assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("launch", "runner_unavailable")
+    assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("launch", "attempt_unavailable")
     assert notices.codes() == ["blocked"] and notices.sent[0][2]["confirmed"] == ["branch", "start_comment"]
 
 

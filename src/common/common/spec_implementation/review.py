@@ -25,7 +25,7 @@ A request is good only as it stands and only while its author may make it:
   `correction_commit`. The comment's text is not kept; the revision is a
   digest of it and of when it was last changed.
 - `verify` reads the one comment again, and its author's right, from GitHub.
-  It is asked before a runner is started for the request, when the runner
+  It is asked before an attempt is started for the request, when the attempt
   fetches what to do, and immediately before the correction is published,
   whether or not the comment changed in between. If the comment is gone, was
   edited, was taken back by its author, or the right cannot be confirmed, the
@@ -44,7 +44,7 @@ from common.spec_implementation.github import MAY_WRITE, Unavailable
 
 # What is kept of a request's progress (`ReviewDirective.application_state`).
 PENDING = "pending"            # a request from someone who may make it, waiting its turn
-EXECUTING = "executing"        # a runner is at work on it
+EXECUTING = "executing"        # an attempt is at work on it
 APPLIED = "applied"            # published, as `correction_commit`
 DISCARDED = "discarded"        # no longer what was asked, or no longer theirs to ask: see `reason`
 UNAUTHORIZED = "unauthorized"  # its author may not ask
@@ -225,10 +225,10 @@ def _job_of(run, record):
 
 
 def discard(run, record, reason, state=DISCARDED):
-    """Drop a request, and with it the work a runner has in hand for it. The caller saves the run."""
+    """Drop a request, and with it the work an attempt has in hand for it. The caller saves the run."""
     job = _job_of(run, record)
     if job is not None:
-        job["finished"] = True  # its runner is no longer heard
+        job["finished"] = True  # its attempt is no longer heard
     record.update(application_state=state, reason=reason)
 
 

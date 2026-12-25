@@ -186,17 +186,66 @@ STEPS = {
     "commit": "making a commit", "checkpoint": "checking the command's changes",
     "validate": "the command's own validation", "correction": "a correction",
     "skill": "finding the repository's command", "checkout": "fetching the repository",
-    "launch": "starting the runner", "invoke": "starting the command", "implement": "the command's work",
+    "launch": "starting the work", "isolation": "keeping the work apart from everything else",
+    "invoke": "starting the command", "implement": "the command's work", "session": "the command's work",
+    "prerequisites": "what the command needs before it starts", "publish": "handing over the command's changes",
 }
 REASONS = {
     "refused": "GitHub refused it", "unreadable": "GitHub could not confirm it",
     "unconfirmed": "GitHub could not confirm it", "missing_command": f"`{TARGET_SKILL}` is not in the repository",
-    "runner_unavailable": "no runner could be started", "runner_timeout": "the runner did not report in time",
+    "attempt_unavailable": "it could not be started here", "time_limit": "the time for it ran out",
+    "interrupted": "it was cut off before it was done",
     "diverged": "the branch is not as this workflow left it", "not_owned": "this workflow did not make it",
     "lease_lost": "another worker took the run over", "in_progress": "another worker was already doing it",
     "unobservable": "GitHub would not let me read them", "missing": "it is no longer there",
     "closed": "it is closed",
+    # what keeps an attempt from being made here
+    "not_installed": "what keeps the work apart is not installed here",
+    "not_available": "the work cannot be kept apart from everything else here",
+    "checkout_unavailable": "the repository's files could not be fetched",
+    "checkout_unreadable": "the repository's files could not be unpacked",
+    "checkout_too_large": "the repository is too large to work on here", "too_large": "it is too large",
+    "missing_job": "the work it was started for is gone", "no_job": "the work it was started for is gone",
+    "skill_missing": f"`{TARGET_SKILL}` is not in the repository",
+    "command_not_loaded": f"`{TARGET_SKILL}` was found and could not be loaded",
+    "not_started": f"`{TARGET_SKILL}` did not start", "not_invoked": f"`{TARGET_SKILL}` was not started",
+    "failed": "it ended with an error",
+    # what is wrong with the changes it proposed
+    "no_changes": "it changed nothing", "nothing_changed": "it changed nothing",
+    "nothing_pushed": "nothing was pushed", "bad_artifact": "the changes could not be read",
+    "too_many_files": "it changed too many files at once",
+    "unsupported_file": "it made something that is not a plain file",
+    "forbidden_path": "it changed a path that may not be changed",
+    "protected_path": "it changed a path this deployment protects",
+    "workflow_file": "it changed the repository's own automation, under `.github/`",
+    "rejected": "the changes were not accepted", "stale_result": "it was done for an earlier state of the branch",
+    "stale_parent": "it was done for an earlier state of the branch",
+    "validation_failed": "it did not pass", "tests_failed": "its tests failed",
+    "not_authorized": "nothing asked for it any more",
+    "bad_reference": "it does not say what it corrects", "tasks_claimed": "it marked tasks it was not asked to do",
+    # what is wrong with the tasks
+    "tasks_missing": "the spec's `tasks.md` is missing", "no_task_baseline": "the spec's `tasks.md` is missing",
+    "tasks_unfinished": "not every planned task is done", "not_complete": "not every planned task is done",
+    "task_ids_changed": "the planned tasks were changed", "task_unmarked": "a finished task was marked unfinished",
+    "task_evidence_mismatch": "the tasks marked done are not the ones it reported",
+    "no_task_attribution": "it does not say which task the changes are for",
+    # pushing
+    "push_unconfirmed": "GitHub could not confirm the last push",
+    "no_acknowledgement": "I could not confirm that they were published",
+    "wrong_acknowledgement": "I could not confirm that they were published",
+    "head_changed": "the branch moved on", "not_as_opened": "the pull request is not as it was opened",
+    # a review request
+    "unauthorized": "the person who asked may not ask for it", "edited": "the request was changed",
+    "withdrawn": "the request was taken back", "superseded": "a later request took its place",
+    "unverifiable": "GitHub could not confirm who asked",
 }
+
+
+def _why(reason):
+    """Return why something stopped. A reason with no words of its own, as a repository's command may give, is named."""
+    if str(reason).startswith("open_"):
+        return f"what keeps the work apart does not hold here (`{reason}`)"
+    return REASONS.get(reason, f"`{reason}`")
 
 
 def _confirmed(names):
@@ -213,7 +262,7 @@ def notice(code, detail):
         step, reason = detail.get("step"), detail.get("reason")
         source = " The repository's command reported it." if detail.get("source") == "skill" else ""
         return (f"The implementation of `{spec}` has stopped at {STEPS.get(step, f'`{step}`')}: "
-                f"{REASONS.get(reason, f'`{reason}`')}.{source}{_confirmed(detail.get('confirmed') or [])} "
+                f"{_why(reason)}.{source}{_confirmed(detail.get('confirmed') or [])} "
                 f"To go on after it is put right, ask again with `{detail.get('again') or PHRASE + ' <issue>'}`.")
     if code == "pr_opened":
         unreported = "" if detail.get("reported") else " I could not record that on the issue yet; I will try again."
@@ -225,6 +274,10 @@ def notice(code, detail):
                 if optional else "")
         return (f"The pull request for `{spec}` is ready for review: {detail.get('pull')}. Its required checks "
                 f"passed, or none are required.{also} I have not merged it and will not.")
+    if code == "withdrawn":
+        return (f"The pull request for `{spec}` is not ready for review for now: {detail.get('pull')}. A correction "
+                "was pushed to it, so its readiness is withdrawn until the correction is verified. I will say here "
+                "when it is ready again.")
     if code == "checks_pending":
         return (f"The required checks of the pull request for `{spec}` ({detail.get('pull')}) have been pending "
                 f"for {detail.get('hours')} hours. I have stopped looking and have not reported it ready. To have "
@@ -240,11 +293,11 @@ def notice(code, detail):
                 "following it.")
     if code == "directive_failed":
         return (f"I could not carry out the review request in comment {detail.get('comment')} on the pull request "
-                f"for `{spec}` ({detail.get('pull')}): {REASONS.get(detail.get('reason'), detail.get('reason'))}. "
+                f"for `{spec}` ({detail.get('pull')}): {_why(detail.get('reason'))}. "
                 "Nothing was changed for it.")
     if code == "milestone_unreported":
         return (f"I could not record `{detail.get('milestone')}` on the issue for `{spec}` "
-                f"({REASONS.get(detail.get('reason'), detail.get('reason'))}). The work itself goes on, and I will "
+                f"({_why(detail.get('reason'))}). The work itself goes on, and I will "
                 "try the issue again.")
     return f"`{spec}`: `{code}`."
 

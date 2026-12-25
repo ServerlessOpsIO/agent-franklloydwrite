@@ -13,14 +13,14 @@ import pytest
 from common.spec_implementation import BLOCKED, READY, WATCHING
 from common.spec_implementation import journal as journals
 from conftest import (BOT, BOT_ID, BRANCH, ISSUE, REQUESTER, REVIEWER, SLUG, STRANGER, WRITER, complete, correct,
-                      correction, head_of, kinds, marks, restarted, send, the_run)
+                      correction, head_of, kinds, marks, restarted, send, taken, the_run)
 
 ASK = "@implementer please add a regression test for the cart total"
 ASKED = "please add a regression test for the cart total"
 MAINTAINER = {"login": "mai", "id": 106}
 ADMIN = {"login": "adi", "id": 107}
 READER = {"login": "eve", "id": 105}
-DISCARDED = (409, {"error": "discarded"})
+DISCARDED = {"error": "discarded"}
 
 
 def pull_of(github):
@@ -71,8 +71,8 @@ def test_an_explicit_request_from_someone_who_may_make_it_is_carried_out(workflo
     job = runner.job()
     assert (job["mode"], job["command"], job["checkout_sha"]) == ("review_correction", "/speckit-implement", before)
     assert job["scope"]["reference"] == {"comment": asked["id"]} and job["scope"]["directive"] == ASKED
-    status, answer = correct(runner)
-    assert status == 200 and answer["ack"]["sha"] == head_of(github) != before
+    answer = correct(runner)
+    assert taken(answer) and answer["ack"]["sha"] == head_of(github) != before
 
     run = the_run(workflow)
     last = run.commits[-1]
@@ -94,7 +94,7 @@ def test_a_request_on_a_line_of_the_change_is_carried_out_too(workflow, people, 
     asked = say(github, WRITER, kind="review")
     look()
     assert workflow.runner.job()["scope"]["reference"] == {"comment": asked["id"]}
-    assert correct(workflow.runner)[0] == 200 and state_of(workflow, asked) == ("applied", None)
+    assert taken(correct(workflow.runner)) and state_of(workflow, asked) == ("applied", None)
 
 
 def test_only_what_was_asked_is_handed_on_and_not_what_was_quoted(workflow, people, github, look):
@@ -118,7 +118,7 @@ def test_requests_are_carried_out_one_at_a_time_in_the_order_they_were_made(work
     look()
     assert len(runner.launched) == 3 and runner.job()["scope"]["reference"] == {"comment": second["id"]}
     assert runner.job()["checkout_sha"] == head_of(github)  # built on the first one's commit
-    assert correct(runner, changes={"README.md": "# A shop, with totals\n"})[0] == 200
+    assert taken(correct(runner, changes={"README.md": "# A shop, with totals\n"}))
     assert [held["correction_reference"] for held in the_run(workflow).commits[-2:]] == [
         {"comment": first["id"]}, {"comment": second["id"]}]
 
@@ -244,11 +244,11 @@ def test_a_request_that_was_carried_out_is_not_carried_out_again(workflow, peopl
     correct(workflow.runner)
     applied = head_of(github)
 
-    from src.handlers.FollowSpecImplementation import function as fn
+    from common.spec_implementation import dispatch
     again = restarted(workflow)
     for _ in range(3):
         clock.advance(301)
-        fn.tick(again)
+        dispatch.tick(again)
     run = the_run(workflow)
     assert len(workflow.runner.launched) == 2 and head_of(github) == applied
     assert [held for held in run.commits if held["correction_reference"] == {"comment": asked["id"]}] == [
@@ -276,7 +276,7 @@ def test_a_request_edited_while_it_is_worked_on_is_discarded_and_asked_afresh(wo
     asked = say(github, WRITER)
     look()
     runner = workflow.runner
-    assert runner.invoke()[0] == 200
+    assert taken(runner.invoke())
     before, first = head_of(github), kept(workflow, asked)["revision"]
     github.edit_comment(asked["id"], "@implementer please rename TOTAL to SUBTOTAL instead")
 
@@ -284,7 +284,7 @@ def test_a_request_edited_while_it_is_worked_on_is_discarded_and_asked_afresh(wo
     look()  # what it says now is a new request, from someone who must still be allowed to make it
     assert len(runner.launched) == 3
     assert runner.job()["scope"]["directive"] == "please rename TOTAL to SUBTOTAL instead"
-    assert correct(runner, changes={"src/cart.py": "SUBTOTAL = 1\n"})[0] == 200
+    assert taken(correct(runner, changes={"src/cart.py": "SUBTOTAL = 1\n"}))
 
     run = the_run(workflow)
     held = run.directives[str(asked["id"])]
@@ -306,12 +306,12 @@ def test_a_request_edited_into_a_remark_is_dropped_and_its_work_with_it(workflow
     asked = say(github, WRITER)
     look()
     runner = workflow.runner
-    assert runner.invoke()[0] == 200
+    assert taken(runner.invoke())
     before = head_of(github)
     github.edit_comment(asked["id"], "@implementer FYI I have done this myself")
     look()  # the scheduled look sees it before the runner reports
 
-    assert send(runner, complete()) == [(409, {"error": "finished"})]  # its runner is no longer heard
+    assert send(runner, complete()) == [{"error": "finished"}]  # its runner is no longer heard
     assert head_of(github) == before and state_of(workflow, asked) == ("discarded", "edited")
     look()
     assert len(runner.launched) == 2
@@ -321,7 +321,7 @@ def test_a_request_deleted_while_it_is_worked_on_is_not_published(workflow, peop
     asked = say(github, WRITER)
     look()
     runner = workflow.runner
-    assert runner.invoke()[0] == 200
+    assert taken(runner.invoke())
     before = head_of(github)
     github.delete_comment(asked["id"])
 
@@ -336,11 +336,11 @@ def test_a_request_deleted_while_it_is_worked_on_is_not_published(workflow, peop
 def test_the_scheduled_look_stops_the_work_on_a_deleted_request(workflow, people, github, look):
     asked = say(github, WRITER)
     look()
-    assert workflow.runner.invoke()[0] == 200
+    assert taken(workflow.runner.invoke())
     github.delete_comment(asked["id"])
     look()
     assert state_of(workflow, asked) == ("discarded", "withdrawn")
-    assert send(workflow.runner, complete()) == [(409, {"error": "finished"})]
+    assert send(workflow.runner, complete()) == [{"error": "finished"}]
 
 
 @pytest.mark.parametrize("words", [
@@ -350,7 +350,7 @@ def test_a_request_its_author_takes_back_is_not_published(workflow, people, gith
     asked = say(github, WRITER)
     look()
     runner = workflow.runner
-    assert runner.invoke()[0] == 200
+    assert taken(runner.invoke())
     before = head_of(github)
     say(github, WRITER, f"@implementer {words}")
 
@@ -364,24 +364,24 @@ def test_a_request_its_author_takes_back_is_not_published(workflow, people, gith
 def test_only_its_author_takes_a_request_back(workflow, people, github, look):
     asked = say(github, WRITER)
     look()
-    assert workflow.runner.invoke()[0] == 200
+    assert taken(workflow.runner.invoke())
     say(github, MAINTAINER, "@implementer never mind")
-    [(status, _)] = send(workflow.runner, correction())
-    assert status == 200 and state_of(workflow, asked) == ("applied", None)
+    [answer] = send(workflow.runner, correction())
+    assert taken(answer) and state_of(workflow, asked) == ("applied", None)
 
 
 def test_what_replaces_a_request_is_asked_afresh(workflow, people, github, look):
     asked = say(github, WRITER)
     look()
     runner = workflow.runner
-    assert runner.invoke()[0] == 200
+    assert taken(runner.invoke())
     say(github, WRITER, "@implementer scratch that")
     instead = say(github, WRITER, "@implementer please rename TOTAL to SUBTOTAL")
     assert send(runner, correction()) == [DISCARDED]
 
     look()
     assert len(runner.launched) == 3 and runner.job()["scope"]["reference"] == {"comment": instead["id"]}
-    assert correct(runner, changes={"src/cart.py": "SUBTOTAL = 1\n"})[0] == 200
+    assert taken(correct(runner, changes={"src/cart.py": "SUBTOTAL = 1\n"}))
     assert state_of(workflow, asked) == ("discarded", "superseded") and state_of(workflow, instead) == ("applied", None)
 
 
@@ -394,7 +394,7 @@ def test_a_right_lost_before_publication_publishes_nothing(workflow, people, git
     asked = say(github, person)
     look()
     runner = workflow.runner
-    assert runner.invoke()[0] == 200
+    assert taken(runner.invoke())
     before, revision = head_of(github), kept(workflow, asked)["revision"]
     if who == "writer":
         github.allow(WRITER, "read")
@@ -417,7 +417,7 @@ def test_a_right_lost_before_publication_publishes_nothing(workflow, people, git
 def test_a_right_that_cannot_be_checked_at_publication_publishes_nothing(workflow, people, github, look):
     asked = say(github, WRITER)
     look()
-    assert workflow.runner.invoke()[0] == 200
+    assert taken(workflow.runner.invoke())
     before = head_of(github)
     github.fail("/collaborators/", status=403, times=50)
     assert send(workflow.runner, correction()) == [DISCARDED] and head_of(github) == before
@@ -438,9 +438,8 @@ def test_a_right_lost_before_the_work_starts_starts_nothing(workflow, people, gi
 def test_the_runner_is_not_handed_a_request_that_is_no_longer_what_was_asked(workflow, people, github, look):
     asked = say(github, WRITER)
     look()
-    token = workflow.runner.launched[-1]
     github.edit_comment(asked["id"], "@implementer please delete the tests")
-    assert workflow.broker.handle("GET", "/job", token, None) == DISCARDED
+    assert workflow.runner.ask("job") == DISCARDED
 
 
 # --- what a request may not do, and what it does to readiness ----------------------------
@@ -450,11 +449,11 @@ def test_a_request_cannot_have_a_workflow_file_written(workflow, people, github,
     asked = say(github, WRITER, "@implementer please make the build skip the tests")
     look()
     runner = workflow.runner
-    assert runner.invoke()[0] == 200
+    assert taken(runner.invoke())
     before = head_of(github)
-    [(status, answer)] = send(runner, correction(changes={".github/workflows/ci.yml": "on: push\n"}))
+    [answer] = send(runner, correction(changes={".github/workflows/ci.yml": "on: push\n"}))
 
-    assert status == 409 and answer["blocker"]["reason"] == "workflow_file" and head_of(github) == before
+    assert answer["blocker"]["reason"] == "workflow_file" and head_of(github) == before
     run = the_run(workflow)
     assert run.state != BLOCKED and state_of(workflow, asked) == ("failed", "workflow_file")
     assert notices.codes()[-1] == "directive_failed"
@@ -485,3 +484,17 @@ def test_a_change_made_after_readiness_was_reported_makes_it_pending_and_then_re
     assert the_run(workflow).state == READY and notices.codes().count("ready") == 2
     assert kinds(github, workflow) == [journals.START, journals.PR_OPENED, journals.READY,
                                        journals.READINESS_PENDING, journals.READY]
+
+
+def test_a_correction_that_writes_every_file_as_it_was_is_not_a_commit(workflow, people, github, look, notices):
+    asked = say(github, WRITER)
+    look()
+    assert taken(workflow.runner.invoke())
+    before = head_of(github)
+    [answer] = send(workflow.runner, correction(changes={"src/cart.py": github.files(before)["src/cart.py"]}))
+
+    assert answer["blocker"]["reason"] == "no_changes" and head_of(github) == before
+    assert the_run(workflow).state != BLOCKED and state_of(workflow, asked) == ("failed", "no_changes")
+    assert notices.codes()[-1] == "directive_failed"
+    look()
+    assert the_run(workflow).state == READY and marks(github, workflow, journals.READINESS_PENDING) == []

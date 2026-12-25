@@ -1,4 +1,4 @@
-"""What the workflow remembers between one request, tick or runner call and the next.
+"""What the workflow remembers between one request, tick or attempt's question and the next.
 
 A run is the workflow's record of one implementation target: one spec
 directory of one repository. There is at most one for a target, so a second
@@ -15,8 +15,13 @@ Three things guard a run against being worked on twice:
 - the version: every write names the version it read;
 - the lease: one worker at a time holds a run, for a few minutes, and a worker
   whose lease has run out finds that out before each write it makes to GitHub;
-- the job's own numbers: a runner's result is taken only for the job, the
+- the job's own numbers: an attempt's result is taken only for the job, the
   generation and the lease it was issued under.
+
+The work on a job goes on for much longer than a worker holds the run. So an
+attempt has a lease of its own, in a record beside the run's: it is renewed
+for as long as the attempt lives, and once it has lapsed the attempt is taken
+for dead. Renewing it does not touch the run's record.
 
 The table behind it is small: get, put with a condition, delete, query by key
 prefix, and the runs that are due. DynamoTable is the real one.
@@ -28,11 +33,16 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from common.spec_implementation import AWAITING_CONSENT, SCHEDULED
+from common.spec_implementation import AWAITING_CONSENT, SCHEDULED, notices
 
 RUN = "run"
 INTENT = "intent#"
+ATTEMPT = "attempt#"
 LEASE_SECONDS = 300
+ATTEMPT_SECONDS = 300
+MAX_DUE = 25
+BACKOFF_FIRST = 60
+BACKOFF_MOST = 60 * 60
 DISPATCHER = ("dispatcher", "cursor")
 
 OVERRIDE = "override"
@@ -44,7 +54,7 @@ class Conflict(Exception):
 
 
 class Stale(Exception):
-    """A runner's result is not for the job this run is waiting on. The reason is one fixed word."""
+    """An attempt's result is not for the job this run is waiting on. The reason is one fixed word."""
 
     def __init__(self, reason):
         super().__init__(reason)
@@ -95,7 +105,7 @@ class Run:
     milestones: Dict[str, Any] = field(default_factory=dict)
 
     # --- work in hand ---
-    job: Optional[Dict[str, Any]] = None        # the runner job the run is waiting on
+    job: Optional[Dict[str, Any]] = None        # the job the run is waiting on
     invocations: List[Dict[str, Any]] = field(default_factory=list)  # evidence that the skill was started
     publishing: Optional[Dict[str, Any]] = None  # a commit made and not yet confirmed on the branch
     completion: Optional[Dict[str, Any]] = None  # the accepted, validated end of the planned work
@@ -103,6 +113,7 @@ class Run:
     directives: Dict[str, Any] = field(default_factory=dict)  # review comments, by ID, without their text
     blocker: Optional[Dict[str, Any]] = None
     unreported: List[Dict[str, Any]] = field(default_factory=list)  # milestones not yet confirmed on the issue
+    notices: List[Dict[str, Any]] = field(default_factory=list)     # `ready` and `withdrawn`, and what became of each
 
     # --- when it is next looked at, and by whom ---
     due_at: Optional[float] = None
@@ -191,7 +202,8 @@ class Store:
         run.created_at = run.created_at or now
         run.updated_at = now
         if run.state not in SCHEDULED:
-            run.due_at = None  # only work that goes on by itself is in the index of due runs
+            # Only work that goes on by itself is in the index of due runs, and a notice that is still owed.
+            run.due_at = notices.outstanding(run)
         self.table.put(run.to_item(), expect=expect)
 
     def create(self, run):
@@ -221,9 +233,26 @@ class Store:
         return run
 
     def due(self, limit, cursor=None):
-        """Return (runs whose time has come, where to go on from or None)."""
-        items, after = self.table.due(self.clock(), limit, cursor)
+        """Return (runs whose time has come, where to go on from or None), at most MAX_DUE of them."""
+        items, after = self.table.due(self.clock(), min(max(limit, 1), MAX_DUE), cursor)
         return [Run.from_item(item) for item in items if item], after
+
+    def defer(self, run, retry_after=None):
+        """Put a held run off: twice as long as last time, and no sooner than was asked for.
+
+        Whatever a step changed in memory before it stopped is dropped: the
+        run is as it is stored. One another worker has by now is left alone.
+        """
+        held = self.again(run)
+        if held is None or held.run_id != run.run_id or held.lease_epoch != run.lease_epoch:
+            return
+        held.backoff = min(max(held.backoff * 2, BACKOFF_FIRST), BACKOFF_MOST)
+        held.due_at = self.clock() + max(held.backoff, retry_after or 0)
+        try:
+            self.save(held)
+        except Conflict:
+            return
+        vars(run).update(vars(held))
 
     # --- leases ---
 
@@ -259,7 +288,32 @@ class Store:
                     and now.lease_epoch == run.lease_epoch
                     and now.lease_until is not None and now.lease_until > self.clock())
 
-    # --- a runner's results ---
+    # --- an attempt's own lease ---
+
+    @staticmethod
+    def _attempt_sk(run_id, job_id):
+        return f"{ATTEMPT}{run_id}#{job_id}"
+
+    def keep_alive(self, run, job_id, seconds=ATTEMPT_SECONDS):
+        """Say that the attempt at a job is alive. Return until when it is taken to be."""
+        until = self.clock() + seconds
+        self.table.put({"pk": run.pk, "sk": self._attempt_sk(run.run_id, job_id), "leased_until": until})
+        return until
+
+    def alive_until(self, run, job_id):
+        """Return until when an attempt is taken to be alive, or None when nothing says it is."""
+        held = self.table.get(run.pk, self._attempt_sk(run.run_id, job_id))
+        return held.get("leased_until") if held else None
+
+    def alive(self, run, job_id):
+        until = self.alive_until(run, job_id)
+        return until is not None and until > self.clock()
+
+    def end_attempt(self, run, job_id):
+        """Forget the lease of an attempt that is over, however it ended."""
+        self.table.delete(run.pk, self._attempt_sk(run.run_id, job_id))
+
+    # --- an attempt's results ---
 
     def accept(self, run, result):
         """Check that a result is for the job this run is waiting on. Raises Stale when it is not."""

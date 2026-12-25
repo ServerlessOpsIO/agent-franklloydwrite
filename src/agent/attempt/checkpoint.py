@@ -1,4 +1,4 @@
-"""The runner's copy of the repository: unpacking it, and telling what the skill changed in it.
+"""An attempt's copy of the repository: unpacking it, and telling what the skill changed in it.
 
 Nothing here talks to anyone. The functions take a folder and say what is in
 it: where the one command is defined, which tasks are marked done, and which
@@ -79,7 +79,7 @@ def prepare(root, branch):
     is published, and nothing can be: there is no remote and no credential.
     Return whether it could be done; the work goes on either way.
     """
-    identity = ["-c", "user.name=spec-runner", "-c", "user.email=spec-runner@localhost", "-c", "commit.gpgsign=false"]
+    identity = ["-c", "user.name=attempt", "-c", "user.email=attempt@localhost", "-c", "commit.gpgsign=false"]
     try:
         for command in (["init", "--quiet", "--initial-branch", branch],
                         ["add", "--all"],
@@ -161,7 +161,7 @@ def pack(changes):
     entries = [{"path": path, "delete": True} if data is None else
                {"path": path, "content": base64.b64encode(data).decode("ascii")}
                for path, data in sorted(changes.items())]
-    return json.dumps({"version": VERSION, "changes": entries}, sort_keys=True).encode("utf-8")
+    return json.dumps({"version": VERSION, "changes": entries}, sort_keys=True)
 
 
 # --- the tasks --------------------------------------------------------------------

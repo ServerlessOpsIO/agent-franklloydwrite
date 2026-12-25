@@ -24,9 +24,11 @@ gets its own stack.
 
 Runs `sam validate --lint` and `sam build`, then stores the template artifact for the deploy
 job.
-It installs Python 3.14 first, because `sam build` also packages the three Lambda functions in
+It installs Python 3.14 first, because `sam build` also packages the Lambda functions in
 `src/handlers/`, each with what its own `requirements.txt` lists and the shared code in
-`src/common/`. The functions exist in the `main` stack and no other.
+`src/common/`. The three for Slack exist in the `main` stack and no other. The fourth,
+`FollowSpecImplementation`, exists only where spec implementation is turned on, which is in
+no stack CI deploys.
 
 ### `build_container`
 
@@ -38,10 +40,13 @@ this builds one without emulation.
    image build and the deployment. The tests of the entry point start the Claude Agent
    SDK's own program, the arm64 one on this runner, against a stand-in for the Anthropic
    API. They need no API key and call nothing outside the runner, and they take about a
-   minute and a half.
+   minute and a half. The tests that make the real sandbox for implementing specs need
+   Linux, and Bubblewrap that is allowed to work. They are skipped anywhere else, so a
+   green run does not show that the sandbox holds.
 2. `kciter/aws-ecr-action@v4` builds `src/agent/Dockerfile` with the repository root as the
    context, creates the ECR repository `<owner>/<repository>` in the CI/CD account if needed,
-   pushes the tags below, and applies `.github/workflows/ecr-policy.json`.
+   pushes the tags below, and applies `.github/workflows/ecr-policy.json`. This one image is
+   also where specs are implemented. There is no other to build.
 
 | Workflow | Image tags pushed |
 | --- | --- |

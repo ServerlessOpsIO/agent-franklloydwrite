@@ -10,7 +10,7 @@ import tarfile
 import pytest
 
 from common.spec_implementation import jobs
-from src.spec_runner import checkpoint
+from attempt import checkpoint
 
 SPEC_DIR = "specs/checkout-flow"
 TASKS = "# Tasks\n\n- [ ] T001 One\n- [X] T002 [P] Two\n- [x] T003 Three\n* [ ] T004 Four\n"

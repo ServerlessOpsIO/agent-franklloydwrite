@@ -87,8 +87,8 @@ secret. Two things use the app:
 
 - **Publishing a session's document** is on wherever both values are given.
 - **Implementing specs** (`sdd-implement`) also needs `SpecImplementationEnabled` set to
-  `true`, `SpecImplementationRepositories` and `SpecRunnerTag`. It is off by default, and
-  `cfn-parameters.json` passes none of the three, so the stacks CI deploys have it off. Do
+  `true` and `SpecImplementationRepositories`. It is off by default, and
+  `cfn-parameters.json` passes neither, so the stacks CI deploys have it off. Do
   not add them there. Who may turn it on, and when, is in the
   [operator's page](../../src/common/common/spec_implementation/README.md).
 
@@ -96,6 +96,9 @@ secret. Two things use the app:
 | --- | --- | --- |
 | Spec implementation only | Set `SpecImplementationEnabled` to `false` | Publishing |
 | Both | Remove the client ID or the key. Either one missing is enough | Reading public repositories, which uses no credential |
+
+`SpecRunnerTag` no longer exists: the agent does the work itself, and there is no runner
+image to name. Remove it from any other set of parameters before deploying with it.
 
 `SpecImplementationAppClientId` and `SpecImplementationAppPrivateKey` no longer exist. They
 were for a second app, and the template does not know them. Remove them from any parameter

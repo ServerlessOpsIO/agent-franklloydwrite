@@ -131,39 +131,38 @@ def verify(payload, session_id, secret, known, now):
 
 # --- the shared secret --------------------------------------------------------
 
-_secret: Optional[tuple] = None  # (bytes, when it was read)
+_kept: Dict[str, tuple] = {}  # which secret -> (bytes, when it was read)
 
 
-def set_up():
-    return bool(os.environ.get(ENV_SECRET))
+def set_up(name=ENV_SECRET):
+    return bool(os.environ.get(name))
 
 
-def secret(client=None, clock=time.time):
+def secret(client=None, clock=time.time, name=ENV_SECRET):
     """Return the ingress secret, read at most once in five minutes, or None when there is none.
 
-    A secret too short to be one is treated as none.
+    A secret too short to be one is treated as none. `name` is the setting
+    that says which secret: the wake-up has one of its own (`wakeup`).
     """
-    global _secret
-    if not set_up():
+    if not set_up(name):
         return None
     now = clock()
-    if _secret and now - _secret[1] < SECRET_KEPT_SECONDS:
-        return _secret[0]
+    if name in _kept and now - _kept[name][1] < SECRET_KEPT_SECONDS:
+        return _kept[name][0]
     held = None
     try:
         if client is None:
             import boto3
             client = boto3.client("secretsmanager")
-        held = client.get_secret_value(SecretId=os.environ[ENV_SECRET])["SecretString"]
+        held = client.get_secret_value(SecretId=os.environ[name])["SecretString"]
     except Exception:
         pass  # Its text may name the secret; none of it is kept.
     value = (held or "").strip().encode("utf-8")
     if len(value) < MIN_SECRET_BYTES:
         return None
-    _secret = (value, now)
+    _kept[name] = (value, now)
     return value
 
 
 def reset():
-    global _secret
-    _secret = None
+    _kept.clear()

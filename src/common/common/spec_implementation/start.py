@@ -24,11 +24,12 @@ a person waits. What it can answer:
   so. No words make that go on;
 - otherwise the run is queued.
 
-A queued run is begun by the scheduled function (`begin`), which holds the run
-while it works: it checks that the repository's command is in the pinned
-checkout, makes the branch, records the start on the issue and confirms that
-it is there, and only then hands a job to a runner. A step that fails stops
-the start there. The requester is told the command was started when the runner
+A queued run is begun by a tick (`begin`), which holds the run
+while it works: it checks that an attempt can be made here, isolated, and that
+the repository's command is in the pinned checkout, makes the branch, records
+the start on the issue and confirms that it is there, and only then starts an
+attempt. A step that fails stops
+the start there. The requester is told the command was started when the attempt
 proves it was, and not before; and told of a blocker with what had been
 confirmed by then, and nothing more.
 """
@@ -40,13 +41,15 @@ from typing import Any, Dict
 from common.spec_implementation import (ACTIVE, AWAITING_CONSENT, BLOCKED, IMPLEMENTING, MODE_IMPLEMENTATION,
                                         PAUSED, QUEUED, TARGET_SKILL, Blocked)
 from common.spec_implementation import branch as branches
-from common.spec_implementation import broker as brokers
 from common.spec_implementation import evidence as evidences
 from common.spec_implementation import github as transport
-from common.spec_implementation import jobs, logs, resolve, wording
+from common.spec_implementation import jobs, logs, notices, resolve, wording
 from common.spec_implementation import journal as journals
 from common.spec_implementation.github import Unavailable
-from common.spec_implementation.state import OVERRIDE, RESUME, Conflict, Run, consume, grant, granted
+from common.spec_implementation.notices import UNCERTAIN, UNDELIVERED
+from common.spec_implementation.notices import Outcome as Sent
+from common.spec_implementation.state import (ATTEMPT_SECONDS, OVERRIDE, RESUME, Conflict, Run, consume, grant,
+                                              granted)
 
 # The steps of a start, in order, as the journal names them and as they are reported.
 STEPS = (((branches.ACTION, branches.STEP), "branch"), ((journals.COMMENT, journals.START), "start_comment"))
@@ -61,22 +64,21 @@ class Outcome:
     detail: Dict[str, Any] = field(default_factory=dict)
 
 
+class NoRoom(Exception):
+    """An attempt is already under way here. The run keeps its turn and is looked at again at the next tick."""
+
+
 class Workflow:
     """The coordinator: everything the workflow decides, wired to where it runs."""
 
-    def __init__(self, store, app, artifacts, launch, notify, clock, repositories, secret):
+    def __init__(self, store, app, executor, notify, clock, repositories):
         self.store = store
         self.app = app
-        self.artifacts = artifacts
-        self.launch = launch          # launch(job, token) -> whether a runner was started for it
-        self.notify = notify          # notify(reply context, code, detail) -> whether they were told
+        self.executor = executor      # makes attempts (see `able`), or None where none can be made
+        self.notify = notify          # notify(reply context, code, detail) -> what is known of it, or None
         self.clock = clock
         self.repositories = {slug.lower() for slug in repositories}
-        self.secret = secret          # what a job's token is signed with
         self.journal = journals.Journal(store)
-        self.broker = None            # set by whoever wires the workflow
-        self.model_id = None
-        self.model_key = lambda: None
         self.protected = ()           # paths this deployment adds to what is never written
         self._hubs = {}
 
@@ -106,16 +108,23 @@ class Workflow:
             names.append("ready_comment")
         return names
 
-    def tell(self, run, code, **detail):
-        """Tell the requester something where they asked. Return whether they were told."""
-        told = False
+    def send(self, run, code, to=None, **detail):
+        """Send the requester one message where they asked, once. Return what is known of it (`notices`)."""
+        if self.notify is None:
+            return Sent(UNDELIVERED, "no_way")
         try:
-            told = bool(self.notify(run.reply_context, code, dict(
+            return self.notify(to or run.reply_context, code, dict(
                 detail, spec=wording.target(run.repository, run.spec_dir), branch=(run.branch or {}).get("name"),
-                again=wording.again(run.repository, run.issue_number))))
+                again=wording.again(run.repository, run.issue_number)))
         except Exception:
-            pass  # Its text may quote the message. The run records that they were not told.
-        return told
+            return Sent(UNCERTAIN, "failed")  # its text may quote the message
+
+    def tell(self, run, code, **detail):
+        """Tell the requester something where they asked. Return False only when they certainly were not told.
+
+        A message that may have arrived counts as told: saying it again is worse.
+        """
+        return self.send(run, code, **detail).state != UNDELIVERED
 
     # --- a message in a conversation --------------------------------------------
 
@@ -343,8 +352,9 @@ class Workflow:
     def stop(self, run, blocked, source="workflow"):
         """Stop a held run on a blocker, and tell the requester with what was confirmed by then."""
         if run.job:
-            run.job["finished"] = True  # its runner's token is no longer taken
+            run.job["finished"] = True  # its attempt is no longer heard
         run.state, run.due_at = BLOCKED, None
+        notices.supersede(run, notices.READY)
         run.blocker = {"step": blocked.step, "reason": blocked.reason, "detail": dict(blocked.detail),
                        "source": source, "at": self.clock(), "told": False}
         self.store.save(run)
@@ -356,21 +366,21 @@ class Workflow:
             run.blocker["told"] = True
             self.store.save(run)
 
-    # --- what the runner reports ------------------------------------------------
+    # --- what an attempt reports ------------------------------------------------
 
     def invoked(self, run, job):
-        """The runner proved the command was started. That, and nothing earlier, is reported as the start."""
+        """The attempt proved the command was started. That, and nothing earlier, is reported as the start."""
         logs.outcome("command_started", run, mode=job["mode"], job_id=job["job_id"], sha=job["checkout_sha"])
         if job["mode"] == MODE_IMPLEMENTATION:
             self.tell(run, "started", command=job["command"], mode=job["mode"])
 
     def result(self, run, job, result):
-        """Take a runner's result for a held run. Return the acknowledgement, or None while it is held."""
+        """Take an attempt's result for a held run. Return the acknowledgement, or None while it is held."""
         from common.spec_implementation import delivery
         return delivery.result(self, run, job, result)
 
 
-# --- what the scheduled function does with a run -----------------------------------
+# --- what a tick does with a run -----------------------------------
 
 
 def _command(hub, sha):
@@ -382,12 +392,26 @@ def _command(hub, sha):
     raise Blocked("skill", "missing_command")
 
 
-def begin(workflow, run):
-    """Take a queued run to a runner's hands. The caller holds the run.
+def able(workflow):
+    """Return when an attempt can be made here and now. Nothing is written before it can.
 
-    In order, and stopping at the first that fails: the command is in the
-    checkout, the branch is the run's own, the start is confirmed on the
-    issue, a job is issued and a runner started for it.
+    Raises Blocked when this deployment cannot keep a repository's commands
+    apart from everything else, and NoRoom when it is at work on another
+    attempt. There is no other way to do the work, and none is looked for.
+    """
+    if workflow.executor is None:
+        raise Blocked("launch", "attempt_unavailable")
+    if not workflow.executor.free():
+        raise NoRoom()
+    workflow.executor.check()
+
+
+def begin(workflow, run):
+    """Start the first attempt at a queued run. The caller holds the run.
+
+    In order, and stopping at the first that fails: an attempt can be made
+    here, the command is in the checkout, the branch is the run's own, the
+    start is confirmed on the issue, a job is issued and an attempt started.
     """
     hub = workflow.hub(run.repository)
     name = branches.name(run.issue_type, run.spec_dir.rsplit("/", 1)[-1])
@@ -400,10 +424,11 @@ def begin(workflow, run):
             branches.prepare(journal, hub, run, name)
         from common.spec_implementation import delivery
         if delivery.resume(workflow, run, hub):
-            return  # all of its work is pushed: it needs its pull request, not a runner
+            return  # all of its work is pushed: it needs its pull request, not an attempt
         sha = branches.reconcile(run, hub, workflow.store.intents(run))
     else:
         sha = run.main_sha
+    able(workflow)
     skill = _command(hub, sha)
     archive = hub.checkout(sha)
     if len(archive) > jobs.MAX_CHECKOUT_BYTES:
@@ -419,29 +444,12 @@ def begin(workflow, run):
         raise Blocked("start_comment", failed.reason, **failed.detail) from None
 
     job = jobs.issue(run, MODE_IMPLEMENTATION, sha, skill, workflow.clock())
-    workflow.artifacts.put(job["checkout_key"], archive)
     run.job, run.state, run.blocker = job, IMPLEMENTING, None
-    run.due_at, run.backoff = job["expires_at"], 0
-    workflow.store.save(run)  # the job is the run's before a runner can ask for it
-    if not workflow.launch(job, brokers.token(workflow.secret, run, job)):
-        raise Blocked("launch", "runner_unavailable")
-    logs.outcome("runner_started", run, mode=job["mode"], job_id=job["job_id"], sha=sha)
+    run.due_at, run.backoff = min(job["expires_at"], workflow.clock() + ATTEMPT_SECONDS), 0
+    workflow.store.save(run)  # the job is the run's before an attempt can ask for it
+    if not workflow.executor.start(run, job, archive):
+        raise Blocked("launch", "attempt_unavailable")
+    logs.outcome("attempt_started", run, mode=job["mode"], job_id=job["job_id"], sha=sha)
 
 
-def overdue(workflow, run):
-    """Look at a run whose runner's time is up. The caller holds the run.
-
-    A job that was accepted and never reported in is not a start, and not
-    progress: the run stops and says so.
-    """
-    job = run.job
-    if job is None or job.get("finished"):
-        raise Blocked("implement", "no_job")
-    if job["expires_at"] > workflow.clock():
-        run.due_at = job["expires_at"]
-        workflow.store.save(run)
-        return
-    raise Blocked("implement" if job.get("invoked") else "invoke", "runner_timeout")
-
-
-__all__ = ["Outcome", "Workflow", "begin", "overdue", "TARGET_SKILL"]
+__all__ = ["NoRoom", "Outcome", "Workflow", "able", "begin", "TARGET_SKILL"]
