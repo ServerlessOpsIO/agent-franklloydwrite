@@ -31,7 +31,11 @@ Then, one thing at a time:
   every earlier milestone is on the issue: the issue is told that the pull
   request is ready for review, once. A correction pushed after that makes the
   issue say readiness is pending for the new head, and ready again when that
-  head has passed.
+  head has passed;
+- the requester is told the same where they asked, through the notices kept
+  on the run (`notices`). GitHub is asked once more, right before each
+  attempt, whether it still holds. What becomes of the message changes
+  nothing here: it is not readiness, and it starts no work.
 
 Ready for review is where the workflow's own work ends. It merges nothing.
 An open pull request goes on being looked at, for requests and for checks
@@ -46,7 +50,7 @@ import hashlib
 from common.spec_implementation import (CLOSED, MODE_CI_CORRECTION, MODE_IMPLEMENTATION, MODE_REVIEW_CORRECTION,
                                         PAUSED, READY, WATCHING, Blocked, jobs)
 from common.spec_implementation import branch as branches
-from common.spec_implementation import checkpoints, checks, logs, publisher, pull_requests, review, start
+from common.spec_implementation import checkpoints, checks, logs, notices, publisher, pull_requests, review, start
 from common.spec_implementation import journal as journals
 
 WATCH_SECONDS = 5 * 60
@@ -58,7 +62,9 @@ UNRESOLVED = "unresolved"
 
 
 def _schedule(workflow, run, seconds=WATCH_SECONDS):
-    run.due_at, run.backoff = workflow.clock() + seconds, 0
+    """Come back after so long, or sooner when a notice is to be tried again before that."""
+    now = workflow.clock()
+    run.due_at, run.backoff = min(now + seconds, notices.next_at(run, now) or now + seconds), 0
 
 
 def _in_hand(run):
@@ -102,33 +108,54 @@ def _retry(workflow, run, hub, head):
             pull_requests.report(workflow, run, hub, kind, of, held.get("detail"))
 
 
+def _ours(run, pull, head):
+    """Say whether a pull request is still the run's own: from its branch, at its commit, into main."""
+    theirs = pull.get("head") or {}
+    return (theirs.get("sha") == head and theirs.get("ref") == run.branch["name"]
+            and (pull.get("base") or {}).get("ref") == pull_requests.BASE)
+
+
 def _ready(workflow, run, hub, head, snapshot):
     """Say that the pull request is ready for review, once for this head, when everything before is confirmed."""
     watch = run.watch
-    if watch.get("ready_head") == head:
-        run.state = READY
-        return
-    if journals.PR_OPENED not in run.milestones or any(held.get("kind") != journals.READY
-                                                       for held in run.unreported):
-        return  # the issue does not yet show what came before: nothing is called complete
-    said = watch.setdefault("ready_steps", [])
-    # The first is the run's completion. One after a correction is of that correction's head.
-    of = head if said else None
-    step = journals.step_of(journals.READY, of)
-    detail = {"head": head, "required": list(snapshot["required_contexts"]),
-              "optional_failures": list(snapshot["optional_failures"])}
-    if not pull_requests.report(workflow, run, hub, journals.READY, of, detail):
-        return
+    if watch.get("ready_head") != head:
+        if journals.PR_OPENED not in run.milestones or any(held.get("kind") != journals.READY
+                                                           for held in run.unreported):
+            return  # the issue does not yet show what came before: nothing is called complete
+        # The first is the run's completion. One after a correction is of that correction's head.
+        of = head if watch.get("ready_steps") else None
+        detail = {"head": head, "required": list(snapshot["required_contexts"]),
+                  "optional_failures": list(snapshot["optional_failures"])}
+        if not pull_requests.report(workflow, run, hub, journals.READY, of, detail):
+            return
+        _confirmed_ready(workflow, run, head, journals.step_of(journals.READY, of), detail["optional_failures"])
+        workflow.store.save(run)
+        logs.outcome("ready_for_review", run, head=head, pull=run.pr["number"], required=len(detail["required"]),
+                     optional=len(detail["optional_failures"]))
+    run.state = READY
+    notice = notices.due(run, notices.READY, workflow.clock())
+    if notice is not None and notice["head"] == head and _holds(workflow, run, hub, head):
+        notices.send(workflow, run, notice)
+
+
+def _confirmed_ready(workflow, run, head, step, optional_failures):
+    """The issue says that this head is ready. Keep that, and that the requester is to be told, for one write."""
+    said = run.watch.setdefault("ready_steps", [])
     if step not in said:
         said.append(step)
-    watch["ready_head"], run.state = head, READY
-    workflow.store.save(run)
-    logs.outcome("ready_for_review", run, head=head, pull=run.pr["number"], required=len(detail["required"]),
-                 optional=len(detail["optional_failures"]))
-    if watch.get("ready_told") != step and workflow.tell(
-            run, "ready", pull=_url(run), optional_failures=list(snapshot["optional_failures"])):
-        watch["ready_told"] = step
-        workflow.store.save(run)
+    run.watch["ready_head"], run.state = head, READY
+    notices.record(run, notices.READY, step, head, workflow.clock(), optional_failures=list(optional_failures))
+
+
+def _holds(workflow, run, hub, head):
+    """Ask GitHub whether the pull request is, right now, still open, the run's own, and passed at this head."""
+    pull = hub.pull(run.pr["number"])
+    if pull is None or pull.get("state") != pull_requests.OPEN or not _ours(run, pull, head):
+        return False
+    try:
+        return checks.satisfied(checks.observe(hub, pull, head, workflow.clock()))
+    except checks.Unobservable:
+        return False  # the next look finds the same, and says so
 
 
 def _unresolved(workflow, run, hub, head, check):
@@ -335,6 +362,7 @@ def _closed(workflow, run, pull):
     merged = bool(pull.get("merged") or pull.get("merged_at"))
     run.pr["state"] = "merged" if merged else "closed"
     run.state, run.due_at = CLOSED, None
+    notices.supersede(run, notices.READY, notices.WITHDRAWN)
     workflow.store.save(run)
     logs.outcome("pull_request_closed", run, pull=run.pr["number"], merged=merged)
     if not run.watch.get("closed_told") and workflow.tell(run, "closed", pull=_url(run), merged=merged):
@@ -359,6 +387,7 @@ def follow(workflow, run):
     """
     from common.spec_implementation import delivery
     hub, now, watch = workflow.hub(run.repository), workflow.clock(), run.watch
+    notices.abandoned(run)
     _settle(workflow, run, hub)
 
     pull = hub.pull(run.pr["number"])
@@ -367,9 +396,8 @@ def follow(workflow, run):
     if pull.get("state") != pull_requests.OPEN:
         _closed(workflow, run, pull)
         return
-    head, theirs = run.branch["recorded_head"], pull.get("head") or {}
-    if theirs.get("sha") != head or theirs.get("ref") != run.branch["name"] \
-            or (pull.get("base") or {}).get("ref") != pull_requests.BASE:
+    head = run.branch["recorded_head"]
+    if not _ours(run, pull, head):
         # Somebody else's commit is not this run's work: it is reported, and not taken over.
         logs.outcome("pull_request_changed", run, pull=run.pr["number"], head=head, reason=branches.DIVERGED)
         _blocker(workflow, run, hub, head, branches.DIVERGED)

@@ -43,7 +43,7 @@ from common.spec_implementation import (ACTIVE, AWAITING_CONSENT, BLOCKED, IMPLE
 from common.spec_implementation import branch as branches
 from common.spec_implementation import evidence as evidences
 from common.spec_implementation import github as transport
-from common.spec_implementation import jobs, logs, resolve, wording
+from common.spec_implementation import jobs, logs, notices, resolve, wording
 from common.spec_implementation import journal as journals
 from common.spec_implementation.github import Unavailable
 from common.spec_implementation.notices import UNCERTAIN, UNDELIVERED
@@ -354,6 +354,7 @@ class Workflow:
         if run.job:
             run.job["finished"] = True  # its attempt is no longer heard
         run.state, run.due_at = BLOCKED, None
+        notices.supersede(run, notices.READY)
         run.blocker = {"step": blocked.step, "reason": blocked.reason, "detail": dict(blocked.detail),
                        "source": source, "at": self.clock(), "told": False}
         self.store.save(run)
