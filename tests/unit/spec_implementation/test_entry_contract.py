@@ -370,7 +370,7 @@ def test_a_refused_step_stops_the_start_and_is_reported_with_what_was_confirmed(
     # They are told how to ask again, and that is by the issue.
     from common.spec_implementation import wording
     said = wording.notice(code, detail)
-    assert f"`Please work on {SLUG}#{ISSUE}`" in said and ":specs/" not in said.split("ask again")[1]
+    assert said.endswith(f"To go on after it is put right, ask me for issue #{ISSUE} again.")
     tick()
     assert len(notices.sent) == 1 and workflow.runner.launched == []
 

@@ -997,7 +997,4 @@ def second_group(**more):
 ISSUE_URL = f"https://github.com/{SLUG}/issues/{ISSUE}"
 ISSUE_REQUEST = f"sdd-implement {ISSUE_URL}"
 WORK_REQUEST = f"Please work on {ISSUE_URL}"
-SHORT_REQUEST = f"Please work on {SLUG}#{ISSUE}"
-# How a spec was once asked for by name. It assigns nothing now (spec 004), and is kept to prove it.
-SPEC_REQUEST = f"sdd-implement {SLUG}:{SPEC_DIR}"
-RESUME = f"Resume the existing implementation for {SLUG}:{SPEC_DIR}"
+RESUME = "yes, resume it"

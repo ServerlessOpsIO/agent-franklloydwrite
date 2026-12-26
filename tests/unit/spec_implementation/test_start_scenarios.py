@@ -8,8 +8,8 @@ asked anything.
 SC-004 of spec 004: the one issue a request names is opened first, by itself.
 One that does not open stops there, with nothing else read and nothing begun.
 
-A person asks by the issue. The spec's side (`BY_SPEC`) is what a
-confirmation names, for a run that already exists.
+A person asks by the issue. The spec's side (`BY_SPEC`) is the same look-up
+begun from the spec: both find the same work or the same conflict.
 """
 
 from types import SimpleNamespace
@@ -26,7 +26,7 @@ from conftest import (BOT, BRANCH, ERROR_TEXT, ISSUE, ORG, PLAN_PULL, REPO, SKIL
 
 SPEC_MD = f"{SPEC_DIR}/spec.md"
 BY_ISSUE = resolve.Request(ORG, REPO, issue_number=ISSUE)
-BY_SPEC = resolve.Request(ORG, REPO, spec_dir=SPEC_DIR)   # as a confirmation names a run's target
+BY_SPEC = resolve.Request(ORG, REPO, spec_dir=SPEC_DIR)
 SIDES = [BY_ISSUE, BY_SPEC]
 
 
@@ -314,7 +314,7 @@ def test_a_target_that_is_not_there_is_named(hub, github, request_, reason):
 
 
 def test_a_spec_whose_issue_is_not_an_issue_still_says_which(hub, github):
-    # The spec's side, which a confirmation takes: what the spec points at is looked at and named.
+    # The spec's side: what the spec points at is looked at and named.
     github.push("main", {SPEC_MD: f"# Checkout flow\n\nRelated Issue: #{PLAN_PULL}\n"})
     github.issues[ISSUE]["body"] = "Build the checkout."
     assert unresolved(hub, BY_SPEC) == "not_an_issue"
