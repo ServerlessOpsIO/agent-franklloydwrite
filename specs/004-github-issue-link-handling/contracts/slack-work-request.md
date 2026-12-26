@@ -1,5 +1,7 @@
 # Contract: Assign Work from Slack with One GitHub Issue
 
+> **Replaced, except where noted.** [Spec 008](../../008-sdd-implement-skill/contracts/skill-and-tools.md) replaces the request format on this page: the agent reads the message and hands one issue over. What happens when the issue does not open (FR-007) stays, as spec 007 amended it.
+
 This supersedes new-assignment input forms in [feature 002's contract](../../002-speckit-implementation/contracts/sdd-implement.md). The existing workflow enablement, verified-requester and repository restrictions, spec pairing, consent and execution gates still apply. There is no new endpoint or Slack command registration.
 
 ## Request body

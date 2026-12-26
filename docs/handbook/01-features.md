@@ -9,9 +9,9 @@
 - A persona in `src/agent/persona.md`: who FrankLloydWrite is, how it speaks, and three rules that
   hold in every conversation. Its name and role were set from the Backstage form.
 - Skills in `src/agent/skills/`, in the published Agent Skills format, which the SDK lists
-  for the model and hands over when the model takes one up. A skill says what one kind of
-  session is about. The project starts with none: until one is added, the persona is the
-  agent's whole prompt.
+  for the model and hands over when the model takes one up. There are two kinds: one leads
+  people through a session, and one has the agent do something when asked. The project has
+  one skill, of the second kind: `sdd-implement`.
 - A Claude model on the Anthropic API, chosen by the `ModelId` deployment parameter. It is
   set to `claude-opus-5-5` in `cfn-parameters.json`. The agent calls the API with a key
   kept in AWS Secrets Manager. Requests leave AWS for Anthropic.
@@ -27,7 +27,7 @@
 
 ## Guided sessions
 
-These apply once the agent has a skill.
+These apply once the agent has a skill that leads a session. It has none yet.
 
 FrankLloydWrite leads people through a session of one of its skills, stage by stage, and gives them
 a written document at the end. The participants do the work; the agent asks, explains and

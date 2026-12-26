@@ -1,14 +1,14 @@
 """Implementing a Spec Kit spec for a person who asks: the `sdd-implement` workflow.
 
-A person points the agent at one GitHub issue (`Please work on <issue>`). The
-workflow opens it, finds the one spec that belongs with it, checks that
-the spec's Plan phase is finished, and has the target repository's own
-`/speckit-implement` skill do the work on a branch named after the issue's type
-and the spec. What the skill produces is published one task group at a time,
-a pull request is opened when all of it is pushed, and its checks are followed
-until it is ready for review. The steps and their rules are in
-specs/002-speckit-implementation/, and how a request names its issue is in
-specs/004-github-issue-link-handling/.
+A person asks the agent for one GitHub issue, in their own words, and the model
+hands it over with the skill's tools (src/agent/implementing.py). The workflow
+opens it, finds the one spec that belongs with it, checks that the spec's Plan
+phase is finished, and has the target repository's own `/speckit-implement`
+skill do the work on a branch named after the issue's type and the spec. What
+the skill produces is published one task group at a time, a pull request is
+opened when all of it is pushed, and its checks are followed until it is ready
+for review. The steps and their rules are in specs/002-speckit-implementation/,
+and how a request reaches it is in specs/008-sdd-implement-skill/.
 
 All of it happens in the agent, in parts that are kept apart:
 
@@ -38,8 +38,8 @@ comment's text or a credential.
 
 import os
 
-# What a person may type in place of "Please work on", and the one skill of the target repository that does the work.
-# The skill's name is exact: nothing with a similar name stands in for it.
+# What this workflow is called, in logs and in what it writes, and the one skill of the target repository that does
+# the work. The skill's name is exact: nothing with a similar name stands in for it.
 COMMAND = "sdd-implement"
 TARGET_SKILL = "/speckit-implement"
 

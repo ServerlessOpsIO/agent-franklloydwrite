@@ -17,7 +17,7 @@ no sense, or the person did not name that issue. Every other answer is the
 workflow's, or a refusal of one who cannot be verified. That text is the whole
 reply the person gets, word for word: the model's own words are not sent, and
 neither a failure of the model nor of keeping the conversation takes it away.
-A fault in the workflow is raised once the model is done (`settle`), so that
+A fault in the workflow is raised once the model is done (`fault`), so that
 nobody is told of an outcome there was not.
 
 This module exists for a message only where the workflow is turned on. In a

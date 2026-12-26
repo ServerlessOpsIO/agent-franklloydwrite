@@ -495,6 +495,15 @@ def test_the_answer_is_sent_whatever_becomes_of_the_model_afterwards(on, model, 
     assert ("afterwards" in records[0]) == isinstance(then, Failure)
 
 
+def test_two_calls_the_model_makes_at_once_hand_over_one_issue(on, model, clock, github, nudged):
+    github.add_issue(99, body="Another issue.")
+    model.script.extend([[(START, THIS), (START, dict(THIS, issue_number=99))], "Done."])
+    reply = invoke(payload(clock, f"implement {SLUG}#{ISSUE} and {SLUG}#99"))
+    assert "queued" in reply["text"] and nudged == [1]
+    results = [text for _, text in model.calls[-1].tool_results]
+    assert len(results) == 2 and sum(implementing.ALREADY in text for text in results) == 1
+
+
 @pytest.fixture
 def remembered(monkeypatch, model):
     service = FakeMemoryClient(page_size=100)

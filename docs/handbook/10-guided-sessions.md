@@ -3,9 +3,14 @@
 With a skill, FrankLloydWrite leads people through a session, stage by stage, and gives them a
 written document at the end. The people do the work. The agent asks, explains and records.
 
-**The project starts with no skills.** Until you add one, the agent holds a conversation as
-its persona describes: `src/agent/persona.md` is its whole prompt, it has no sessions, and
-nothing on this page after the next section applies yet.
+**The project has no skill of this kind yet.** Until you add one, the agent holds a
+conversation as its persona describes, it has no sessions, and nothing on this page after the
+next section applies yet.
+
+This page is about skills that lead a session. A skill of the other kind has the agent do
+something when asked. It says so with `metadata`, `kind: action` in its `SKILL.md`, has no
+`session.yaml`, and turns on none of what is described here. `sdd-implement` is the one there
+is: see [Assigning work on a GitHub issue](08-slack-app.md#assigning-work-on-a-github-issue).
 
 This page says how to write a skill, how a session works, what the code enforces, and how
 to check that a change has not broken anything.
@@ -14,7 +19,7 @@ to check that a change has not broken anything.
 
 | | Where | Holds |
 | --- | --- | --- |
-| The persona | `src/agent/persona.md` | Who the agent is, what it does, how it speaks, and the rules that hold in every conversation. It is the agent's initial prompt, and its whole prompt while it has no skills. No word about how to run a session. **Yours.** |
+| The persona | `src/agent/persona.md` | Who the agent is, what it does, how it speaks, and the rules that hold in every conversation. It is the agent's initial prompt, and its whole prompt while it has no skill of this kind. No word about how to run a session. **Yours.** |
 | A skill | `src/agent/skills/<name>/` | What one kind of session is about: its stages, what the participants give in each, the questions to ask, and what the agent must leave to them. No word about who the agent is. **Yours.** |
 | A fixed session | `data/sessions/<name>.yaml` | A made-up conversation that exercises the skill, to play against the deployed agent. **Yours.** |
 | The shared guide | `src/common/common/session/guide.md` | How any session is led: starting, moving between stages, hints, notes, staying quiet, finishing, reading a repository. Change it when every skill should be led differently. |
@@ -73,10 +78,10 @@ skill to copy from is in `tests/unit/support/skills/test-review/`, which the uni
 use; copy it, not move it. An agent may have several skills; the model chooses between them
 from each one's `description`.
 
-Adding the first skill changes what the agent is told. With no skills it is told its
-persona alone. With one, it is also told the session record, how to lead a session, and
-the list of its skills, and it is given the session tools and the `Skill` tool, which
-takes a skill up.
+Adding the first such skill changes what the agent is told. Without one it is told its
+persona and any action skill's own part. With one, it is also told the
+session record, how to lead a session, and the list of its skills, and it is given the
+session tools and the `Skill` tool, which takes a skill up.
 
 ### `SKILL.md`
 

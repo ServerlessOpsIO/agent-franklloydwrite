@@ -47,7 +47,7 @@ Every test that was removed, and every expected result that was changed. A test 
 | `test_route.py`: the tests of its own names that are no longer there, such as `test_each_way_of_writing_an_issue_…`, `test_what_is_acted_on_is_what_the_sender_wrote_…`, `test_an_assertion_for_another_conversation_…` | Part of the rewrite above. The same cases are in `test_a_caller_who_cannot_be_verified_…`, `test_an_issue_the_sender_did_not_name_…`, `test_what_others_wrote_never_supplies_the_issue`, `test_what_slack_attached_…`, `test_with_the_workflow_off_…` and `test_a_message_the_model_calls_no_tool_for_…`. | As above. | FR-001, FR-007 |
 | `test_entry_contract.py`: `test_a_refused_step_stops_the_start_and_is_reported_with_what_was_confirmed`; `test_wording.py`: `test_a_stop_names_the_step_the_reason_and_how_to_go_on_…` | The notice says "ask me for issue #7 again" instead of giving a sentence to type. When it is sent and what it reports are the same. | No sentence has to be typed any more. | FR-013 |
 
-**How this was checked (T033).** Every test function in `tests/unit` was compared by a script with the one at `4544ff0`. There were 1,448 and there are 1,481. Each one that is gone, or whose body differs, has a row above, except about 75 that differ only in how they make their request: `workflow.handle("<text>", requester)` became a call with an owner, a repository and a number. The script replaced that call and found nothing else changed in them.
+**How this was checked (T033).** Every test function in `tests/unit` was compared by a script with the one at `4544ff0`. There were 1,448 and there are 1,482. Each one that is gone, or whose body differs, has a row above, except about 75 that differ only in how they make their request: `workflow.handle("<text>", requester)` became a call with an owner, a repository and a number. The script replaced that call and found nothing else changed in them.
 
 ## The existing specs and their issues (T034, SC-007)
 
@@ -69,3 +69,13 @@ Every test that was removed, and every expected result that was changed. A test 
 **SC-007 is not met: eight of the nine earlier specs match, and one does not.** Issue #10 is an open research note whose text mentions `specs/002-speckit-implementation`. By source 1 of FR-012 an issue that names a spec's directory is tied to it, so the spec has two issues and the workflow stops. The rule is the same on `main` today and was not made by this feature. FR-012 and SC-007 disagree here, and that is for the owner to decide.
 
 The slowest match took 9.3 seconds.
+
+## Automated checks at the end (T037, T038)
+
+| Check | Result |
+|---|---|
+| All of `tests/unit`, Python 3.14 | 2,673 passed, 9 skipped |
+| `sam validate --lint` | Valid. `template.yaml` is unchanged. |
+| `Please work on`, `despite the unverified`, `Resume the existing` in `src/` and `docs/handbook/` | None left |
+
+Nine were skipped at the baseline too. Four of these need the real sandbox, which cannot be made where the tests ran. Five check each session skill and each fixed session, and the project has none.

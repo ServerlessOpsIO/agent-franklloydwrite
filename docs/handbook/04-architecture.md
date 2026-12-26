@@ -59,18 +59,19 @@ live for 3 hours, and one that is at work on a spec is not idle.
 ```text
 src/agent/            # The code that ships in the image
 ├── persona.md        # Who the agent is and the rules that always hold. Yours to write.
-├── skills/           # One folder for each kind of session. Yours to write.
+├── skills/           # One folder for each skill: sdd-implement, and the sessions you write
 ├── .claude-plugin/   # Makes the skills folder a plugin, which is how the SDK finds skills
 ├── main.py           # Entry point: input checks, one request through the SDK, logging, errors
 ├── prompt.py         # Builds what the model is told: the system prompt, and the record
-├── loader.py         # Checks the skills and reads their session files when the agent starts
+├── loader.py         # Checks the skills of both kinds, and reads the session files, at the start
 ├── memory.py         # Keeps the agent's state and the SDK's conversation in AgentCore Memory
 ├── repositories.py   # Reading repositories: gives the agent the two reading tools
 ├── repositories.md   # How to read a repository, for the model
 ├── publishing.py     # Publishing to GitHub: its tools, and what the model is told
 ├── publishing.md     # How to offer and carry out a publication
 ├── publish.py        # The branch, the path and the words of a pull request
-├── implementation.py # Implementing specs: requests in a conversation, and the wake-up
+├── implementing.py   # Implementing specs, in a conversation: the sdd-implement skill's two tools
+├── implementation.py # Implementing specs: the workflow as it is wired here, and the wake-up
 ├── direct_execution.py  # Makes one attempt at a repository's command, and ends it
 ├── sandbox.py        # What keeps an attempt apart from the agent, and the check that it does
 ├── mediation.py      # An attempt's only ways out: to the model, and to the public internet
@@ -91,6 +92,7 @@ src/common/common/    # Code the agent shares with the Slack functions. Copied i
 │   ├── app.py        # Acts on GitHub as the agent's own app
 │   └── pulls.py      # The steps of opening a pull request
 ├── spec_implementation/  # Implementing specs: what is decided, kept, published and told
+data/requests/        # Messages that ask for an issue to be implemented, and ones that do not
 data/sessions/        # Fixed sessions to play against the deployed agent. You add them.
 src/handlers/         # The Lambda functions of the Slack receiving service
 ├── ReceiveSlackEvent/    # function.py and the requirements.txt packaged with it
@@ -110,6 +112,7 @@ Pipfile.lock          # Exact versions that CI and the image install
 tests/unit/           # Unit tests; never packaged
 scripts/invoke.py     # Send a deployed agent one message
 scripts/play_session.py  # Play a fixed session against a deployed agent and check it
+scripts/play_requests.py # Play data/requests/ to the model and check what the agent takes up
 template.yaml         # Runtime, execution role, memory, the API key's secret; the Slack
                       # receiving service
 cfn-parameters.json   # Deployment parameters
@@ -142,6 +145,24 @@ cfn-tags.json         # Resource tags
 7. Any failure returns HTTP 500 with a generic message. Details go to the log. The state
    is not saved, so what the message had led the agent to record is undone, and what the
    message left in the conversation is deleted when the conversation is next read.
+
+### A request to implement an issue
+
+Where spec implementation is on, such a request goes the same way as any other message: no
+text is looked for before the model reads it. Three things are added:
+
+1. The model is told, with each message, which questions of the workflow are waiting for the
+   person who is writing.
+2. It takes up the `sdd-implement` skill and hands over the owner, repository and number of
+   one issue with `start_implementation`, or answers a question with `resume_implementation`.
+   `implementing.py` then checks what a model must not decide: that the sender is verified
+   and signed for by the Slack receiving service, that they named the issue in their own
+   messages, and that one message hands over once.
+3. What the workflow answers is the whole reply, exactly as it gave it. It is sent even when
+   the model fails afterwards or the state cannot be saved, because the work is queued by then.
+
+The Plan checks, permission to go on, and everything after them are the workflow's own code,
+in `src/common/common/spec_implementation/`.
 
 ### What the SDK adds that the agent does not write
 

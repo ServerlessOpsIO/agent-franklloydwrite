@@ -1,38 +1,25 @@
 # Spec Kit implementation (`sdd-implement`)
 
-A person asks the agent to work on one GitHub issue. The message begins with `Please work on`, or with
-`sdd-implement` in its place, and names the issue in any of these ways:
+A person asks the agent, in their own words, to implement one GitHub issue. There is no format. The model reads
+the message, takes up the [`sdd-implement` skill](../../../agent/skills/sdd-implement/SKILL.md), and hands over
+an owner, a repository and a number. When it is not clear which issue is meant, it asks.
 
-```text
-Please work on https://github.com/<owner>/<repo>/issues/<number>
-Please work on <owner>/<repo>#<number>
-sdd-implement https://github.com/<owner>/<repo>/issues/<number>
-```
+What a model must not decide, code checks before anything is read from GitHub (`src/agent/implementing.py`):
 
-A link may have a label, as Slack writes one. Where it points is what counts, and its label is never read.
-The address may end with one `/`, a query or a fragment such as a comment's anchor. Other words may stand
-around the issue.
+- the sender is verified, and the ingress has signed who they are and what they wrote;
+- the sender named that issue **themselves**, in one of their own last messages in the conversation
+  (`own_words.py`). What others wrote, what Slack attached and what a link shows do not count;
+- one message hands over one issue, once.
 
-A request is for one issue, and only an issue:
+The issue is then opened once, as the agent's GitHub App, before anything else is read. If it does not open,
+nothing is started, and the agent says so in the same words whether the issue does not exist or the App may not
+see it. It suggests trying again only when GitHub itself reports that it is unavailable for now.
 
-- With no issue in it, the agent asks for one. A spec's path, alone or as `<owner>/<repo>:specs/<name>`,
-  is not a way to ask.
-- With more than one issue in it, the agent asks which, before it looks at any of them.
-- With one issue and a spec's path, the issue decides. The path is not read.
-- Only the person's own message is read: not what Slack attached to it, and not earlier messages.
+What the workflow answers is the whole reply, word for word.
 
-Nothing is read from GitHub until the message names exactly one issue. That issue is then opened once, as
-the agent's GitHub App, before anything else is read. If it does not open, nothing is started, and the agent
-says so in the same words whether the issue does not exist or the App may not see it. It suggests trying
-again only when GitHub itself reports that it is unavailable for now.
-
-This replaces the request forms of
-[spec 002](../../../../specs/002-speckit-implementation/contracts/sdd-implement.md), and nothing else of
-it. The contract is in
-[`specs/004-github-issue-link-handling`](../../../../specs/004-github-issue-link-handling/contracts/slack-work-request.md).
-The Plan checks and the two confirmations are as they were. A confirmation still names the spec of the run
-it is for, in the exact sentence the person is shown. It starts no new work. Who may ask and where changed
-with [spec 007](../../../../specs/007-use-github-app-access/contracts/slack-github-implementation.md): see
+This is [spec 008](../../../../specs/008-sdd-implement-skill/contracts/skill-and-tools.md). It replaces the
+request forms of specs 002 and 004, and the two exact sentences of spec 002. Who may ask and where changed with
+[spec 007](../../../../specs/007-use-github-app-access/contracts/slack-github-implementation.md): see
 [Who may ask](#who-may-ask) and [Where it may work](#where-it-may-work).
 
 The workflow finds the spec and its issue, checks that the Plan phase is finished, and has the target
@@ -43,13 +30,29 @@ request is ready for review. It never merges.
 What it must do is in [`specs/002-speckit-implementation`](../../../../specs/002-speckit-implementation/).
 This page is for whoever deploys and operates it.
 
+## The spec and the Plan
+
+Exactly one spec must belong to the issue. Any one of these ties them together, and all four are looked at:
+
+- the issue or a comment on it names the spec's directory, `specs/<name>`;
+- the spec's `spec.md` names the issue on a `Related Issue` line;
+- the spec's `catalog-info.yaml` names it in the annotation `serverlessops.io/spec-issue`;
+- a pull request linked to the issue, and merged from a `spec/` or `plan/` branch of the repository, changed
+  the spec's directory.
+
+If they point to more than one spec, or the spec is tied to more than one issue, the workflow stops and names
+them. An issue that only mentions another spec's directory counts as tied to it.
+
+The Plan must be merged: the issue links the merged pull request from `plan/<name>`, and the spec's `tasks.md`
+is on `main`. **There is no way past this.** The agent refuses, says which check did not pass or could not be
+made, and keeps nothing of the request. After the merge, the person asks again.
+
 ## Where it is on
 
 The template has it off by default. `cfn-parameters.json` turns it on for every stack CI deploys.
 
 Nothing of the workflow exists in a deployment until the first three of these stack parameters are set. Until
-then the agent passes such a request to the model like any other message, and the model is told
-to say that it was not taken up.
+then the model has neither the skill nor its tools, and is told to say that it cannot take such work on.
 
 | Parameter | What it is | Default |
 |---|---|---|
@@ -147,7 +150,7 @@ work refuses the whole unit.
 ## Who may ask
 
 Any full member of the connected Slack workspace. Nobody is registered, and no GitHub account is needed. A
-request is acted on only when the ingress has verified and signed who sent it. A message whose sender could not
+request is acted on only when the ingress has verified and signed who sent it. A request whose sender could not
 be verified gets a fixed refusal, and nothing is read for it.
 
 Being able to ask is no more than that. It gives the person no access to GitHub, and it says nothing of who
@@ -157,10 +160,10 @@ decided on GitHub, by the rules under
 counts for nothing by itself. A run that already held a verified GitHub ID from the old list keeps it, for the
 same person and the same run.
 
-The two confirmations the workflow may ask for (to proceed despite an unverified Plan, and to resume an
-existing implementation) are exact sentences that it shows. Only the person who made the request can give
-them, for that target, once, and only for what they were shown. When someone else asks for the same work
-meanwhile, the question stays with the first person, and the second is told so.
+The workflow asks one question: whether to go on with work that exists and has stopped, or was paused. A plain
+yes answers it. The model hears the yes, and the workflow checks the rest: that a question is waiting for that
+person, and that what exists is still what they were shown. If it changed, they are asked again. When someone
+else asks for the same work meanwhile, the question stays with the first person, and the second is told so.
 
 ## Where the work is done
 
@@ -259,9 +262,8 @@ there. The log has a line `notice` for each attempt, with how it ended and why.
 ## When it stops
 
 A run that cannot go on stops, tells the requester the step and the reason, and records what had been
-confirmed by then. After putting the cause right, the requester asks again for the same issue, with the
-words the notice gives. The workflow shows what exists and the sentence that resumes it, and goes on from the next
-unfinished step without repeating a commit, a pull request or an issue comment.
+confirmed by then. After putting the cause right, the requester asks for the same issue again.
+The workflow shows what exists and asks whether to go on, and after a yes it goes on from the next unfinished step without repeating a commit, a pull request or an issue comment.
 
 | Stopped at | Reason | What it means |
 |---|---|---|
@@ -285,11 +287,11 @@ Three things are reported and do not stop a run: a milestone comment that could 
 again, and readiness is not claimed without it), a required check that is still failing after its one
 correction, and a review request that could not be carried out.
 
-A run **paused** on pending checks is resumed by the requester with the sentence the notice shows.
+A run **paused** on pending checks asks its requester whether to follow it again, and a yes resumes it.
 
 ## Turning it off
 
-Set `SpecImplementationEnabled` to `false` in `cfn-parameters.json` and deploy. The agent stops routing requests for work, the
+Set `SpecImplementationEnabled` to `false` in `cfn-parameters.json` and deploy. The agent loses the skill and its tools, the
 schedule, the rule for queued runs and their function are removed, and runs in progress are no longer looked at.
 Branches, pull requests and issue comments that exist stay as they are: nothing is cleaned up or merged
 by the workflow, and removing them is a person's job. Publishing documents goes on as before.
