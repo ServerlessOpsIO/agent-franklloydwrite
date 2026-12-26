@@ -26,6 +26,7 @@ from common.spec_implementation import WATCHING, Blocked
 from common.spec_implementation import branch as branches
 from common.spec_implementation import journal as journals
 from common.spec_implementation import logs, wording
+from common.spec_implementation.github import required
 from common.spec_implementation.state import Conflict
 
 STEP = "pull_request"
@@ -55,19 +56,21 @@ def _record(run, pull, head, now):
     if pull.get("state") != OPEN:
         raise Blocked(STEP, "closed", pull=number)
     if base.get("ref") != BASE or source.get("ref") != run.branch["name"] \
-            or (source.get("repo") or {}).get("id") != run.repository_id or source.get("sha") != head:
+            or (source.get("repo") or {}).get("id") != run.repository_id \
+            or (base.get("repo") or {}).get("id") != run.repository_id or source.get("sha") != head:
         raise Blocked(STEP, "not_as_opened", pull=number)
     return {"id": pull["id"], "number": number, "url": pull.get("html_url"), "base_ref": BASE,
             "head_ref": run.branch["name"], "observed_head_sha": head, "state": OPEN,
             "test_merge_sha": None, "opened_at": now}
 
 
+@required(STEP)
 def open_pull(workflow, run, hub):
     """Open the run's pull request and report it. Return the run's record of it.
 
-    Raises Blocked when it may not or cannot be opened, and Unavailable when
-    GitHub could not be read: nothing is half done then, and it can be asked
-    for again.
+    Raises Blocked when it may not or cannot be opened, or the app is denied
+    what that needs, and Unavailable when GitHub could not be read just now:
+    nothing is half done then, and it can be asked for again.
     """
     if run.pr is None:
         head = ready(run)
@@ -95,7 +98,7 @@ def open_pull(workflow, run, hub):
             if blocked.reason == LEASE_LOST:
                 raise Conflict() from None  # another worker has the run, and the pull request with it
             raise Blocked(STEP, blocked.reason, **blocked.detail) from None
-        pull = hub.pull(number)
+        pull = hub.settled(hub.pull(number))
         if pull is None:
             raise Blocked(STEP, "missing", pull=number)
         run.pr = _record(run, pull, head, workflow.clock())

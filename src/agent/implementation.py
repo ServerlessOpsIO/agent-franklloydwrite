@@ -11,9 +11,10 @@ What counts is narrow on purpose:
 - The workflow must be turned on for this deployment. Otherwise nothing here
   does anything, and a message goes to the model as it always did.
 - The caller must be verified: the payload carries an assertion, signed by the
-  ingress, of who wrote the message, where to answer them, and what they
-  wrote. A name or an ID elsewhere in the payload is not looked at. Whoever
-  it is must be on the deployment's list, which gives their GitHub user ID.
+  Slack ingress, of who wrote the message, where to answer them, and what they
+  wrote. A name or an ID elsewhere in the payload is not looked at. Any member
+  of the workspace who is verified so may ask; there is no list of people, and
+  none of repositories: GitHub says where the app is installed.
 - The message must begin as a request does, or be, whole and exactly, one of
   the two confirmations. The text that is read is the signed one, the sender's
   own, and nothing else: not the prompt, which also holds what others wrote
@@ -47,8 +48,6 @@ NOT_VERIFIED_TEXT = ("I take on work only when I can verify who is asking, and h
                      "I have read and changed nothing.")
 NO_WORDS_TEXT = ("I take on work only from a message whose own words reach me verified, and here they did not. "
                  "I have read and changed nothing.")
-NOT_PERMITTED_TEXT = ("You are not on this deployment's list of people who may ask for an implementation. "
-                      "I have read and changed nothing.")
 
 ENV_PROTECTED = "SPEC_IMPLEMENTATION_PROTECTED_PATHS"  # paths no commit may touch, comma-separated
 
@@ -60,14 +59,14 @@ _workflow = None
 _worker = None
 
 
-def build(store, app, repositories, clock=time.time):
+def build(store, app, clock=time.time):
     """Return the workflow as a conversation uses it.
 
     A conversation starts no work and sends no notice, so it is given neither
     the means to run a repository's command nor the means to tell anyone.
     """
     from common.spec_implementation.start import Workflow
-    return Workflow(store=store, app=app, executor=None, notify=None, clock=clock, repositories=repositories)
+    return Workflow(store=store, app=app, executor=None, notify=None, clock=clock)
 
 
 def workflow():
@@ -78,7 +77,7 @@ def workflow():
         from common.spec_implementation import state
         _workflow = build(
             state.Store(state.DynamoTable(os.environ["SPEC_IMPLEMENTATION_TABLE"]), time.time),
-            transport.ReadingApp(os.environ.get("GITHUB_ORG") or ""), transport.approved())
+            transport.ReadingApp())
     return _workflow
 
 
@@ -93,17 +92,12 @@ def route(payload, session_id, now=None):
         return None
     prompt = payload.get("prompt") if isinstance(payload.get("prompt"), str) else ""
     try:
-        requester = identity.verify(payload, session_id, identity.secret(), identity.principals(),
-                                    time.time() if now is None else now)
-    except identity.Unverified as unverified:
+        requester = identity.verify(payload, session_id, identity.secret(), time.time() if now is None else now)
+    except identity.Unverified:
         # What the message says is read here only to tell whether a refusal is owed.
         held = payload.get(identity.FIELD)
         said = held.get("said") if isinstance(held, dict) and isinstance(held.get("said"), str) else prompt
-        if not addressed(said):
-            return None
-        if unverified.reason == "unmapped":
-            return "not_permitted", NOT_PERMITTED_TEXT
-        return "not_verified", NOT_VERIFIED_TEXT
+        return ("not_verified", NOT_VERIFIED_TEXT) if addressed(said) else None
     if requester.said is None:
         # Who is asking is proven, and what they wrote is not. The prompt is not their words.
         return ("not_verified", NO_WORDS_TEXT) if addressed(prompt) else None
@@ -143,8 +137,8 @@ def worker(executor):
         dispatch.connect()
         made = Workflow(
             store=state.Store(state.DynamoTable(os.environ["SPEC_IMPLEMENTATION_TABLE"]), time.time),
-            app=transport.ImplementationApp(os.environ["GITHUB_ORG"]),
-            executor=executor(), notify=notify, clock=time.time, repositories=transport.approved())
+            app=transport.ImplementationApp(),
+            executor=executor(), notify=notify, clock=time.time)
         made.executor.workflow = made
         made.protected = tuple(part.strip() for part in os.environ.get(ENV_PROTECTED, "").split(",") if part.strip())
         _worker = made

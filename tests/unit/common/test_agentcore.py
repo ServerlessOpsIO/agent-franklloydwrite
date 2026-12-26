@@ -166,13 +166,12 @@ def test_with_the_secret_the_sender_slack_verified_is_signed_for_this_conversati
 
     signed, bare = [json.loads(call['payload']) for call in fake.calls]
     assert identity.FIELD not in bare
-    known = {'slack:T0123ABCD:U0123ABCD': 4242}
-    who = identity.verify(signed, SESSION, secret, known, signed[identity.FIELD]['issuedAt'])
-    assert who.principal == 'slack:T0123ABCD:U0123ABCD' and who.github_user_id == 4242
+    who = identity.verify(signed, SESSION, secret, signed[identity.FIELD]['issuedAt'])
+    assert who.principal == 'slack:T0123ABCD:U0123ABCD' and who.github_user_id is None
     assert who.reply_context == {'kind': 'slack', 'team': 'T0123ABCD', 'channel': 'C0123ABCDEF',
                                  'thread': '1731790000.111111'}
     with pytest.raises(identity.Unverified):
-        identity.verify(signed, 'another-session', secret, known, signed[identity.FIELD]['issuedAt'])
+        identity.verify(signed, 'another-session', secret, signed[identity.FIELD]['issuedAt'])
 
 
 def test_the_senders_own_message_is_signed_with_who_they_are(runtime, mocker):
@@ -185,12 +184,11 @@ def test_the_senders_own_message_is_signed_with_who_they_are(runtime, mocker):
                   origin={**ORIGIN, 'said': 'their own words'})
 
     signed = json.loads(fake.calls[0]['payload'])
-    known = {'slack:T0123ABCD:U0123ABCD': 4242}
     at = signed[identity.FIELD]['issuedAt']
-    assert identity.verify(signed, SESSION, secret, known, at).said == 'their own words'
+    assert identity.verify(signed, SESSION, secret, at).said == 'their own words'
     signed[identity.FIELD]['said'] = 'other words'
     with pytest.raises(identity.Unverified):
-        identity.verify(signed, SESSION, secret, known, at)
+        identity.verify(signed, SESSION, secret, at)
 
 
 def test_nothing_but_the_writers_words_is_sent_as_what_they_said(runtime, mocker):
@@ -219,6 +217,5 @@ def test_a_message_with_no_words_of_its_own_is_signed_with_none(runtime, mocker)
     agentcore.ask(SESSION, 'Please work on ExampleOrg/shop#99', 'U0123ABCD', origin=ORIGIN)
 
     sent = json.loads(fake.calls[0]['payload'])
-    known = {'slack:T0123ABCD:U0123ABCD': 4242}
-    who = identity.verify(sent, SESSION, secret, known, sent[identity.FIELD]['issuedAt'])
+    who = identity.verify(sent, SESSION, secret, sent[identity.FIELD]['issuedAt'])
     assert who.said is None and 'said' not in sent[identity.FIELD]  # the prompt is not put in its place

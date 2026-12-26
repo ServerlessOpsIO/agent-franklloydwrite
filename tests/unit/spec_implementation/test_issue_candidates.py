@@ -316,3 +316,13 @@ def test_a_span_records_how_the_reference_was_written():
     assert body[spans[3].start:spans[3].end] == "example/project#7"
     assert spans[0].candidate.key == ("example", "project", 42)
     assert resolve.candidates("Example/Project#42")[0].key == ("example", "project", 42)
+
+
+@pytest.mark.parametrize("owner", ["ExampleOrg", "Acme", "someone-else"])
+def test_what_a_message_names_does_not_depend_on_whose_repository_it_is(owner):
+    # Spec 007: there is no list of repositories. Zero, one and two are told apart the same way for any owner.
+    assert resolve.parse(f"Please work on {owner}/shop#7").slug == f"{owner}/shop"
+    with pytest.raises(resolve.Missing):
+        resolve.parse(f"Please work on {owner}/shop:specs/checkout-flow")
+    with pytest.raises(resolve.Ambiguous):
+        resolve.parse(f"Please work on {owner}/shop#7 and Other/shop#7")

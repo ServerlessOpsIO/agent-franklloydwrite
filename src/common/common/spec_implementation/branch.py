@@ -25,6 +25,7 @@ import hashlib
 import json
 
 from common.spec_implementation import Blocked
+from common.spec_implementation.github import required
 
 ACTION = "branch"   # the journal's name for making the branch
 STEP = "branch"
@@ -128,7 +129,8 @@ def reconcile(run, hub, intents):
     its answer lost. That commit is the run's own, known from its journal, and
     the record is moved to it. Any other difference stops the run.
     """
-    found = discover(hub, run.branch["name"])
+    with required(STEP):
+        found = discover(hub, run.branch["name"])
     held, step = ownership(run, found, intents, hub.bot)
     if held != OWNED:
         raise Blocked(step or STEP, DIVERGED if held == NONE else held, branch=run.branch["name"])

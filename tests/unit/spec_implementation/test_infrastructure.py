@@ -1,4 +1,4 @@
-"""The workflow's infrastructure: off by default, and each part with only what it needs."""
+"""The workflow's infrastructure: off unless it is turned on, and each part with only what it needs."""
 
 import json
 from pathlib import Path
@@ -42,8 +42,8 @@ def mine(template):
 
 # --- one GitHub App (spec 005) ------------------------------------------------------
 
-READY = {"GitHubAppClientId": "Iv23liSHARED", "GitHubAppPrivateKey": "a2V5", "SpecImplementationEnabled": "true",
-         "SpecImplementationRepositories": "ExampleOrg/shop"}
+READY = {"GitHubAppClientId": "Iv23liSHARED", "GitHubAppPrivateKey": "a2V5", "SpecImplementationEnabled": "true"}
+SLACK = {"CodeBranch": "main", "SlackSigningSecret": "a-secret", "SlackBotToken": "a-token"}
 
 
 def _holds(template, condition, given):
@@ -70,7 +70,6 @@ def _holds(template, condition, given):
     ({}, True, True),
     ({"SpecImplementationEnabled": None}, True, False),          # not given: the default is off
     ({"SpecImplementationEnabled": "false"}, True, False),
-    ({"SpecImplementationRepositories": ""}, True, False),
     ({"GitHubAppClientId": ""}, False, False),
     ({"GitHubAppPrivateKey": ""}, False, False),
     ({"GitHubAppClientId": "", "GitHubAppPrivateKey": ""}, False, False),
@@ -80,6 +79,20 @@ def test_each_missing_credential_and_each_gate_turns_off_what_it_should(template
     given = {name: value for name, value in {**READY, **change}.items() if value is not None}
     assert _holds(template, "GitHubAppConfigured", given) is app
     assert _holds(template, "ImplementSpecs", given) is workflow
+    # What answers in Slack needs Slack besides, and only that.
+    assert _holds(template, "ImplementSpecsFromSlack", {**given, **SLACK}) is workflow
+    for missing in SLACK:
+        assert _holds(template, "ImplementSpecsFromSlack", {**given, **SLACK, missing: ""}) is False, missing
+
+
+def test_there_is_no_list_of_people_or_repositories_to_give(template):
+    """Who may ask and where is not the deployment's to list (spec 007): the parameters that did are gone."""
+    assert {name for name in template["Parameters"] if name.startswith("SpecImplementation")} == {
+        "SpecImplementationEnabled", "SpecImplementationProtectedPaths"}
+    text = (ROOT / "template.yaml").read_text()
+    for retired in ("SpecImplementationRepositories", "SpecImplementationPrincipals",
+                    "SPEC_IMPLEMENTATION_REPOSITORIES", "SPEC_IMPLEMENTATION_PRINCIPALS"):
+        assert retired not in text, retired
 
 
 def test_the_one_pair_is_the_only_app_a_deployment_is_given(template):
@@ -89,17 +102,17 @@ def test_the_one_pair_is_the_only_app_a_deployment_is_given(template):
     assert (client["Default"], client["AllowedPattern"]) == ("", "^[A-Za-z0-9._-]{0,64}$")
     assert (key["Default"], key["NoEcho"]) == ("", True)
     assert parameters["SpecImplementationEnabled"]["Default"] == "false"
-    assert parameters["SpecImplementationRepositories"]["Default"] == ""
     text = (ROOT / "template.yaml").read_text()
     for retired in ("SpecImplementationApp", "SPEC_IMPLEMENTATION_APP", "implementation-manifest"):
         assert retired not in text, retired
 
 
-def test_ci_passes_the_shared_pair_from_where_it_did_and_turns_nothing_on():
+def test_ci_passes_the_shared_pair_from_where_it_did_and_turns_the_workflow_on():
     passed = (ROOT / "cfn-parameters.json").read_text()
     assert '"GitHubAppClientId": $vars.X_GITHUB_APP_CLIENT_ID,' in passed
     assert '"GitHubAppPrivateKey": $secrets.X_GITHUB_APP_PRIVATE_KEY_B64,' in passed
-    assert "SpecImplementation" not in passed and "SpecRunner" not in passed
+    assert '"SpecImplementationEnabled": "true",' in passed
+    assert passed.count("SpecImplementation") == 1 and "SpecRunner" not in passed
 
 
 def test_the_key_is_in_one_store_and_nowhere_else(template):

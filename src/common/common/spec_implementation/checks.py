@@ -38,7 +38,7 @@ from the test merge. It holds names, IDs and outcomes, and no output of any
 check.
 """
 
-from common.spec_implementation.github import Unavailable
+from common.spec_implementation.github import Denied, Unavailable
 
 PASS = "pass"
 PENDING = "pending"
@@ -48,8 +48,8 @@ NONE = "none"
 # A check run that ended in one of these did what was required of it.
 PASSING = ("success", "neutral", "skipped")
 ANY_SOURCE = -1
-# A read that failed for one of these reasons will fail the same way next time.
-DENIED = ("forbidden", "not_visible", "no_identity", "moved", "incomplete", "unreadable")
+# A read that was not denied and failed for one of these reasons will fail the same way next time too.
+LASTING = ("forbidden", "incomplete", "unreadable")
 BASE = "main"
 
 
@@ -65,7 +65,7 @@ def _read(read, *arguments):
     try:
         return read(*arguments)
     except Unavailable as unavailable:
-        if unavailable.reason in DENIED:
+        if isinstance(unavailable, Denied) or unavailable.reason in LASTING:
             raise Unobservable(unavailable.reason) from None
         raise
 

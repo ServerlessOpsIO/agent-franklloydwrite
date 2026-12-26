@@ -8,12 +8,13 @@ import pytest
 from common.github import app as publisher_app
 from common.spec_implementation import BLOCKED, state
 from common.spec_implementation import github as transport
-from conftest import BOT, ERROR_TEXT, ISSUE, ISSUE_REQUEST, ORG, PLAN_PULL, REPO, SLUG, SPEC_DIR, WRITER
+from conftest import (BOT, ERROR_TEXT, ISSUE, ISSUE_REQUEST, ORG, PLAN_PULL, REPO, SLUG, SPEC_DIR, WRITER, FakeGitHub,
+                      Owners, planned)
 
 
 @pytest.fixture
 def hub(app):
-    return transport.GitHub(app, REPO)
+    return transport.GitHub(app, SLUG)
 
 
 # What the coordinator's token may do, written out: it does not follow what the app is granted.
@@ -39,9 +40,8 @@ def deployed(monkeypatch, github, table, clock):
     from common.spec_implementation import dispatch
     clock.now = time.time()  # the workflow a deployment makes reads the real time
     deployment = Deployment(monkeypatch, github, clock)
-    monkeypatch.setenv("GITHUB_ORG", ORG)
+    monkeypatch.delenv("GITHUB_ORG", raising=False)  # whose repository it is comes from the request
     monkeypatch.setenv("SPEC_IMPLEMENTATION_TABLE", "records")
-    monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", SLUG)
     monkeypatch.setattr(state, "DynamoTable", lambda name: table)
     monkeypatch.setattr(implementation, "_worker", None)
     deployment.build = lambda: implementation.worker(SimpleNamespace)  # an attempt is played, where there is one
@@ -52,7 +52,7 @@ def deployed(monkeypatch, github, table, clock):
 def test_the_coordinator_is_the_shared_app_with_its_own_token_for_one_repository(deployed, github):
     wired = deployed.build()
     assert type(wired.app) is transport.ImplementationApp and wired.app.set_up
-    hub = transport.GitHub(wired.app, REPO)
+    hub = transport.GitHub(wired.app, SLUG)
     hub.about()
     deployed.check_one_app()
     assert github.token_requests == [{"repositories": [REPO], "permissions": WRITE_PROFILE}]
@@ -66,17 +66,17 @@ def test_the_retired_settings_are_no_app_at_all(deployed, github, monkeypatch):
         monkeypatch.delenv(name)
     for name in RETIRED:
         monkeypatch.setenv(name, "Iv23liRETIRED")
-    for made in (transport.ImplementationApp(ORG), transport.ReadingApp(ORG)):
+    for made in (transport.ImplementationApp(), transport.ReadingApp()):
         assert not made.set_up
         with pytest.raises(transport.Unavailable) as failed:
-            transport.GitHub(made, REPO).about()
+            transport.GitHub(made, SLUG).about()
         assert failed.value.reason == "not_set_up"
     assert github.calls == [] and deployed.secrets.asked == []
 
 
 @pytest.mark.parametrize("on, reason", [("/installation", "not_visible"), ("/access_tokens", "cannot_write")])
 def test_a_write_the_app_is_denied_is_refused_and_no_other_app_or_token_is_tried(deployed, github, on, reason):
-    hub = transport.GitHub(deployed.build().app, REPO)
+    hub = transport.GitHub(deployed.build().app, SLUG)
     github.fail(on=on, status=404 if on == "/installation" else 403)
     with pytest.raises(transport.Refused) as refused:
         hub.post_comment(ISSUE, "started")
@@ -281,11 +281,6 @@ def test_what_a_person_may_do_comes_with_github_s_own_id_for_them(hub):
     assert hub.permission("nobody")["permission"] == "none"
 
 
-def test_the_repositories_a_deployment_approves():
-    assert transport.approved(" ExampleOrg/Shop, exampleorg/tools ,") == {"exampleorg/shop", "exampleorg/tools"}
-    assert transport.approved("") == set()
-
-
 def test_the_checkout_is_fetched_without_the_token(hub, github, monkeypatch):
     seen = []
     send = github.send
@@ -299,3 +294,167 @@ def test_the_checkout_is_fetched_without_the_token(hub, github, monkeypatch):
     assert archive[:2] == b"\x1f\x8b"
     assert seen[-1][0].startswith("https://codeload.github.test/") and seen[-1][1] is None
     assert ORG in seen[-1][0]
+
+
+# --- whose repository it is (spec 007) ----------------------------------------------
+
+
+@pytest.fixture
+def theirs(clock):
+    """A repository of another owner that has the same name."""
+    hub = planned(FakeGitHub(clock, org="Acme", repo_id=2002, installation=5151))
+    yield hub
+    hub.check_rules()
+
+
+@pytest.fixture
+def both(app, github, theirs, monkeypatch):
+    monkeypatch.setattr(app, "send", Owners(github, theirs).send)
+    return transport.GitHub(app, SLUG), transport.GitHub(app, "Acme/shop")
+
+
+def test_the_same_name_under_two_owners_is_two_repositories_with_a_token_each(both, github, theirs):
+    ours, other = both
+    assert (ours.about()["id"], other.about()["id"]) == (1001, 2002)
+    other.post_comment(ISSUE, "for them")
+    assert github.issue_comments(ISSUE) == [] and len(theirs.issue_comments(ISSUE)) == 1
+    for hub in (github, theirs):
+        assert hub.token_requests == [{"repositories": ["shop"], "permissions": WRITE_PROFILE}]
+    assert not set(github.tokens) & set(theirs.tokens)
+
+
+def test_the_pull_requests_of_a_branch_are_looked_for_under_the_repository_s_own_owner(both, github, theirs):
+    theirs.push("feature/x", {"a.txt": "a"})
+    theirs.add_pull(31, head="feature/x")
+    ours, other = both
+    assert [pull["number"] for pull in other.open_pulls("feature/x")] == [31] and ours.open_pulls("feature/x") == []
+    [asked] = [path for _, path, _ in theirs.calls if path.startswith("/repos/Acme/shop/pulls?")]
+    assert "head=Acme%3Afeature%2Fx" in asked
+
+
+def test_a_repository_is_one_however_it_is_spelled_and_is_then_called_what_github_calls_it(app, github):
+    hub = transport.GitHub(app, "exampleorg/SHOP")
+    assert hub.about()["slug"] == SLUG and hub.slug == SLUG
+    transport.GitHub(app, SLUG).about()
+    assert len(github.token_requests) == 1
+    hub.open_pulls("feature/x")
+    assert f"head={ORG}%3Afeature" in github.calls[-1][1]
+
+
+@pytest.mark.parametrize("said", [
+    {"id": 1001, "full_name": "ExampleOrg/store", "default_branch": "main"},   # another repository
+    {"id": 1001, "full_name": "Acme/shop", "default_branch": "main"},          # another owner's
+    {"id": None, "full_name": SLUG, "default_branch": "main"},
+    {"id": True, "full_name": SLUG, "default_branch": "main"},
+    {"full_name": SLUG, "default_branch": "main"},
+    {"id": 1001}, [], None,
+])
+def test_an_answer_that_is_not_about_the_repository_asked_for_is_not_used(hub, github, said):
+    github.answer(f"GET /repos/{SLUG}", said)
+    assert unavailable(hub, lambda hub: hub.about()).temporary is False
+    assert hub.slug == SLUG
+
+
+def test_a_repository_that_moved_is_not_followed(hub, github):
+    github.fail(on=f"GET /repos/{SLUG}", status=301, after=1, headers={"location": "https://api.github.com/x"})
+    assert unavailable(hub, lambda hub: hub.about()).reason == "moved"
+    assert github.asked()[-1] == f"GET /repos/{SLUG}"
+
+
+# --- denied for good, unavailable for now, or not there (spec 007) --------------------
+
+
+@pytest.mark.parametrize("failure, reason, denied", [
+    ({"status": 401}, "no_identity", True),
+    ({"status": 403}, "forbidden", True),
+    ({"status": 404}, "not_visible", True),                       # a list is never simply not there
+    ({"status": 410}, "forbidden", True),
+    ({"status": 301}, "moved", True),
+    ({"status": 409}, "forbidden", False),                        # nothing GitHub said about access
+    ({"status": 429}, "unavailable", False),
+    ({"status": 403, "headers": {"retry-after": "5"}}, "unavailable", False),
+    ({"status": 503}, "unavailable", False),
+    ({"timeout": True}, "unavailable", False),
+])
+def test_a_read_that_was_denied_is_told_from_one_that_failed(hub, github, failure, reason, denied):
+    github.fail(on=f"GET /repos/{SLUG}/issues?", **failure)
+    failed = unavailable(hub, lambda hub: hub.issues())
+    assert (failed.reason, isinstance(failed, transport.Denied)) == (reason, denied)
+    assert ERROR_TEXT not in repr(failed) + repr(vars(failed))
+
+
+@pytest.mark.parametrize("on, failure, denied", [
+    ("/installation", {"status": 404}, True),
+    ("/installation", {"status": 403}, True),
+    ("/access_tokens", {"status": 422}, True),                    # the rights asked for were not granted
+    ("/access_tokens", {"status": 403}, True),
+    ("/access_tokens", {"status": 503}, False),
+    ("/installation", {"timeout": True}, False),
+])
+def test_an_app_that_is_denied_a_token_is_denied_and_asks_for_no_other(hub, github, on, failure, denied):
+    github.fail(on=on, **failure)
+    assert isinstance(unavailable(hub), transport.Denied) is denied
+    asked = github.asked()
+    assert asked.count("POST /app/installations/4242/access_tokens") <= 1
+    assert asked.count(f"GET /repos/{SLUG}/installation") == 1 and github.reads() == []
+
+
+def test_a_suspended_app_is_denied_and_a_key_that_could_not_be_fetched_is_not(hub, github, app):
+    github.answer(f"GET /repos/{SLUG}/installation", {"id": 4242, "app_slug": "x", "suspended_at": "2026-01-01"})
+    failed = unavailable(hub)
+    assert failed.reason == "suspended" and isinstance(failed, transport.Denied)
+    app._secrets.value, app._key = None, None  # AWS did not give it just now: GitHub denied nothing
+    assert not isinstance(unavailable(hub), transport.Denied)
+
+
+def test_what_may_not_be_there_is_still_none(hub):
+    assert hub.issue(999) is None and hub.branch_head("no-such") is None and hub.pull(999) is None
+
+
+def test_no_call_is_ever_made_without_the_app(hub, github, monkeypatch):
+    held, send = [], github.send
+    monkeypatch.setattr(hub.app, "send", lambda method, url, headers, body, timeout: (
+        held.append(headers.get("Authorization")), send(method, url, headers, body, timeout))[1])
+    for gone in (False, True):
+        github.gone = gone
+        transport.GitHub(hub.app, SLUG).open_issue(ISSUE)
+        hub.app._tokens.clear()
+    assert len(held) == 4 and all(value and value.startswith("Bearer ") for value in held)
+
+
+def test_a_token_that_was_denied_is_not_kept_and_the_next_asks_for_the_same_rights(hub, github):
+    hub.about()
+    github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", status=401)
+    assert isinstance(unavailable(hub), transport.Denied) and len(github.token_requests) == 1  # it is not tried again
+    assert hub.issue(ISSUE)["number"] == ISSUE
+    assert github.token_requests == [{"repositories": [REPO], "permissions": WRITE_PROFILE}] * 2
+
+
+def test_another_repository_s_answer_is_a_denial(hub, github):
+    github.answer(f"GET /repos/{SLUG}", {"id": 5, "full_name": "Acme/shop", "default_branch": "main"})
+    failed = unavailable(hub, lambda hub: hub.about())
+    assert isinstance(failed, transport.Denied) and failed.reason == "another_repository"
+
+
+@pytest.mark.parametrize("on, read", [
+    (f"/repos/{SLUG}/issues/{ISSUE}", lambda hub: hub.issue(ISSUE)), ("/access_tokens", lambda hub: hub.issue(ISSUE)),
+    ("/tarball/", lambda hub: hub.checkout("a" * 40))])
+def test_a_limit_github_names_only_in_words_is_for_now_and_no_denial(hub, github, monkeypatch, on, read):
+    send = github.send
+
+    def slowed(method, url, *rest):
+        if on in url:
+            return 403, {}, b'{"message": "You have exceeded a secondary rate limit. Please wait."}'
+        return send(method, url, *rest)
+    monkeypatch.setattr(hub.app, "send", slowed)
+    failed = unavailable(hub, read)
+    assert not isinstance(failed, transport.Denied) and failed.temporary is True
+    assert "secondary" not in repr(failed) + repr(vars(failed))
+
+
+def test_an_absence_is_settled_only_while_the_repository_is_still_to_be_seen(hub, github):
+    assert hub.settled(hub.pull(999)) is None and hub.settled("there") == "there"
+    gone = hub.pull(999)
+    github.gone = True
+    with pytest.raises(transport.Denied):
+        hub.settled(gone)

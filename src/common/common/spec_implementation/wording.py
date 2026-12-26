@@ -76,10 +76,6 @@ def issue_not_opened(slug, issue_number, temporary):
     return f"I could not open issue #{issue_number} in `{slug}`, so I have started nothing.{advice}"
 
 
-def not_approved(slug):
-    return f"This deployment is not set up to implement specs in `{slug}`. Nothing was read or changed."
-
-
 def unresolved(reason, detail, slug):
     """Return why the spec, the issue or its type could not be established."""
     issue, spec = detail.get("issue"), detail.get("spec")
@@ -88,6 +84,9 @@ def unresolved(reason, detail, slug):
     said = {
         "unavailable": "GitHub could not be read just now, so I could not establish the spec and its issue. "
                        "Try again in a little while.",
+        "denied": f"GitHub does not give me the access to `{slug}` that this needs, so I could not establish the spec "
+                  "and its issue. Whoever looks after my GitHub App there can put that right, and no confirmation "
+                  "stands in for it.",
         "no_main": f"`{slug}` has no `main` branch.",
         "not_an_issue": f"#{issue} in `{slug}` is not an issue.",
         "issue_not_found": f"There is no issue #{issue} in `{slug}`.",
@@ -131,13 +130,16 @@ def awaiting_consent(spec, spec_dir, issue_number, failures, existing, needed, c
     return "\n".join(lines)
 
 
-def queued(spec, branch_name, issue_number, plan_verified, resumed):
+def queued(spec, branch_name, issue_number, plan_verified, resumed, on_issue=False):
+    """Return that the work has a place in the queue. on_issue: whether the issue has its start already."""
     first = (f"The existing implementation of `{spec}` is queued to go on, on the branch `{branch_name}`."
              if resumed else
              f"The implementation of `{spec}` is queued, on the branch `{branch_name}`, for issue #{issue_number}.")
     plan = "" if plan_verified else " Its Plan phase is unverified; you told me to proceed."
-    return (f"{first}{plan} I will say here when `{TARGET_SKILL}` is actually running, and report on the issue "
-            "as the work goes on.")
+    then = ("I will report on the issue as the work goes on." if on_issue else
+            f"That is not on the issue yet. I will record it on #{issue_number} first and then say so here, before any "
+            "work is done.")
+    return f"{first}{plan} {then}"
 
 
 def in_progress(spec, state):
@@ -171,6 +173,12 @@ def not_outstanding():
     return "Nothing is waiting for that confirmation."
 
 
+def awaiting_requester(spec):
+    """Return that a question about the same work is somebody else's to answer. Who they are is not said."""
+    return (f"Someone else asked for `{spec}` before you, and I am waiting for their answer to a question about it. "
+            "Only they can answer it. I have changed nothing.")
+
+
 def not_requester():
     return "Only the person who asked for this implementation can confirm it."
 
@@ -178,6 +186,7 @@ def not_requester():
 # --- told outside a reply --------------------------------------------------------
 
 STEPS = {
+    "repository": "making sure of the repository",
     "branch": "making the branch", "start_comment": "recording the start on the issue",
     "commits": "pushing task commits", "pull_request": "the pull request",
     "pr_opened_comment": "recording the pull request on the issue",
@@ -191,12 +200,14 @@ STEPS = {
     "prerequisites": "what the command needs before it starts", "publish": "handing over the command's changes",
 }
 REASONS = {
+    "denied": "GitHub does not give me the access it needs",
     "refused": "GitHub refused it", "unreadable": "GitHub could not confirm it",
     "unconfirmed": "GitHub could not confirm it", "missing_command": f"`{TARGET_SKILL}` is not in the repository",
     "attempt_unavailable": "it could not be started here", "time_limit": "the time for it ran out",
     "interrupted": "it was cut off before it was done",
     "diverged": "the branch is not as this workflow left it", "not_owned": "this workflow did not make it",
     "lease_lost": "another worker took the run over", "in_progress": "another worker was already doing it",
+    "another_repository": "its name is now another repository's",
     "unobservable": "GitHub would not let me read them", "missing": "it is no longer there",
     "closed": "it is closed",
     # what keeps an attempt from being made here
@@ -257,7 +268,8 @@ def notice(code, detail):
     """Return the text of something the requester is told where they asked."""
     spec, branch_name = detail.get("spec"), detail.get("branch")
     if code == "started":
-        return f"`{detail.get('command', TARGET_SKILL)}` is now running for `{spec}` on the branch `{branch_name}`."
+        return (f"The work on `{spec}` has started: that is now recorded on issue #{detail.get('issue')}. It goes to "
+                f"the branch `{branch_name}`, and I will say here when its pull request is open.")
     if code == "blocked":
         step, reason = detail.get("step"), detail.get("reason")
         source = " The repository's command reported it." if detail.get("source") == "skill" else ""

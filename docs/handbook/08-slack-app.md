@@ -15,8 +15,8 @@ The receiving service relies on this to continue a thread without a mention.
 
 ## Assigning work on a GitHub issue
 
-Where a deployment has turned the implementation workflow on, a person it lists can assign the agent one
-GitHub issue from Slack. Mention the agent in a channel, or send it a direct message, and begin the
+Where a deployment has turned the implementation workflow on, any full member of the workspace can assign the
+agent one GitHub issue from Slack, in any repository the agent's GitHub App is installed on. Mention the agent in a channel, or send it a direct message, and begin the
 message with `Please work on`:
 
 ```text
@@ -41,13 +41,15 @@ Only your own message counts. An issue that appears only in a link preview, in a
 forwarded or shared is not read. Put the issue in your own comment.
 
 If the agent cannot open the issue, it says so and starts nothing. It does not say whether the issue
-exists, and it suggests trying again only when GitHub reports that it is unavailable for now. For a
-repository the deployment does not approve, it says that and reads nothing.
+exists or whether its GitHub App is installed there, and it suggests trying again only when GitHub reports
+that it is unavailable for now.
 
-"Queued" is not "started". When a request is accepted the agent says the implementation is queued. It says
-the command is running in a later message, when that is true. If something stands in the way, such as an
+"Queued" is not "started". When a request is accepted the agent says the implementation is queued. When the
+work starts, it first says so on the issue and then in the same place you asked. If something stands in the way, such as an
 unfinished Plan phase or work that already exists, it says what and shows the exact sentence that answers
-it. That sentence names the spec of the run, and is the only place a spec is written.
+it. That sentence names the spec of the run, and is the only place a spec is written. Only the person who
+asked can answer it. If someone else asks for the same work meanwhile, they are told that it waits for that
+person.
 
 When the pull request's required checks have passed, the agent says in the same place that it is ready for
 review. If a correction is pushed after that, it says that the pull request is not ready for now, and later

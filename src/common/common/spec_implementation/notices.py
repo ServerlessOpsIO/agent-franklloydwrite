@@ -1,4 +1,4 @@
-"""Telling the requester that their pull request is ready for review, or no longer is, and what became of it.
+"""Telling the requester that their work has started, is ready for review or no longer is, and what became of it.
 
 Sending a message is one attempt with three possible ends, and the difference
 between the last two is what decides whether it may be sent again:
@@ -9,10 +9,11 @@ between the last two is what decides whether it may be sent again:
 - `uncertain`: anything else. An answer that did not come is not a refusal.
   Another attempt could say it twice, so there is none.
 
-Most messages are sent once and that is the end of it. Two are not: `ready`,
-once the issue says the pull request is ready for review, and `withdrawn`,
+Most messages are sent once and that is the end of it. Three are not:
+`started`, once the issue has the start of the work; `ready`,
+once the issue says the pull request is ready for review; and `withdrawn`,
 once a correction was pushed after that. Each is a change in what is true of
-the pull request, and is kept on the run, in `run.notices`, from the write
+the work, and is kept on the run, in `run.notices`, from the write
 that records the change until it is settled:
 
     pending -> sending -> delivered
@@ -28,9 +29,13 @@ that records the change until it is settled:
 - A `ready` that no longer holds is `superseded` and never sent. A withdrawal
   goes first: no `ready` is sent while one is still to be settled, so none
   can arrive after it.
+- A `started` is given up as soon as there is newer news to keep, or the work
+  stops. There is one for each generation of a run, and none is made up later
+  for a run that started before there were any.
 
 What is kept is IDs, states and times, and where the requester asked. It is
-their own conversation, whoever asked for the correction. Whether a `ready`
+their own conversation, whoever asked for the correction, and wherever they
+confirmed something since. Whether a `ready`
 still holds is not known here: `watch` asks GitHub before each attempt.
 Nothing here writes to GitHub or starts an attempt.
 """
@@ -40,6 +45,7 @@ from typing import Any, Dict, Optional
 
 from common.spec_implementation import BLOCKED, PAUSED, logs
 
+STARTED = "started"
 READY = "ready"
 WITHDRAWN = "withdrawn"
 
@@ -75,17 +81,18 @@ def record(run, kind, step, head, now, **detail):
     """Keep that something is to be told, once for each step on the issue. Return the notice.
 
     step is the milestone on the issue that says the same. A newer notice
-    takes the place of every `ready` that was not sent, and a newer withdrawal
-    that of an older one. Saving the run is the caller's, together with what
-    the notice is about.
+    takes the place of a `started` and of every `ready` that was not sent, and
+    a newer withdrawal that of an older one. Saving the run is the caller's,
+    together with what the notice is about. A start has no pull request yet,
+    and no commit.
     """
     name = f"{kind}:{run.generation}:{step}"
     for held in run.notices:
         if held["id"] == name:
             return held
-    supersede(run, READY, kind)
+    supersede(run, STARTED, READY, kind)
     notice = {"id": name, "kind": kind, "run_id": run.run_id, "generation": run.generation, "step": step,
-              "head": head, "pull": run.pr["number"], "url": run.pr["url"],
+              "head": head, "pull": (run.pr or {}).get("number"), "url": (run.pr or {}).get("url"),
               "to": dict(run.reply_context), "requester": run.requester_principal,
               "detail": detail, "state": PENDING, "attempts": 0, "due_at": now, "reason": None, "receipt": None}
     run.notices.append(notice)
@@ -169,3 +176,10 @@ def send(workflow, run, notice):
             notice["state"] = EXHAUSTED
     workflow.store.save(run)
     _log(run, notice)
+
+
+def tell(workflow, run, kind):
+    """Make an attempt at the notice of a kind, for a held run, if one is due. What becomes of it stops nothing."""
+    notice = due(run, kind, workflow.clock())
+    if notice is not None:
+        send(workflow, run, notice)

@@ -9,6 +9,12 @@ Each check ends as pass, fail or unavailable, with a reason. Unavailable
 means GitHub could not be read: it is not a failure and it is not a pass, and
 only two passes make a verified Plan.
 
+What the app may not read is none of the three. A requester can wave through
+a Plan that is unfinished, and not access that is denied, so then there is no
+evidence at all (Denied). GitHub conceals by saying that a thing is not
+there, so that a pull request or tasks.md is missing is believed only while
+the repository itself is still to be seen.
+
 A link from the issue is where to look, not proof: the pull request it names
 is read, and its merge, its branch and its repository are what count. A
 branch with the right name proves nothing by itself.
@@ -23,7 +29,7 @@ import hashlib
 import json
 import re
 
-from common.spec_implementation.github import Unavailable
+from common.spec_implementation.github import Denied, Unavailable
 from common.spec_implementation.resolve import MAIN
 
 PASS = "pass"
@@ -68,7 +74,9 @@ def _merge(hub, target):
     unreadable, furthest = False, None
     for number in target.issue.linked_pr_ids:
         try:
-            pull = hub.pull(number)
+            pull = hub.settled(hub.pull(number))
+        except Denied:
+            raise
         except Unavailable:
             unreadable = True
             continue
@@ -86,7 +94,9 @@ def _merge(hub, target):
 
 def _tasks(hub, target, path):
     try:
-        text = hub.file(path, target.spec.main_sha)
+        text = hub.settled(hub.file(path, target.spec.main_sha))
+    except Denied:
+        raise
     except Unavailable:
         return UNAVAILABLE, "unreadable", []
     if text is None:
@@ -95,7 +105,7 @@ def _tasks(hub, target, path):
 
 
 def probe(hub, target, now):
-    """Return the Plan evidence for a resolved target. Both checks are always made."""
+    """Return the Plan evidence for a resolved target. Both checks are always made. Raises Denied without access."""
     merge, merge_reason, pull = _merge(hub, target)
     path = f"{target.spec.spec_dir}/tasks.md"
     tasks, tasks_reason, planned = _tasks(hub, target, path)

@@ -83,7 +83,13 @@ ASK = "@implementer please add a regression test"
 
 @pytest.fixture
 def scene(workflow, opened, github):
-    """An open pull request of a run, with the run, the hub and a way to read the pull request."""
+    """An open pull request of a run, with the run, the hub and a way to read the pull request.
+
+    Who asked for the run was verified on GitHub when it began, as runs of earlier versions have it.
+    """
+    known = the_run(workflow)
+    known.requester_github_user_id = REQUESTER["id"]
+    workflow.store.save(known)
     hub = workflow.hub(SLUG)
     [pull] = github.open_pulls()
     pull["reviewers"].append(dict(REVIEWER))

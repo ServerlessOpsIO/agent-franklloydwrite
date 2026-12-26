@@ -152,9 +152,10 @@ Parameters:
 
 
   # --- Spec Kit implementation (sdd-implement) --------------------------------
-  # Off unless SpecImplementationEnabled is true, SpecImplementationRepositories
-  # is given, and the agent has its GitHub App (the two GitHubApp settings
-  # above). See src/common/common/spec_implementation/README.md.
+  # Off unless SpecImplementationEnabled is true and the agent has its GitHub
+  # App (the two GitHubApp settings above). Where it may work is where that App
+  # is installed, and who may ask is every full member of the connected Slack
+  # workspace. See src/common/common/spec_implementation/README.md.
   SpecImplementationEnabled:
     Type: String
     Description: "Whether the agent takes sdd-implement requests. Turn it on only after the staging checks pass."
@@ -162,20 +163,6 @@ Parameters:
       - 'true'
       - 'false'
     Default: 'false'
-
-  SpecImplementationRepositories:
-    Type: String
-    Description: "The repositories the workflow may work in, as owner/name separated by commas. Empty: none"
-    AllowedPattern: '^([A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}(,[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100})*)?$'
-    Default: ''
-
-  # Who may ask: a JSON object from principal to GitHub user ID, for example
-  # {"slack:T0123ABCD:U0123ABCD": 583231}. The ID is GitHub's number for the
-  # account, which does not change, and not a login.
-  SpecImplementationPrincipals:
-    Type: String
-    Description: "JSON object mapping each approved principal to its GitHub user ID."
-    Default: '{}'
 
   # Paths no commit of the workflow may touch, on top of .git and the workflow
   # files, which it never writes: directories or files, separated by commas,
@@ -208,7 +195,6 @@ Conditions:
   # agent does not route sdd-implement.
   ImplementSpecs: !And
     - !Equals [!Ref SpecImplementationEnabled, 'true']
-    - !Not [!Equals [!Ref SpecImplementationRepositories, '']]
     - !Condition GitHubAppConfigured
   ImplementSpecsFromSlack: !And
     - !Condition ImplementSpecs
@@ -421,8 +407,6 @@ Resources:
         # All absent where the spec implementation workflow is off.
         SPEC_IMPLEMENTATION_ENABLED: !If [ImplementSpecs, 'true', !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_TABLE: !If [ImplementSpecs, !Ref SpecImplementationTable, !Ref AWS::NoValue]
-        SPEC_IMPLEMENTATION_REPOSITORIES: !If [ImplementSpecs, !Ref SpecImplementationRepositories, !Ref AWS::NoValue]
-        SPEC_IMPLEMENTATION_PRINCIPALS: !If [ImplementSpecs, !Ref SpecImplementationPrincipals, !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_INGRESS_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationIngressSecret, !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_WAKEUP_SECRET_ARN: !If [ImplementSpecs, !Ref SpecImplementationWakeupSecret, !Ref AWS::NoValue]
         SPEC_IMPLEMENTATION_EVENT_SOURCE: !If [ImplementSpecs, !Sub '${AWS::StackName}.spec-implementation', !Ref AWS::NoValue]

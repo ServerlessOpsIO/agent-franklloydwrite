@@ -30,7 +30,7 @@ secrets exist. A branch stack does not.
 
 How a message travels through these is in [Slack messaging](09-slack-messaging.md).
 
-A stack with spec implementation turned on also has that workflow's resources. No stack CI
+A stack with spec implementation turned on also has that workflow's resources. Every stack CI
 deploys has it on.
 
 | Resource | Type | Purpose |

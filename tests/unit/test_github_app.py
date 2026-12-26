@@ -364,3 +364,57 @@ def test_no_key_token_or_error_text_reaches_a_log_or_an_exception(github, caplog
                                  for p in problems)
     for secret in (token, key_line, ERROR_TEXT, "SECRET-ERROR-TEXT", "Bearer"):
         assert secret not in said
+
+
+# --- a use of the app that names whose repository it is (spec 007) ----------------------
+
+
+class Exact(github_app.App):
+    """The app where the owner comes with each repository, and is not a setting."""
+
+    exact = True
+
+
+def exact_app(github, clock=None):
+    made = app_for(github, clock)
+    return Exact(None, client_id=made.client_id, secret_id=made.secret_id, secrets=made._secrets, send=github.send,
+                 clock=made.clock, sleep=made.sleep)
+
+
+def test_an_exact_use_asks_for_the_installation_on_that_one_repository(github):
+    repo = exact_app(github).open("exampleorg/Billing").connect()
+    assert [path for _, path, _ in github.calls] == [
+        "/repos/exampleorg/Billing/installation", "/app/installations/4242/access_tokens"]
+    assert github.token_requests == [{"repositories": ["Billing"], "permissions": github_app.PERMISSIONS}]
+    assert repo._base() == f"{github_app.API}/repos/exampleorg/Billing"
+
+
+def test_an_exact_use_keeps_one_token_for_a_repository_however_it_is_spelled_and_one_for_each_owner(github):
+    app = exact_app(github)
+    for spelled in ("ExampleOrg/billing", "exampleorg/BILLING"):
+        app.open(spelled).connect()
+    assert len(github.token_requests) == 1
+    # The same name under another owner is another repository, and what is held for the first is no use there.
+    assert reason(app.open("OtherOrg/billing").connect) == "not_visible"
+    assert github.calls[-1][1] == "/repos/OtherOrg/billing/installation" and len(github.token_requests) == 1
+
+
+def test_an_exact_use_keeps_the_tokens_of_different_rights_apart(github):
+    app = exact_app(github)
+    app.open("ExampleOrg/billing").connect()
+    app.permissions = {"contents": "read"}
+    app.open("ExampleOrg/billing").connect()
+    assert [asked["permissions"] for asked in github.token_requests] == [github_app.PERMISSIONS, {"contents": "read"}]
+
+
+def test_an_exact_use_never_looks_at_a_repository_without_the_app(github):
+    github.add("open", public=True, installed=False)
+    assert reason(exact_app(github).open("ExampleOrg/open").connect) == "not_visible"
+    assert [path for _, path, _ in github.calls] == ["/repos/ExampleOrg/open/installation"]
+
+
+@pytest.mark.parametrize("named", ["billing", "ExampleOrg/", "/billing", "a/b/c", ""])
+def test_an_exact_use_needs_an_owner_and_a_name(github, named):
+    with pytest.raises(ValueError):
+        exact_app(github).open(named)
+    assert github.calls == []

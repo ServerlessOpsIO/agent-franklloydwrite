@@ -18,8 +18,8 @@ import main
 import common.spec_implementation as si
 from common.spec_implementation import github as transport
 from common.spec_implementation import identity, state, wakeup
-from common.spec_implementation.notices import DELIVERED, UNDELIVERED, Outcome
-from conftest import (ISSUE, ISSUE_REQUEST, ORG, REQUESTER, REVIEWER, SLUG, blocked, complete, correct,
+from common.spec_implementation.notices import DELIVERED, EXHAUSTED, UNCERTAIN, UNDELIVERED, Outcome
+from conftest import (ISSUE, ISSUE_REQUEST, REVIEWER, SLUG, blocked, complete, correct,
                       first_group, head_of, second_group, send, taken, the_run)
 
 INGRESS, WAKE = b"an-ingress-secret-of-at-least-32-bytes", b"a-wake-up-secret-of-at-least-32-bytes"
@@ -74,7 +74,6 @@ def deployed(story, github, table, clock, monkeypatch, workflow):
     from common.slack import implementation_notices
     from common.spec_implementation import dispatch
     monkeypatch.setenv(si.ENV_ENABLED, "true")
-    monkeypatch.setenv(identity.ENV_PRINCIPALS, json.dumps({"slack:T1:U1": REQUESTER["id"]}))
     monkeypatch.setattr(identity, "secret", lambda: INGRESS)
     monkeypatch.setattr(wakeup, "secret", lambda: WAKE)
     monkeypatch.setattr(implementation.time, "time", clock)
@@ -82,10 +81,10 @@ def deployed(story, github, table, clock, monkeypatch, workflow):
     monkeypatch.setattr(implementation_notices, "post", slack)
 
     def app(kind):
-        return kind(ORG, client_id="Iv23liIMPLEMENT", secret_id="arn:secret", secrets=FakeSecrets(key_pem()),
+        return kind(client_id="Iv23liIMPLEMENT", secret_id="arn:secret", secrets=FakeSecrets(key_pem()),
                     send=github.send, clock=clock, sleep=clock.sleep)
     monkeypatch.setattr(implementation, "_workflow", implementation.build(
-        state.Store(table, clock), app(transport.ReadingApp), {SLUG.lower()}, clock))
+        state.Store(table, clock), app(transport.ReadingApp), clock))
     workflow.app, workflow.notify = app(transport.ImplementationApp), implementation.notify
     monkeypatch.setattr(implementation, "_worker", workflow)
     dispatch.connect()
@@ -125,7 +124,7 @@ def seen(told):
             words.append("issue:" + what.rsplit("<!-- ", 1)[1].split(":")[2].split(" ")[0])
         elif where == "slack":
             words.append("slack:" + next(word for word, sign in (
-                ("started", "is now running"), ("opened", "A pull request is open"), ("withdrawn", "is withdrawn"),
+                ("started", "has started"), ("opened", "A pull request is open"), ("withdrawn", "is withdrawn"),
                 ("ready", "is ready for review"), ("blocked", "has stopped at")) if sign in what))
         else:
             words.append({"POST /git/refs": "branch", "POST /pulls": "pull"}.get(what, "push"))
@@ -136,7 +135,10 @@ def test_one_request_becomes_one_pull_request_reported_ready_in_both_places(depl
     github.require("build")
     assert "queued" in ask(clock) and story.told == [], "a conversation writes nothing"
     wake()
-    assert seen(story.told) == ["branch", f"issue:{START}"]
+    # The issue says so first, then Slack, where it was asked. Nobody had to ask again.
+    assert seen(story.told) == ["branch", f"issue:{START}", "slack:started"]
+    assert f"#{ISSUE}" in story.told[-1][1] and "running" not in story.told[-1][1]
+    assert the_run(deployed).requester_github_user_id is None
     assert taken(deployed.runner.invoke())
     send(deployed.runner, first_group(), second_group(), complete())
     wake()
@@ -153,6 +155,13 @@ def test_one_request_becomes_one_pull_request_reported_ready_in_both_places(depl
     assert str(pull["number"]) in url and url in on_issue and url in in_slack
     assert "ready for review" in in_slack and "not merged" in in_slack and not pull.get("merged")
     assert len(deployed.runner.launched) == 1
+
+    # Asked for again, it is the same work: nothing is started, said on the issue or opened a second time.
+    before = len(story.told)
+    assert "already under way" in ask(clock)
+    for _ in range(3):
+        wake()
+    assert len(story.told) == before and len(github.open_pulls()) == 1 and len(deployed.runner.launched) == 1
 
 
 def test_a_correction_takes_it_back_and_renews_it_and_a_lost_message_repeats_nothing_else(
@@ -224,4 +233,42 @@ def test_a_request_is_begun_without_the_schedule(deployed, story, clock, wake, m
     from common.spec_implementation import nudge
     monkeypatch.setattr(nudge, "send", lambda: wake(seconds=0))  # as the rule and the function do with it
     ask(clock)
-    assert len(deployed.runner.launched) == 1 and seen(story.told) == ["branch", f"issue:{START}"]
+    assert len(deployed.runner.launched) == 1 and seen(story.told) == [
+        "branch", f"issue:{START}", "slack:started"]
+
+
+@pytest.mark.parametrize("setting", ["", "SomeoneElse/entirely"])
+def test_what_the_two_old_lists_say_makes_no_difference(deployed, story, github, clock, wake, monkeypatch, setting):
+    monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", setting)
+    monkeypatch.setenv("SPEC_IMPLEMENTATION_PRINCIPALS", setting)
+    ask(clock)
+    wake()
+    assert taken(deployed.runner.invoke())
+    send(deployed.runner, first_group(), second_group(), complete())
+    wake()
+    assert len(github.open_pulls()) == 1 and seen(story.told)[:3] == ["branch", f"issue:{START}", "slack:started"]
+
+
+@pytest.mark.parametrize("ends", [Outcome(UNDELIVERED, "not_reached"), Outcome(UNCERTAIN, "no_answer")])
+def test_work_is_done_and_reported_whatever_becomes_of_the_message_that_it_started(
+        deployed, story, github, clock, wake, monkeypatch, ends):
+    from common.slack import implementation_notices
+    arrive = deployed.slack
+
+    def post(channel, thread, text):
+        told = arrive(channel, thread, text)
+        return ends if "has started" in text else told
+    monkeypatch.setattr(implementation_notices, "post", post)
+    ask(clock)
+    wake()
+    assert taken(deployed.runner.invoke())
+    for _ in range(4):
+        wake()
+    send(deployed.runner, first_group(), second_group(), complete())
+    for _ in range(3):
+        wake()
+    words = seen(story.told)
+    assert words.count("slack:started") == (3 if ends.state == UNDELIVERED else 1)
+    assert words[-2:] == [f"issue:{READY}", "slack:ready"] and len(github.open_pulls()) == 1
+    [held] = [held for held in the_run(deployed).notices if held["kind"] == "started"]
+    assert held["state"] == (EXHAUSTED if ends.state == UNDELIVERED else UNCERTAIN) and held["receipt"] is None

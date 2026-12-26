@@ -20,6 +20,7 @@
     "ReasoningEffort": "default",
     "GitHubAppClientId": $vars.X_GITHUB_APP_CLIENT_ID,
     "GitHubAppPrivateKey": $secrets.X_GITHUB_APP_PRIVATE_KEY_B64,
+    "SpecImplementationEnabled": "true",
     "MaxPromptChars": 16000,
     "Hostname": "franklloydwrite.agents.platform.serverlessops.io",
     "DnsZoneId": "/org/dns/ZoneId",

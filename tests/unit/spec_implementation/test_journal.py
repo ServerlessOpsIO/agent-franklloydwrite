@@ -6,7 +6,7 @@ from common.spec_implementation import Blocked, IMPLEMENTING
 from common.spec_implementation import github as transport
 from common.spec_implementation import journal as journals
 from common.spec_implementation import state
-from conftest import BOT, ISSUE, REPO, REQUESTER, SLUG, SPEC_DIR
+from conftest import BOT, ISSUE, REQUESTER, SLUG, SPEC_DIR
 
 COMMENTS = f"POST /repos/{SLUG}/issues/{ISSUE}/comments"
 
@@ -18,7 +18,7 @@ def store(table, clock):
 
 @pytest.fixture
 def hub(app):
-    return transport.GitHub(app, REPO)
+    return transport.GitHub(app, SLUG)
 
 
 @pytest.fixture
@@ -143,3 +143,41 @@ def test_another_run_s_comment_is_not_this_run_s(journal, run, hub, github):
                        {"login": BOT, "id": 9000})
     journal.comment(run, hub, journals.START, "Implementation has started.")
     assert len(github.issue_comments(ISSUE)) == 2
+
+
+# --- the start, which work waits for (spec 007) -------------------------------------
+
+
+def start(journal, run, hub):
+    return journal.started(run, hub, "Implementation is starting.")
+
+
+def test_the_start_counts_once_it_was_read_back_from_the_issue(journal, run, hub, github):
+    made = start(journal, run, hub)
+    assert run.milestones == {"start": made} and len(posts(github)) == 1
+    assert github.asked()[-1] == f"GET /repos/{SLUG}/issues/comments/{made}"
+    before = list(github.calls)
+    assert start(journal, run, hub) == made and github.calls == before  # known, and not asked about again
+
+
+def test_a_start_that_cannot_be_read_back_just_now_is_not_yet_one_and_is_not_posted_again(journal, run, hub, github):
+    github.fail(on=f"GET /repos/{SLUG}/issues/comments/", status=503)
+    with pytest.raises(transport.Unavailable):
+        start(journal, run, hub)
+    assert run.milestones == {}
+    assert start(journal, run, hub) == github.issue_comments(ISSUE)[0]["id"] and len(posts(github)) == 1
+
+
+def test_a_start_that_is_not_on_the_issue_when_read_back_is_not_one(journal, run, hub, github):
+    github.fail(on=f"GET /repos/{SLUG}/issues/comments/", status=404)
+    with pytest.raises(journals.ReportingFailed) as failed:
+        start(journal, run, hub)
+    assert failed.value.reason == "unconfirmed" and run.milestones == {}
+    assert journal.progress(run) == ([], [("comment", "start")])  # so nobody is told that it is there
+    # It was there after all. It is found, and is not posted twice.
+    assert start(journal, run, hub) == github.issue_comments(ISSUE)[0]["id"] and len(posts(github)) == 1
+
+
+def test_a_start_whose_answer_was_lost_is_found_and_counts(journal, run, hub, github):
+    github.fail(on=COMMENTS, timeout=True, applied=True)
+    assert start(journal, run, hub) == github.issue_comments(ISSUE)[0]["id"] and len(posts(github)) == 1

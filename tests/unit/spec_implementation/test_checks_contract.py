@@ -425,3 +425,67 @@ def test_what_is_kept_of_the_checks_is_names_and_outcomes(workflow, opened, gith
     kept = json.dumps([json.loads(item) for item in table.items.values()])
     for never in ("ghs_", "TOTAL = 1", "RECEIPT", "# A shop"):
         assert never not in kept
+
+
+# --- access that is denied while the pull request is followed (spec 007) -------------------
+
+
+def pull_path(github):
+    return f"GET /repos/{SLUG}/pulls/{github.open_pulls()[0]['number']}"
+
+
+def test_a_pull_request_that_may_not_be_read_any_more_is_not_called_ready(workflow, opened, github, look, notices):
+    github.fail(pull_path(github), status=403)
+    look()
+    run = the_run(workflow)
+    assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("pull_request", "denied")
+    assert marks(github, workflow, journals.READY) == [] and notices.codes()[-1] == "blocked"
+    assert "pull_request" in notices.sent[-1][2]["confirmed"]  # it is open, and that stays said
+    before = len(github.calls)
+    look(3600)
+    assert len(github.calls) == before and notices.codes().count("blocked") == 1
+
+
+def test_a_ready_message_that_waits_is_given_up_when_access_is_lost(workflow, opened, github, look, notices):
+    notices.failing = True
+    look()  # the issue says ready, and the message does not arrive
+    notices.failing = False
+    assert the_run(workflow).state == READY
+    github.gone = True
+    for _ in range(3):
+        look()
+    run = the_run(workflow)
+    assert run.state == BLOCKED and run.blocker["reason"] == "denied" and "ready" not in notices.codes()
+    assert [held["state"] for held in run.notices if held["kind"] == "ready"] == ["superseded"]
+
+
+def test_checks_that_may_not_be_read_for_want_of_a_token_are_denied_and_not_waited_for(workflow, opened, github, look):
+    look()
+    workflow.app._tokens.clear()
+    workflow._hubs.clear()
+    github.answer(f"GET /repos/{SLUG}/installation", {"id": 1, "app_slug": "x", "suspended_at": "2026-01-01"})
+    look()
+    assert the_run(workflow).blocker["reason"] == "denied"
+
+
+@pytest.mark.parametrize("on", ["/tarball/", "/contents/.claude/"])
+def test_a_correction_that_is_denied_what_it_needs_stops_the_run_and_does_not_spend_its_one_attempt(
+        workflow, opened, github, look, on):
+    github.require("build")
+    github.check(head(github), "build", "failure")
+    github.fail(on, status=403)
+    look()
+    run = the_run(workflow)
+    assert run.state == BLOCKED and run.blocker["reason"] == "denied"
+    assert run.watch["attempts"] == {} and len(workflow.runner.launched) == 1
+
+
+def test_a_correction_that_may_not_be_published_for_want_of_access_stops_the_run(workflow, opened, github, look):
+    github.require("build")
+    github.check(head(github), "build", "failure")
+    look()
+    before = head(github)
+    github.fail(pull_path(github), status=403)
+    answer = correct(workflow.runner)
+    assert answer["blocker"] == {"step": "pull_request", "reason": "denied", "detail": {"why": "forbidden"}}
+    assert the_run(workflow).state == BLOCKED and head(github) == before

@@ -6,6 +6,9 @@ how to be that app and how to call GitHub, and nothing about what is published:
 - The app's key is read from Secrets Manager and kept in memory for five minutes.
 - A short proof of identity is signed with it, and exchanged for a token that
   lasts an hour and is narrowed to one repository.
+- Whose repository it is comes from the one organisation the app was made for.
+  A use that sets `exact` names the owner with each repository instead, and is
+  then about that one repository and nothing else.
 - Every call is made here. A failure is turned into one key, a reason a person
   can act on, at the place it happens. Only the key travels on.
 - Writes are made one at a time, a second apart, as GitHub asks.
@@ -47,6 +50,8 @@ ENV_CLIENT_ID = "GITHUB_APP_CLIENT_ID"
 ENV_KEY_SECRET = "GITHUB_APP_KEY_SECRET_ARN"
 
 REDIRECTS = (301, 302, 307, 308)
+# Answers that will be the same next time: the app is not let in there, or what it asks for is not to be seen.
+DENIALS = (401, 403, 404, 410, 451) + REDIRECTS
 
 
 class Failed(Exception):
@@ -56,14 +61,19 @@ class Failed(Exception):
     limiting the app's calls, or its own servers failed. No answer at all, and
     time running out here, are not GitHub saying so. It is a yes or a no, and
     nothing of what GitHub wrote.
+
+    denied says that the app has no access, and that asking again changes
+    nothing: it is not there, it is suspended, it was not granted the rights,
+    or this deployment was never given it. A failure that may pass is not that.
     """
 
-    def __init__(self, reason, link=None, detail=None, temporary=False):
+    def __init__(self, reason, link=None, detail=None, temporary=False, denied=False):
         super().__init__(reason)
         self.reason = reason
         self.link = link      # a pull request's address, when the reason is about one
         self.detail = detail  # which form of the reason, from a fixed few words
         self.temporary = bool(temporary)
+        self.denied = bool(denied)
 
 
 def set_up():
@@ -122,9 +132,21 @@ def _temporary(status, headers):
     return _limited(status, headers) or status >= 500
 
 
-def _failed(status, headers):
+def _slowed(status, answer):
+    """Say whether a 403 is GitHub's limit on many calls at once, which it may say in words and nowhere else."""
+    said = answer.get("message") if status == 403 and isinstance(answer, dict) else None
+    return isinstance(said, str) and "rate limit" in said.lower()
+
+
+def _denied(status, headers, answer=None, also=()):
+    """Say whether an answer is a no that stands. `also` are statuses that are one for this call besides."""
+    return (status in DENIALS or status in also) and not _limited(status, headers) and not _slowed(status, answer)
+
+
+def _failed(status, headers, answer=None, also=()):
     """Return the failure for an answer that was not expected."""
-    return Failed(_reason(status, headers), temporary=_temporary(status, headers))
+    return Failed(_reason(status, headers), temporary=_temporary(status, headers) or _slowed(status, answer),
+                  denied=_denied(status, headers, answer, also))
 
 
 def read_key(text):
@@ -139,7 +161,7 @@ def read_key(text):
         except Exception:
             text = ""
     if "-----BEGIN" not in text or "PRIVATE KEY-----" not in text:
-        raise Failed("no_identity")
+        raise Failed("no_identity", denied=True)
     return text.encode("ascii")
 
 
@@ -157,6 +179,10 @@ class App:
     # What a token is asked to allow. Another use of the app, with other rights, says so here.
     permissions = PERMISSIONS
 
+    # Whether a repository is named with its owner, `<owner>/<name>`. If so, GitHub is asked for the
+    # app's installation on exactly that one, and never looks at one without the app.
+    exact = False
+
     def __init__(self, org, client_id=None, secret_id=None, secrets=None, send=send,
                  clock=time.time, sleep=time.sleep):
         self.org = org
@@ -167,7 +193,7 @@ class App:
         self.clock = clock
         self.sleep = sleep
         self._key = None        # (PEM bytes, when it was read)
-        self._tokens = {}       # repository's name in lower case -> (token, slug, expires at)
+        self._tokens = {}       # what `_held_as` calls a repository -> (token, slug, expires at)
         self._last_write = None
 
     @property
@@ -188,7 +214,7 @@ class App:
         if self._key and now - self._key[1] < KEY_KEPT_SECONDS:
             return self._key[0]
         if not self.set_up:
-            raise Failed("not_set_up")
+            raise Failed("not_set_up", denied=True)
         held = None
         try:
             held = self._secrets_client().get_secret_value(SecretId=self.secret_id)["SecretString"]
@@ -213,13 +239,38 @@ class App:
             )
         except Exception:
             pass  # A signing error can quote the key.
-        raise Failed("no_identity")
+        raise Failed("no_identity", denied=True)
 
     # --- one repository -------------------------------------------------------
 
     def open(self, repository):
         """Return a way to call GitHub about one repository, with its time started."""
+        self.target(repository)
         return Repository(self, repository)
+
+    def target(self, repository):
+        """Return (owner, name) of a repository. Raises ValueError for one that does not name its owner and must."""
+        if not self.exact:
+            return self.org, repository
+        owner, _, name = repository.partition("/")
+        if not owner or not NAME.match(name):
+            raise ValueError("a repository is named as <owner>/<name>")
+        return owner, name
+
+    def address(self, repository):
+        """Return where GitHub answers about one repository."""
+        owner, name = self.target(repository)
+        return f"{API}/repos/{urllib.parse.quote(owner, safe='')}/{urllib.parse.quote(name, safe='')}"
+
+    def _held_as(self, repository):
+        """Return what a token is kept under. One that names its owner is kept for that one and those rights alone."""
+        if not self.exact:
+            return repository.lower()
+        return repository.lower(), tuple(sorted(self.permissions.items()))
+
+    def forget(self, repository):
+        """Drop the token kept for a repository, so that the next use asks for one anew, with the same rights."""
+        self._tokens.pop(self._held_as(repository), None)
 
     def _call(self, method, url, bearer, body, deadline, write=False):
         """Make one call within what is left of the time. Return (status, headers, parsed body)."""
@@ -261,31 +312,32 @@ class App:
 
     def _token(self, repository, deadline):
         """Return (token, the app's account name) for one repository."""
-        held = self._tokens.get(repository.lower())
+        held = self._tokens.get(self._held_as(repository))
         if held and held[2] - self.clock() > TOKEN_MARGIN_SECONDS:
             return held[0], held[1]
 
-        quoted = urllib.parse.quote(repository, safe="")
         proof = self.proof()
         status, headers, found = self._call(
-            "GET", f"{API}/repos/{self.org}/{quoted}/installation", proof, None, deadline)
+            "GET", f"{self.address(repository)}/installation", proof, None, deadline)
+        if status == 404 and self.exact:
+            raise Failed("not_visible", denied=True)  # nothing is looked at without the app, not even what is public
         if status == 404:
             # GitHub will not say whether it is missing or private. A public one can be seen.
-            seen, _, about = self._call("GET", f"{API}/repos/{self.org}/{quoted}", None, None, deadline)
+            seen, _, about = self._call("GET", self.address(repository), None, None, deadline)
             public = seen == 200 and isinstance(about, dict) and about.get("private") is False
-            raise Failed("not_installed" if public else "not_visible")
+            raise Failed("not_installed" if public else "not_visible", denied=True)
         if status != 200 or not isinstance(found, dict):
-            raise _failed(status, headers)
+            raise _failed(status, headers, found)
         if found.get("suspended_at"):
-            raise Failed("suspended")
+            raise Failed("suspended", denied=True)
 
         status, headers, given = self._call(
             "POST", f"{API}/app/installations/{found.get('id')}/access_tokens", proof,
-            {"repositories": [repository], "permissions": self.permissions}, deadline)
+            {"repositories": [self.target(repository)[1]], "permissions": self.permissions}, deadline)
         if status != 201 or not isinstance(given, dict) or not given.get("token"):
-            raise _failed(status, headers)
+            raise _failed(status, headers, given, also=(422,))  # the rights asked for were not granted there
         slug = f"{found.get('app_slug')}[bot]"
-        self._tokens[repository.lower()] = (given["token"], slug, _expiry(given.get("expires_at")))
+        self._tokens[self._held_as(repository)] = (given["token"], slug, _expiry(given.get("expires_at")))
         return given["token"], slug
 
 
@@ -300,7 +352,7 @@ class Repository:
         self.bot = None  # the app's account name, as GitHub shows it on what the app made
 
     def _base(self):
-        return f"{API}/repos/{self.app.org}/{urllib.parse.quote(self.name, safe='')}"
+        return self.app.address(self.name)
 
     def connect(self):
         """Prove who the agent is and get a token for this repository."""

@@ -6,15 +6,17 @@ a new request and never a consent.
 
 It does a bounded amount each time: a few runs, for a few minutes. A run it
 cannot advance because GitHub could not be read is looked at again later,
-after a wait that grows, or after as long as GitHub asked. A tick that comes
-twice, or beside another, finds the runs held and leaves them alone.
+after a wait that grows, or after as long as GitHub asked. One that is denied
+what it needs is stopped, and is not looked at again until someone asks. A
+tick that comes twice, or beside another, finds the runs held and leaves them
+alone.
 """
 
 from typing import Any, Callable, Dict
 
 import common.spec_implementation as si
 from common.spec_implementation import logs, start
-from common.spec_implementation.github import Unavailable
+from common.spec_implementation.github import Denied, Unavailable, stopped
 from common.spec_implementation.state import Conflict
 
 TICK_RUNS = 10          # runs looked at in one tick
@@ -50,6 +52,10 @@ def advance(workflow, run):
     try:
         handler(workflow, run)
         return "advanced"
+    except Denied as denied:
+        # Where it was needed names its own step (`required`). This is for what no step named.
+        workflow.stop(run, stopped("repository", denied.reason))
+        return "blocked"
     except Unavailable as unavailable:
         workflow.store.defer(run, unavailable.retry_after)
         return "deferred"

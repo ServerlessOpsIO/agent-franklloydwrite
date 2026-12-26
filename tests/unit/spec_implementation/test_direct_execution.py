@@ -19,7 +19,7 @@ import mediation
 import sandbox
 from common.spec_implementation import BLOCKED, IMPLEMENTING, WATCHING, Blocked, logs
 from common.spec_implementation.start import NoRoom, able
-from conftest import ISSUE_REQUEST, head_of, marked, the_run, TASKS_MD
+from conftest import ISSUE_REQUEST, SLUG, head_of, marked, the_run, TASKS_MD
 from fake_anthropic import FakeAnthropic
 from real_sandbox import real
 
@@ -292,3 +292,15 @@ def test_the_skill_s_session_in_the_real_sandbox(workflow, requester, tick, gith
     assert "ANTHROPIC_BASE_URL" in seen and KEY not in seen and "AWS_" not in seen
     assert "metadata 000" in seen or "metadata 403" in seen
     assert "agent 403" in seen and "No such file" in seen
+
+
+@pytest.mark.parametrize("denied", [f"/contents/{TASKS_MD}", f"GET /repos/{SLUG}/pulls?"])
+def test_an_attempt_whose_work_may_not_be_published_is_over_and_nothing_is_called_done(
+        workflow, queued, tick, github, notices, tmp_path, denied):
+    github.fail(on=denied, status=403)
+    assert tick()["advanced"] == 1
+    over(queued, workflow)
+    run = the_run(workflow)
+    assert run.state == BLOCKED and run.blocker["reason"] == "denied" and run.pr is None
+    assert github.open_pulls() == [] and notices.codes() == ["started", "blocked"]
+    assert KEY not in (tmp_path / "holds").read_text() and "ghs_" not in (tmp_path / "holds").read_text()
