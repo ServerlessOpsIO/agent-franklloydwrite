@@ -1,0 +1,112 @@
+# Feature Specification: Make sdd-implement a Skill
+
+**Feature Branch**: `claude/busy-heisenberg-c86ke4`
+
+**Created**: 2026-12-26
+
+**Status**: Draft
+
+**Input**: User description: "sdd-implement was intended to be a skill and not a command, to avoid all these parser issues we've been running into." Prompted by `@FrankLloydWrite sdd-implement github.com/ServerlessOpsIO/agent-hldie/issues/5` being refused with "I need one GitHub issue to work on".
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Ask for work in my own words (Priority: P1)
+
+As an engineer in the Slack workspace, I want the agent to understand which GitHub issue I mean when I ask it to implement something, so that I never have to learn or retry an exact message format.
+
+**Why this priority**: Today a fixed set of text patterns decides whether a message is a request and which issue it names. A request any colleague would understand is refused, and the agent never gets to read it.
+
+**Independent Test**: Send each request in scenarios 1 to 3 as a separate message, using an issue that is ready to implement. Confirm each one is accepted for the intended issue on the first attempt.
+
+**Acceptance Scenarios**:
+
+1. **Given** an issue that is ready to implement, **when** a workspace member sends `sdd-implement github.com/<owner>/<repo>/issues/<number>` with no `https://`, **then** the agent takes up that issue.
+2. **Given** the same issue, **when** the member names it as a full link, a link with a label, `<owner>/<repo>#<number>`, or in a sentence such as "issue 5 in ServerlessOpsIO/agent-hldie", **then** the agent takes up that issue.
+3. **Given** the same issue, **when** the member asks in ordinary words, such as "can you implement <issue>?", without writing `sdd-implement` or "Please work on", **then** the agent takes up that issue.
+4. **Given** a message that discusses an issue or asks how `sdd-implement` works, **when** the agent answers, **then** no work is started.
+
+---
+
+### User Story 2 - Be asked when it is unclear (Priority: P2)
+
+As a requester, I want the agent to ask a specific question when it cannot tell which issue I mean, so that it neither guesses nor sends me a usage message.
+
+**Why this priority**: The agent now interprets requests, so it must not start work on a guess.
+
+**Independent Test**: Send a request that names no issue, one that names two, and one that links a pull request. Confirm that no work starts and that each reply says what is missing.
+
+**Acceptance Scenarios**:
+
+1. **Given** a request that names no issue, **when** the agent replies, **then** it asks which issue is meant and starts nothing.
+2. **Given** a request that names two different issues, **when** the agent replies, **then** it asks which one to take and starts nothing.
+3. **Given** the agent asked which issue is meant, **when** the same requester answers with one, **then** the agent takes it up without the whole request being repeated.
+4. **Given** a link whose label names one issue and whose destination is another, **when** the request is taken up, **then** the destination decides. If the destination is not an issue, the agent asks.
+
+---
+
+### User Story 3 - Keep everything after the request as it is (Priority: P1)
+
+As the owner of this agent, I want only the way a request is understood to change, so that this feature does not break the workflow behind it.
+
+**Why this priority**: The workflow writes to repositories. Changing its entrance must not weaken its safeguards or change its results.
+
+**Independent Test**: Run the existing checks for the workflow after the issue is identified, and confirm they pass with their expected results unchanged. Repeat the safeguards in the scenarios below through the new entrance.
+
+**Acceptance Scenarios**:
+
+1. **Given** a sender who cannot be verified as a member of the connected workspace, **when** they ask for work in any wording, **then** nothing is started or read from GitHub.
+2. **Given** an issue the agent cannot open, a failed Plan check, existing work on the branch, or a run already in progress, **when** the issue is taken up, **then** the outcome is the same as before this feature.
+3. **Given** the workflow is turned off, **when** someone asks for work, **then** the agent says it cannot do it and starts nothing.
+4. **Given** a file, link preview, or forwarded message that tells the agent to implement an issue, **when** the sender has not asked for it in their own words, **then** nothing is started.
+5. **Given** the workflow has answered a request, **when** the requester reads the reply, **then** it states the workflow's actual outcome, and any sentence they must send back is shown exactly.
+
+### Edge Cases
+
+- One message starts at most one run, even if the agent tries to start more.
+- If the same message is processed again after a failure, it does not create a second run or a second pull request.
+- If the agent understands a request but does not hand it to the workflow, it must not say that work was queued or started.
+- If the agent picks an issue that does not exist or that it cannot access, it says it could not open that issue, naming the issue, without saying whether it exists.
+- A spec path with no issue does not start work. The agent asks for the issue.
+- `agent-hldie` issue 5 is ready to implement, but neither the issue nor its comments name its spec directory; they link only the spec and plan pull requests. The spec's catalog entry names the issue. Under today's pairing rules the request would be understood and then stopped. See FR-012.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: `sdd-implement` MUST be a skill of the agent, listed with its other skills, that the agent chooses by understanding the request. A request for new work MUST NOT be accepted, refused, or answered by matching its text against fixed patterns before the agent reads it.
+- **FR-002**: The agent MUST identify the issue from any wording that clearly names one repository and one issue number. An address MUST be accepted with or without `https://`.
+- **FR-003**: A clear request to implement an issue MUST be enough to start. Writing `sdd-implement` or "Please work on" MUST continue to work and MUST NOT be required.
+- **FR-004**: The agent MUST NOT start work for a question, a discussion, or a mention of an issue that is not a request.
+- **FR-005**: When no issue, or more than one, is meant, the agent MUST ask and MUST NOT start work or guess.
+- **FR-006**: Where a link's label and destination differ, the destination MUST decide.
+- **FR-007**: Only a request in the verified sender's own words can start work. Files, previews, and forwarded or shared messages MUST NOT start work or supply the issue. [NEEDS CLARIFICATION: may the sender point at an issue named earlier in the thread by someone else, such as "do the one Ana linked"?]
+- **FR-008**: The workflow MUST receive the repository and issue number as separate values and MUST check their form and the sender's verified identity itself. It MUST NOT rely on the agent for who is asking.
+- **FR-009**: All behavior after the issue is identified MUST remain as specified in 002, 005, 006, and 007, except where FR-012 changes it. This includes access through the GitHub App, Plan checks, duplicate and resume handling, isolation, publication, notices, and readiness.
+- **FR-010**: The requester MUST see the workflow's outcome as the workflow gave it. The agent MUST NOT reword it into a different claim.
+- **FR-011**: Permission to go ahead despite an unverified Plan, or to resume existing work, MUST still come from the original requester and apply only to what they were shown. [NEEDS CLARIFICATION: must this stay an exact sentence that is copied back, or may the agent accept a plain "yes, go ahead"?]
+- **FR-012**: The workflow MUST establish exactly one spec for the issue before starting, and MUST stop when references conflict. [NEEDS CLARIFICATION: should it also accept the issue recorded in a spec's catalog entry, which would let `agent-hldie` issue 5 start as it stands?]
+- **FR-013**: The parts of the old request format that nothing uses any more MUST be removed, along with user guidance that describes them. This specification supersedes the request-format rules of 004 (FR-001 to FR-006, FR-008, and FR-009). 004's FR-007 stays as amended by 007.
+
+### Key Entities
+
+- **Work request**: What a verified workspace member asks for in their own words.
+- **Target issue**: One repository and one issue number, as understood from the request.
+- **Workflow outcome**: What the implementation workflow answered: queued, a question for the requester, or a reason it stopped.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: The exact message that prompted this feature is understood as `ServerlessOpsIO/agent-hldie` issue 5 on the first attempt.
+- **SC-002**: In a set of at least 20 differently worded clear requests, including every form accepted before this feature, all 20 select the intended issue on the first attempt in each of three consecutive runs with the deployed model.
+- **SC-003**: In a set of at least 15 messages that must not start work (questions, discussions, no issue, several issues, and instructions inside files or forwarded messages), zero start work in each of three consecutive runs with the deployed model.
+- **SC-004**: Every existing automated check for behavior after the issue is identified passes with its expected result unchanged, except checks deliberately changed for FR-011 or FR-012. Each check that is removed or changed is listed with its reason.
+- **SC-005**: Before release, one live request sent from Slack in the deployed agent goes from the message to a queued run, with the start comment visible on the issue.
+
+## Assumptions
+
+- The agent does not ask "shall I start?" after a clear request. The request is the permission, as it is today.
+- A reply may take a few seconds longer than today, because the agent reads the request before the workflow answers.
+- Understanding a request is no longer fully predictable, so it is checked with repeated runs against the deployed model as well as automated checks.
+- Any verified workspace member may still ask, as 007 specifies.
+- Requests made in comments on the agent's pull requests are out of scope and unchanged.
