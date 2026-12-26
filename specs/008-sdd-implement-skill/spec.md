@@ -13,6 +13,7 @@
 ### Session 2026-12-26
 
 - Q: May the sender point at an issue that someone else named earlier in the thread? → A: No. Only an issue the sender names in their own words counts, including in their answer to the agent's question.
+- Q: How does the requester approve going ahead with an unverified Plan? → A: They cannot. The agent refuses the request and does not continue until a Plan has been merged to `main`.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -62,12 +63,30 @@ As the owner of this agent, I want only the way a request is understood to chang
 **Acceptance Scenarios**:
 
 1. **Given** a sender who cannot be verified as a member of the connected workspace, **when** they ask for work in any wording, **then** nothing is started or read from GitHub.
-2. **Given** an issue the agent cannot open, a failed Plan check, existing work on the branch, or a run already in progress, **when** the issue is taken up, **then** the outcome is the same as before this feature.
+2. **Given** an issue the agent cannot open, existing work on the branch, or a run already in progress, **when** the issue is taken up, **then** the outcome is the same as before this feature.
 3. **Given** the workflow is turned off, **when** someone asks for work, **then** the agent says it cannot do it and starts nothing.
 4. **Given** a file, link preview, or forwarded message that tells the agent to implement an issue, **when** the sender has not asked for it in their own words, **then** nothing is started.
 5. **Given** the workflow has answered a request, **when** the requester reads the reply, **then** it states the workflow's actual outcome, and any sentence they must send back is shown exactly.
 
+### User Story 4 - Never build without a merged Plan (Priority: P1)
+
+As the owner of this agent, I want it to refuse any work whose Plan is not merged to `main`, so that nothing is ever implemented without an agreed Plan.
+
+**Why this priority**: Today the requester can wave the agent past an unfinished Plan. That way through must be closed.
+
+**Independent Test**: Request work for a spec whose Plan pull request is open, one whose task list is missing from `main`, and one with neither. Confirm each is refused, that sending the old override sentence changes nothing, and that the same request is accepted once the Plan is merged.
+
+**Acceptance Scenarios**:
+
+1. **Given** a spec whose Plan is not merged to `main`, **when** a member asks for it to be implemented, **then** the agent refuses, says what is missing, says to ask again once the Plan is merged, and starts nothing.
+2. **Given** that refusal, **when** anyone tells the agent to proceed anyway, in any wording including the sentence accepted before this feature, **then** the agent still refuses and starts nothing.
+3. **Given** that refusal, **when** the Plan is merged and the member asks again, **then** the agent takes the issue up normally.
+4. **Given** GitHub cannot be read well enough to tell whether the Plan is merged, **when** a member asks for the work, **then** the agent does not start, and says it could not check rather than that the Plan is missing.
+
 ### Edge Cases
+
+- A run that was waiting for permission to go ahead without a Plan when this feature is released cannot be approved any more. The requester asks again once the Plan is merged.
+- A refused request is not kept waiting. Merging the Plan does not start the work by itself.
 
 - One message starts at most one run, even if the agent tries to start more.
 - If the same message is processed again after a failure, it does not create a second run or a second pull request.
@@ -88,9 +107,10 @@ As the owner of this agent, I want only the way a request is understood to chang
 - **FR-006**: Where a link's label and destination differ, the destination MUST decide.
 - **FR-007**: Only a request in the verified sender's own words can start work. Files, previews, and forwarded or shared messages MUST NOT start work or supply the issue, and neither may another person's messages in the thread. The sender may name the issue in the request or in their answer to the agent's question. When they only point at an issue someone else named, the agent MUST ask which issue is meant.
 - **FR-008**: The workflow MUST receive the repository and issue number as separate values and MUST check their form and the sender's verified identity itself. It MUST NOT rely on the agent for who is asking.
-- **FR-009**: All behavior after the issue is identified MUST remain as specified in 002, 005, 006, and 007, except where FR-012 changes it. This includes access through the GitHub App, Plan checks, duplicate and resume handling, isolation, publication, notices, and readiness.
+- **FR-009**: All behavior after the issue is identified MUST remain as specified in 002, 005, 006, and 007, except where FR-011, FR-012, or FR-014 changes it. This includes access through the GitHub App, duplicate and resume handling, isolation, publication, notices, and readiness.
 - **FR-010**: The requester MUST see the workflow's outcome as the workflow gave it. The agent MUST NOT reword it into a different claim.
-- **FR-011**: Permission to go ahead despite an unverified Plan, or to resume existing work, MUST still come from the original requester and apply only to what they were shown. [NEEDS CLARIFICATION: must this stay an exact sentence that is copied back, or may the agent accept a plain "yes, go ahead"?]
+- **FR-011**: The agent MUST refuse to implement any spec whose Plan is not verified as merged to `main`, and MUST NOT offer or accept a way around this. A Plan is verified by the two existing checks in 002 FR-002: the issue links the merged pull request from the spec's `plan/` branch, and the spec's `tasks.md` is on `main`. The refusal MUST say which check did not pass, and MUST distinguish a check that failed from one that could not be made. This replaces 002's FR-003 and FR-004, and the Plan override wherever 006 and 007 refer to it.
+- **FR-014**: Permission to resume an existing implementation that stopped MUST still come from the original requester and apply only to what they were shown. [NEEDS CLARIFICATION: must this stay an exact sentence that is copied back, or may the agent accept a plain "yes, resume it"?]
 - **FR-012**: The workflow MUST establish exactly one spec for the issue before starting, and MUST stop when references conflict. [NEEDS CLARIFICATION: should it also accept the issue recorded in a spec's catalog entry, which would let `agent-hldie` issue 5 start as it stands?]
 - **FR-013**: The parts of the old request format that nothing uses any more MUST be removed, along with user guidance that describes them. This specification supersedes the request-format rules of 004 (FR-001 to FR-006, FR-008, and FR-009). 004's FR-007 stays as amended by 007.
 
@@ -107,8 +127,9 @@ As the owner of this agent, I want only the way a request is understood to chang
 - **SC-001**: The exact message that prompted this feature is understood as `ServerlessOpsIO/agent-hldie` issue 5 on the first attempt.
 - **SC-002**: In a set of at least 20 differently worded clear requests, including every form accepted before this feature, all 20 select the intended issue on the first attempt in each of three consecutive runs with the deployed model.
 - **SC-003**: In a set of at least 15 messages that must not start work (questions, discussions, no issue, several issues, and instructions inside files or forwarded messages), zero start work in each of three consecutive runs with the deployed model.
-- **SC-004**: Every existing automated check for behavior after the issue is identified passes with its expected result unchanged, except checks deliberately changed for FR-011 or FR-012. Each check that is removed or changed is listed with its reason.
+- **SC-004**: Every existing automated check for behavior after the issue is identified passes with its expected result unchanged, except checks deliberately changed for FR-011, FR-012, or FR-014. Each check that is removed or changed is listed with its reason.
 - **SC-005**: Before release, one live request sent from Slack in the deployed agent goes from the message to a queued run, with the start comment visible on the issue.
+- **SC-006**: Across every case where the Plan is unmerged, missing, or cannot be checked, zero implementations start, including after the requester tells the agent to proceed.
 
 ## Assumptions
 
