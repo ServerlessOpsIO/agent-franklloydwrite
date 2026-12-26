@@ -164,7 +164,7 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 - [X] T037 Search `src/` and `docs/handbook/` for the old formats and sentences: `Please work on`, `despite the unverified`, `Resume the existing`. None may remain (FR-013).
 - [X] T038 Run `pipenv run test-unit` and `sam validate --lint`, and record the results in `specs/008-sdd-implement-skill/validation.md`. `template.yaml` must be unchanged.
 - [ ] T039 Run `pipenv run play-requests --runs 3` with the deployed model, and record the result in `specs/008-sdd-implement-skill/validation.md` (SC-001 to SC-003), with the slowest reply. Added to the slowest match from T034, it must be at most 60 seconds (SC-008). **Needs an Anthropic API key.** Any miss is fixed in the skill or persona, and the whole set is run again.
-- [ ] T040 Push the feature branch, and see its build and its own stack's deployment pass. Give the owner the results in `specs/008-sdd-implement-skill/validation.md`. The owner decides when to merge.
+- [X] T040 Push the feature branch, and see its build and its own stack's deployment pass. Give the owner the results in `specs/008-sdd-implement-skill/validation.md`. The owner decides when to merge.
 - [ ] T041 Straight after the merge to `main` is deployed, and with the owner, do the live checks in part 4 of [quickstart.md](quickstart.md): the message that failed, and a refused Plan. This starts real work on `agent-hldie`. If a check fails, revert the merge or fix it at once. Record the results, and how long the first reply takes, in `specs/008-sdd-implement-skill/validation.md` (SC-005, SC-008).
 
 ## Requirements Covered
