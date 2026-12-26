@@ -44,9 +44,6 @@ def mine(template):
 
 READY = {"GitHubAppClientId": "Iv23liSHARED", "GitHubAppPrivateKey": "a2V5", "SpecImplementationEnabled": "true"}
 SLACK = {"CodeBranch": "main", "SlackSigningSecret": "a-secret", "SlackBotToken": "a-token"}
-# What a deployment may still give for the two lists that once decided who may ask and where (spec 007).
-LISTS = [{}, {"SpecImplementationRepositories": "", "SpecImplementationPrincipals": "{}"},
-         {"SpecImplementationRepositories": "ExampleOrg/another", "SpecImplementationPrincipals": '{"slack:T9:U9": 1}'}]
 
 
 def _holds(template, condition, given):
@@ -78,9 +75,8 @@ def _holds(template, condition, given):
     ({"GitHubAppClientId": "", "GitHubAppPrivateKey": ""}, False, False),
     ({"GitHubAppClientId": None, "GitHubAppPrivateKey": None}, False, False),
 ])
-@pytest.mark.parametrize("lists", LISTS)
-def test_each_missing_credential_and_each_gate_turns_off_what_it_should(template, change, app, workflow, lists):
-    given = {name: value for name, value in {**READY, **change, **lists}.items() if value is not None}
+def test_each_missing_credential_and_each_gate_turns_off_what_it_should(template, change, app, workflow):
+    given = {name: value for name, value in {**READY, **change}.items() if value is not None}
     assert _holds(template, "GitHubAppConfigured", given) is app
     assert _holds(template, "ImplementSpecs", given) is workflow
     # What answers in Slack needs Slack besides, and only that.
@@ -89,15 +85,14 @@ def test_each_missing_credential_and_each_gate_turns_off_what_it_should(template
         assert _holds(template, "ImplementSpecsFromSlack", {**given, **SLACK, missing: ""}) is False, missing
 
 
-def test_the_two_old_lists_are_still_taken_and_reach_nothing(template):
-    """A stack that is given them must still update. No condition, resource or output looks at either."""
-    for name, default in {"SpecImplementationRepositories": "", "SpecImplementationPrincipals": "{}"}.items():
-        parameter = template["Parameters"][name]
-        assert parameter["Default"] == default and "deprecated" in parameter["Description"].lower()
-        for part in ("Conditions", "Resources", "Outputs", "Rules", "Mappings"):
-            assert name not in json.dumps(template.get(part, {})), (name, part)
+def test_there_is_no_list_of_people_or_repositories_to_give(template):
+    """Who may ask and where is not the deployment's to list (spec 007): the parameters that did are gone."""
+    assert {name for name in template["Parameters"] if name.startswith("SpecImplementation")} == {
+        "SpecImplementationEnabled", "SpecImplementationProtectedPaths"}
     text = (ROOT / "template.yaml").read_text()
-    assert "SPEC_IMPLEMENTATION_REPOSITORIES" not in text and "SPEC_IMPLEMENTATION_PRINCIPALS" not in text
+    for retired in ("SpecImplementationRepositories", "SpecImplementationPrincipals",
+                    "SPEC_IMPLEMENTATION_REPOSITORIES", "SPEC_IMPLEMENTATION_PRINCIPALS"):
+        assert retired not in text, retired
 
 
 def test_the_one_pair_is_the_only_app_a_deployment_is_given(template):

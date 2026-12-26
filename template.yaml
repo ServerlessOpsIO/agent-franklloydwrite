@@ -164,19 +164,6 @@ Parameters:
       - 'false'
     Default: 'false'
 
-  # Deprecated, both, and read by nothing: they are kept so that a stack that
-  # is still given them can be updated. Do not set them.
-  SpecImplementationRepositories:
-    Type: String
-    Description: "Deprecated and ignored. The GitHub App's installation decides where the workflow may work."
-    AllowedPattern: '^([A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}(,[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100})*)?$'
-    Default: ''
-
-  SpecImplementationPrincipals:
-    Type: String
-    Description: "Deprecated and ignored. Any full member of the connected Slack workspace may ask."
-    Default: '{}'
-
   # Paths no commit of the workflow may touch, on top of .git and the workflow
   # files, which it never writes: directories or files, separated by commas,
   # for example "infra/,CODEOWNERS". A unit of work that touches one is refused whole.

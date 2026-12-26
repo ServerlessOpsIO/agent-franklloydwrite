@@ -98,9 +98,9 @@ secret. Two things use the app:
 | Spec implementation only | Set `SpecImplementationEnabled` to `false` | Publishing |
 | Both | Remove the client ID or the key. Either one missing is enough | Reading public repositories, which uses no credential |
 
-`SpecImplementationRepositories` and `SpecImplementationPrincipals` are deprecated and
-ignored. They once listed where the workflow may work and who may ask. A stack that still
-sets them deploys, and their values change nothing: do not count on them to keep anyone out.
+`SpecImplementationRepositories` and `SpecImplementationPrincipals` no longer exist. They
+listed where the workflow may work and who may ask. Remove them from any parameter overrides
+before deploying. Nothing takes their place.
 
 `SpecRunnerTag` no longer exists: the agent does the work itself, and there is no runner
 image to name. Remove it from any other set of parameters before deploying with it.

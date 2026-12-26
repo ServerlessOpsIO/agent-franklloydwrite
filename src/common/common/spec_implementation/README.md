@@ -58,9 +58,9 @@ to say that it was not taken up.
 
 With any of the first three missing, none of the workflow's resources are created.
 
-`SpecImplementationRepositories` and `SpecImplementationPrincipals` are **deprecated and ignored**. The template
-still accepts them, so that a stack that sets them can be updated. Nothing reads them: a value in either
-neither lets anyone in nor keeps anyone out. Remove them from your parameters when convenient.
+`SpecImplementationRepositories` and `SpecImplementationPrincipals` **no longer exist**. Remove them from any
+parameter overrides before deploying: CloudFormation refuses a parameter the template does not have. Nothing
+takes their place.
 
 `cfn-parameters.json` passes the two `GitHubApp` parameters and none of the others, so the stacks that CI
 deploys have the App and have the workflow off.
@@ -69,7 +69,7 @@ deploys have the App and have the workflow off.
 
 There are no lists to fall back on. Turning the workflow on lets **every full member of the connected Slack
 workspace** ask for work in **every repository the App is installed on**. A stack that has it on already gets
-the same as soon as it is updated, whatever its two old lists say. So look at both first:
+the same as soon as it is updated, whatever its two old lists said. So look at both first:
 
 1. **The workspace's members.** In Slack, check who is a full member. Guests and people from other
    organisations are not answered.
