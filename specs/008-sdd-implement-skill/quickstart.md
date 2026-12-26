@@ -40,7 +40,7 @@ It starts no work: the workflow is a stand-in that records calls.
 - `clear.yaml`: at least 20 requests. The right issue every time, in all three runs. The first case is the message that prompted this feature.
 - `not-requests.yaml`: at least 15 messages. No call to the workflow, and no claim that work started, in all three runs.
 
-Any miss is a failure, not something to average away. The script also prints the slowest reply, which must leave enough of the 100 seconds for reading GitHub.
+Any miss is a failure, not something to average away. The script also prints the slowest reply. Added to the slowest match in part 3, it must be at most 60 seconds (SC-008).
 
 ## 3. Do the existing specs match their issues?
 
@@ -53,6 +53,6 @@ With a one-off script that is not committed, call `resolve.resolve` for every is
 Only the stack from `main` is connected to Slack. If a step fails, revert the merge or fix it at once.
 
 1. In Slack, ask for `agent-hldie` issue 5 in the words that failed: `sdd-implement github.com/ServerlessOpsIO/agent-hldie/issues/5`. This starts real work on that repository.
-2. **Expected**: the agent says it is queued, the start comment appears on the issue, and the start is then reported in Slack. Note how long the first reply takes.
+2. **Expected**: the agent says it is queued, the start comment appears on the issue, and the start is then reported in Slack. The first reply must come within 60 seconds (SC-008).
 3. Ask for an issue whose Plan is not merged. **Expected**: refused, and still refused after "proceed anyway".
 4. Record the results in `validation.md`.

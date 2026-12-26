@@ -13,8 +13,10 @@ Findings come from reading this repository, running its tests, a throwaway test 
 
 - **Decision**: The model reads the message and calls `start_implementation(owner, repo, issue_number)`. Code checks the signed sender, the form of the values, and that the sender named the issue.
 - **Rationale**: The parser was used both to understand the request and to keep other people's text out. Only the first should move to the model. The agent is given earlier messages from other people in the thread, so an instruction alone would not hold the rule in FR-007.
-- **The own-words check**: It takes the sender's own signed messages in this conversation and asks whether the issue number and the repository's name occur in them. If the owner is not there, it must be the deployment's own `GITHUB_ORG`. For a Slack link, only the destination is looked at, which also enforces FR-006. It checks a choice the model already made. It never decides whether a message is a request, and no format is required. It keeps other people's text out, and does not prove what the sender meant: an unrelated "5" of their own would pass. Judging that is the model's part, and the evaluation measures it.
+- **The own-words check**: It takes the sender's own signed messages in this conversation and asks whether the issue number and the repository's name occur in them. If the owner is not there, it must be the deployment's own `GITHUB_ORG`, as FR-002 says. For a Slack link, only the destination is looked at, which also enforces FR-006. It checks a choice the model already made. It never decides whether a message is a request, and no format is required. It keeps other people's text out, and does not prove what the sender meant: an unrelated "5" of their own would pass. Judging that is the model's part, and the evaluation measures it.
 - **Alternatives considered**: Instructions only: another person's text could choose the target. Checking only the current message: the answer "12" to "which issue in shop?" would fail, and so would "OK, implement it" about an issue they had just named.
+
+- **Conditions and extra instructions**: The workflow takes an issue and nothing else, so it cannot carry these. The skill tells the model to start nothing and say why. Code cannot check this, so the evaluation measures it.
 
 ## 3. What the requester is told
 

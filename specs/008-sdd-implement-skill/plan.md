@@ -16,7 +16,7 @@ Remove the text parser that answers requests before the model sees them. Add a `
 **Testing**: pytest with the existing fakes and scripted model; a new repeated evaluation against the real model; one live Slack request after the merge.
 **Target Platform**: Existing AgentCore runtime (Linux arm64) and Slack Lambda functions.
 **Project Type**: Serverless Slack agent.
-**Performance Goals**: Answer within the Slack worker's existing 100-second attempt limit, now including the model's turn and one more GitHub read for each spec. It is measured in the evaluation and in the live request.
+**Performance Goals**: The first full reply within 60 seconds (SC-008), inside the Slack worker's existing 100-second attempt limit, now including the model's turn and one more GitHub read for each spec. It is measured in the evaluation and in the live request.
 **Constraints**: No model authority over identity, Plan checks, or publication. No change to attempt isolation, credentials, or Slack ingress.
 **Scale/Scope**: One issue and at most one hand-over to the workflow for each message.
 
@@ -99,6 +99,7 @@ Baseline before this feature: **2,596 passed, 9 skipped**. SC-004 is met by comp
 | Risk | What limits it |
 |---|---|
 | The model picks the wrong issue | The own-words check, the open-issue check, the spec and Plan checks, and the evaluation |
+| The model drops a condition or an extra instruction and starts anyway | The skill says to start nothing, and the evaluation has cases for both. Code cannot check it. |
 | The model says work started when it did not | When the workflow answers, its words are the whole reply. When it was not called, only instructions and the evaluation guard against this. |
 | The own-words check refuses a clear request, such as "issue five" | The agent asks for the number, and the evaluation counts it as a failure to be looked at |
 | A spec or plan pull request mentions another issue, and that issue then matches two specs | The workflow stops and names both. None do so today ([research](research.md#4-finding-the-spec)). |

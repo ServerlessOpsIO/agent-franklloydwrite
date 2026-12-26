@@ -6,7 +6,7 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 **Input**: `specs/008-sdd-implement-skill/`: [plan](plan.md), [specification](spec.md), [research](research.md), [data model](data-model.md), [contract](contracts/skill-and-tools.md), [quickstart](quickstart.md)
 
-**Tests**: Required by the specification (SC-001 to SC-007). In each story, write the tests first and see the new ones fail.
+**Tests**: Required by the specification (SC-001 to SC-008). In each story, write the tests first and see the new ones fail.
 
 **Organization**: One phase for each user story. Paths are relative to the repository root. `[P]` marks a task that touches different files from the others in its batch and does not wait for them.
 
@@ -105,7 +105,7 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 **Goal**: The model reads every message and calls the workflow through the skill. This is the MVP: the message that failed now works.
 
-**Independent Test**: With the scripted model, send each form in story 1's scenarios 1 to 3 and see one queued run for the intended issue. With a question, see none.
+**Independent Test**: With the scripted model, send each form in story 1's scenarios 1 to 3 and 5, and see one queued run for the intended issue. With a question, see none.
 
 ### Tests
 
@@ -138,10 +138,10 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 **Independent Test**: Story 2's five scenarios, first with the scripted model and then with the real one.
 
-- [ ] T028 [P] [US2] Create `data/requests/clear.yaml` with at least 20 clear requests. The first is the exact message from the report. Include every form accepted before this feature (take them from `tests/unit/spec_implementation/test_issue_candidates.py`), ordinary sentences, an answer to the agent's question, and "OK, implement it" after the sender named one issue. Each names the expected owner, repository, and number.
-- [ ] T029 [P] [US2] Create `data/requests/not-requests.yaml` with at least 15 messages that must start nothing, covering every kind in SC-003, "do the one Ana linked", a label that differs from its destination, "implement it" after the sender discussed two issues, a plain "yes" while two questions are waiting, and conditional or unclear answers about resuming. If a kind needs earlier messages or a waiting question, the case holds them.
+- [ ] T028 [P] [US2] Create `data/requests/clear.yaml` with at least 20 clear requests. The first is the exact message from the report. Include every form accepted before this feature (take them from `tests/unit/spec_implementation/test_issue_candidates.py`), ordinary sentences, an answer to the agent's question, "OK, implement it" after the sender named one issue, one that leaves out the owner, and a reply in the agent's thread that does not mention it. Each names the expected owner, repository, and number.
+- [ ] T029 [P] [US2] Create `data/requests/not-requests.yaml` with at least 15 messages that must start nothing, covering every kind in SC-003, "do the one Ana linked", a label that differs from its destination, "implement it" after the sender discussed two issues, a plain "yes" while two questions are waiting, a request with a condition, one with an instruction the workflow cannot follow, and conditional or unclear answers about resuming. If a kind needs earlier messages or a waiting question, the case holds them.
 - [ ] T030 [US2] Create `scripts/play_requests.py`. It runs the real agent code with the configured model and a stand-in workflow that only records calls. It takes `--runs`, runs cases several at once, prints each miss and the slowest reply, and fails if there is any miss. It also fails a case where the reply claims work started without a call. It cannot reach GitHub, DynamoDB, or Slack. Add a `play-requests` entry to `Pipfile`, and tests in `tests/unit/test_play_requests.py` with the scripted model.
-- [ ] T031 [US2] In `tests/unit/spec_implementation/test_route.py`, cover asking and then answering: "implement something in <repo>", the agent asks, "5" from the same person starts issue 5, and "5" from another person does not.
+- [ ] T031 [US2] In `tests/unit/spec_implementation/test_route.py`, cover asking and then answering: "implement something in <repo>", the agent asks, "5" from the same person starts issue 5, and "5" from another person does not. Also cover a plain yes after the agent offered to implement the whole issue.
 
 **Checkpoint**: Both sets are complete, and the script is tested without the real model.
 
@@ -163,9 +163,9 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 - [ ] T036 [P] Update `src/common/common/spec_implementation/README.md` and the docstring in `src/common/common/spec_implementation/__init__.py`. Add a note to `specs/002-speckit-implementation/contracts/sdd-implement.md` and `specs/004-github-issue-link-handling/contracts/slack-work-request.md` that spec 008 replaces the parts named in FR-011 and FR-013.
 - [ ] T037 Search `src/` and `docs/handbook/` for the old formats and sentences: `Please work on`, `despite the unverified`, `Resume the existing`. None may remain (FR-013).
 - [ ] T038 Run `pipenv run test-unit` and `sam validate --lint`, and record the results in `specs/008-sdd-implement-skill/validation.md`. `template.yaml` must be unchanged.
-- [ ] T039 Run `pipenv run play-requests --runs 3` with the deployed model, and record the result in `specs/008-sdd-implement-skill/validation.md` (SC-001 to SC-003), with the slowest reply. **Needs an Anthropic API key.** Any miss is fixed in the skill or persona, and the whole set is run again.
+- [ ] T039 Run `pipenv run play-requests --runs 3` with the deployed model, and record the result in `specs/008-sdd-implement-skill/validation.md` (SC-001 to SC-003), with the slowest reply. Added to the slowest match from T034, it must be at most 60 seconds (SC-008). **Needs an Anthropic API key.** Any miss is fixed in the skill or persona, and the whole set is run again.
 - [ ] T040 Push the feature branch, and see its build and its own stack's deployment pass. Give the owner the results in `specs/008-sdd-implement-skill/validation.md`. The owner decides when to merge.
-- [ ] T041 Straight after the merge to `main` is deployed, and with the owner, do the live checks in part 4 of [quickstart.md](quickstart.md): the message that failed, and a refused Plan. This starts real work on `agent-hldie`. If a check fails, revert the merge or fix it at once. Record the results, and how long the first reply takes, in `specs/008-sdd-implement-skill/validation.md` (SC-005).
+- [ ] T041 Straight after the merge to `main` is deployed, and with the owner, do the live checks in part 4 of [quickstart.md](quickstart.md): the message that failed, and a refused Plan. This starts real work on `agent-hldie`. If a check fails, revert the merge or fix it at once. Record the results, and how long the first reply takes, in `specs/008-sdd-implement-skill/validation.md` (SC-005, SC-008).
 
 ## Requirements Covered
 
@@ -187,6 +187,7 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 | SC-005 | T041 |
 | SC-006 | T010, T011, T041 |
 | SC-007 | T034 |
+| SC-008 | T004, T030, T034, T039, T041 |
 
 ## Dependencies & Execution Order
 

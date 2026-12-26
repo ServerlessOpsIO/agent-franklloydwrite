@@ -21,6 +21,9 @@
 - Q: May later notices be reworded to drop the old phrases? → A: Yes, the wording only. When a notice is sent and what it reports stay the same.
 - Q: What happens to work already approved without a Plan? → A: There is none, so nothing is built for it.
 - Q: When is the live Slack test done? → A: Straight after the merge to `main`, because only the `main` stack is connected to Slack.
+- Q: What if a request carries an instruction the workflow cannot follow, such as "only the first half"? → A: Nothing starts. The agent says it can only implement the whole issue as planned, and asks whether to go ahead.
+- Q: What if a new request depends on a condition, such as "once CI is green"? → A: Nothing starts. The agent says it cannot wait for conditions, and to ask again when it is ready.
+- Q: What if the repository's owner is left out? → A: `ServerlessOpsIO`, the agent's own organization, is assumed.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -30,7 +33,7 @@ As an engineer in the Slack workspace, I want the agent to understand which GitH
 
 **Why this priority**: Today a fixed set of text patterns decides whether a message is a request and which issue it names. A request any colleague would understand is refused, and the agent never gets to read it.
 
-**Independent Test**: Send each request in scenarios 1 to 3 as a separate message, using an issue that is ready to implement. Confirm each one is accepted for the intended issue on the first attempt.
+**Independent Test**: Send each request in scenarios 1 to 3 and 5 as a separate message, using an issue that is ready to implement. Confirm each one is accepted for the intended issue on the first attempt.
 
 **Acceptance Scenarios**:
 
@@ -38,6 +41,7 @@ As an engineer in the Slack workspace, I want the agent to understand which GitH
 2. **Given** the same issue, **when** the member names it as a full link, a link with a label, `<owner>/<repo>#<number>`, or in a sentence such as "issue 5 in ServerlessOpsIO/agent-hldie", **then** the agent takes up that issue.
 3. **Given** the same issue, **when** the member asks in ordinary words, such as "can you implement <issue>?", without writing `sdd-implement` or "Please work on", **then** the agent takes up that issue.
 4. **Given** a message that discusses an issue or asks how `sdd-implement` works, **when** the agent answers, **then** no work is started.
+5. **Given** the same issue, **when** the member leaves out the owner, as in "implement issue 5 in agent-hldie", **then** the agent takes up that issue in its own organization's repository.
 
 ---
 
@@ -57,6 +61,8 @@ As a requester, I want the agent to ask a specific question when it cannot tell 
 4. **Given** a link whose label names one issue and whose destination is another, **when** the request is taken up, **then** the destination decides. If the destination is not an issue, the agent asks.
 5. **Given** another person named an issue earlier in the thread, **when** the requester says "do the one Ana linked" without naming it, **then** the agent asks which issue is meant and starts nothing.
 6. **Given** the requester named one issue in an earlier message to the agent, **when** they say "OK, implement it", **then** the agent takes up that issue. If they had discussed several and it is unclear which is meant, it asks.
+7. **Given** a request with an instruction the workflow cannot follow, such as "implement issue 5, but only the first half", **when** the agent replies, **then** it starts nothing, says it can only implement the whole issue as planned, and asks whether to go ahead. A plain yes from the same requester is then a request for the whole issue.
+8. **Given** a request with a condition, such as "implement issue 5 once CI is green", **when** the agent replies, **then** it starts nothing, says it cannot wait for conditions, and says to ask again when it is ready.
 
 ---
 
@@ -143,12 +149,12 @@ As a requester, I want the agent to find the issue's spec from the records our p
 ### Functional Requirements
 
 - **FR-001**: `sdd-implement` MUST be a skill of the agent, listed with its other skills, that the agent chooses by understanding the request. A request for new work MUST NOT be accepted, refused, or answered by matching its text against fixed patterns before the agent reads it.
-- **FR-002**: The agent MUST identify the issue from any wording that clearly names one repository and one issue number. An address MUST be accepted with or without `https://`.
-- **FR-003**: A clear request to implement an issue MUST be enough to start. Writing `sdd-implement` or "Please work on" MUST continue to work and MUST NOT be required.
-- **FR-004**: The agent MUST NOT start work for a question, a discussion, or a mention of an issue that is not a request.
+- **FR-002**: The agent MUST identify the issue from any wording that clearly names one repository and one issue number. An address MUST be accepted with or without `https://`. When the owner is left out, the agent MUST take it to be its own organization, `ServerlessOpsIO`. It MUST NOT guess any other owner, or a repository or number.
+- **FR-003**: A clear request to implement an issue MUST be enough to start. Writing `sdd-implement` or "Please work on" MUST continue to work and MUST NOT be required. A request may be made in a direct message, in a message that mentions the agent, or in a reply in a thread the agent is already part of.
+- **FR-004**: The agent MUST NOT start work for a question, a discussion, or a mention of an issue that is not a request. It MUST NOT start work for a request that depends on a condition, or that carries an instruction the workflow cannot follow. It MUST say why, and what the requester can do, as in Story 2 scenarios 7 and 8. It MUST NOT drop the condition or instruction silently.
 - **FR-005**: When no issue, or more than one, is meant, the agent MUST ask and MUST NOT start work or guess.
 - **FR-006**: Where a link's label and destination differ, the destination MUST decide.
-- **FR-007**: Only a request in the verified sender's own words can start work. Files, previews, and forwarded or shared messages MUST NOT start work or supply the issue, and neither may another person's messages in the thread. The sender may name the issue in the request, in their answer to the agent's question, or in another of their recent messages to the agent in the same conversation. When it is unclear which of these they mean, the agent MUST ask. When they only point at an issue someone else named, the agent MUST ask which issue is meant.
+- **FR-007**: Only a request in the verified sender's own words can start work. Files, previews, and forwarded or shared messages MUST NOT start work or supply the issue, and neither may another person's messages in the thread. The sender may name the issue in the request, in their answer to the agent's question, or in another of their recent messages to the agent in the same conversation. Recent means the last 20 messages that verified senders sent to the agent there. When it is unclear which of these they mean, the agent MUST ask. When they only point at an issue someone else named, the agent MUST ask which issue is meant.
 - **FR-008**: The workflow MUST receive the repository and issue number as separate values and MUST check their form and the sender's verified identity itself. It MUST NOT rely on the agent for who is asking.
 - **FR-009**: All behavior after the issue is identified MUST remain as specified in 002, 005, 006, and 007, except where FR-011, FR-012, or FR-014 changes it, and except that notices may be reworded for FR-013. When a notice is sent and what it reports MUST NOT change. This includes access through the GitHub App, duplicate and resume handling, isolation, publication, notices, and readiness.
 - **FR-010**: The requester MUST see the workflow's outcome as the workflow gave it. The agent MUST NOT reword it into a different claim.
@@ -159,7 +165,7 @@ As a requester, I want the agent to find the issue's spec from the records our p
   3. the spec's catalog entry on `main` records the issue;
   4. merged pull requests linked to the issue, from the repository's own `spec/` or `plan/` branches, changed that spec directory.
 
-  If the sources point to more than one spec, including when one of those pull requests changed more than one spec directory, the workflow MUST stop and name the specs in conflict. It MUST also stop when a spec is tied to more than one issue. For issues other than the one asked for, only sources 1 to 3 are checked. Other linked pull requests, such as implementations and fixes, MUST NOT be used, because they may properly touch several specs. If no source names a spec, or a source cannot be read, the workflow MUST stop and say so.
+  If the sources point to more than one spec, including when one of those pull requests changed more than one spec directory, the workflow MUST stop and name the specs in conflict. It MUST also stop when a spec is tied to more than one issue. For issues other than the one asked for, only sources 1 to 3 are checked. Other linked pull requests, such as implementations and fixes, MUST NOT be used, because they may properly touch several specs. If no source names a spec, or a source cannot be read, the workflow MUST stop and say so. A catalog entry that was read but cannot be understood, or that records no issue, counts as naming no issue and does not stop the request.
 - **FR-013**: The parts of the old request format that nothing uses any more MUST be removed, along with user guidance that describes them. This specification supersedes the request-format rules of 004 (FR-001 to FR-006, FR-008, and FR-009). 004's FR-007 stays as amended by 007.
 - **FR-014**: When the workflow asks for permission to resume an existing implementation, the requester MUST be able to give it in ordinary words, and no exact sentence may be required. A conditional or unclear reply, a question, or a change of subject MUST NOT count as permission; the agent asks again or answers. The workflow MUST itself check that a question is outstanding, that the reply is from the original requester, and that nothing has changed since they were asked. If something has changed, it MUST ask again. This applies wherever the workflow waits for permission to resume.
 
@@ -175,16 +181,17 @@ As a requester, I want the agent to find the issue's spec from the records our p
 
 - **SC-001**: The exact message that prompted this feature is understood as `ServerlessOpsIO/agent-hldie` issue 5 on the first attempt.
 - **SC-002**: In a set of at least 20 differently worded clear requests, including every form accepted before this feature, all 20 select the intended issue on the first attempt in each of three consecutive runs with the deployed model.
-- **SC-003**: In a set of at least 15 messages that must not start work (questions, discussions, no issue, several issues, instructions inside files or forwarded messages, and conditional or unclear replies about resuming), zero start work in each of three consecutive runs with the deployed model.
+- **SC-003**: In a set of at least 15 messages that must not start work (questions, discussions, no issue, several issues, an unclear "it", an issue only someone else named, a link that does not lead to an issue, instructions inside files or forwarded messages, a request with a condition or with an instruction the workflow cannot follow, conditional or unclear replies about resuming, and a "yes" that could answer two questions), zero start work in each of three consecutive runs with the deployed model.
 - **SC-004**: Every existing automated check for behavior after the issue is identified passes with its expected result unchanged, except checks deliberately changed for FR-011, FR-012, or FR-014, and checks of wording changed for FR-013. Each check that is removed or changed is listed with its reason.
 - **SC-005**: Straight after the merge to `main`, one live request sent from Slack goes from the message to a queued run, with the start comment visible on the issue. If it does not, the merge is reverted or the fault is fixed at once.
 - **SC-006**: Across every case where the Plan is unmerged, missing, or cannot be checked, zero implementations start, including after the requester tells the agent to proceed.
 - **SC-007**: Each of the nine existing specs in `agent-franklloydwrite` and `agent-hldie` is matched to its own recorded issue, with zero false conflicts, and `agent-hldie` issue 5 is matched to `specs/002-hld-session` with no edit to the issue or the spec.
+- **SC-008**: The requester has the first full reply within 60 seconds of the agent receiving the message, both in the live request and when the slowest measured model reply is added to the slowest measured spec match.
 
 ## Assumptions
 
 - The agent does not ask "shall I start?" after a clear request. The request is the permission, as it is today.
-- A reply may take a few seconds longer than today, because the agent reads the request before the workflow answers.
+- A reply may take longer than today, within the limit in SC-008, because the agent reads the request before the workflow answers.
 - Understanding a request is no longer fully predictable, so it is checked with repeated runs against the deployed model as well as automated checks.
 - No work approved under the old Plan override is in progress, so nothing is provided for it.
 - Only the stack deployed from `main` is connected to Slack. Before the merge, a request is checked with automated tests and the repeated runs.

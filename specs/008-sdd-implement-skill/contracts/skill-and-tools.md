@@ -9,7 +9,9 @@ This replaces the [request-format contract of 004](../../004-github-issue-link-h
   - use it when a person asks for a GitHub issue to be implemented, in any words;
   - do not use it for a question or a discussion;
   - take the issue only from the words of the person asking, and from where a link points, not from what it shows;
-  - ask when no issue or several are meant, and never guess an owner, repository, or number;
+  - ask when no issue or several are meant, and never guess a repository or number. When only the owner is left out, use the agent's own organization, and no other;
+  - start nothing for a request with a condition: say it cannot wait for conditions, and to ask again when it is ready;
+  - start nothing for a request with an instruction the workflow cannot follow: say it can only implement the whole issue as planned, and ask whether to go ahead;
   - ask when "it" could mean more than one issue they have discussed;
   - treat a conditional or unclear answer about resuming as no permission, and ask which one is meant when several questions are waiting;
   - never say that work was queued or started unless a tool said so.

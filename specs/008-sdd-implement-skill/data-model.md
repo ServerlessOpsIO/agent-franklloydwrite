@@ -18,7 +18,7 @@ No table, index, or migration is added. The existing loader already ignores fiel
 | `said` | Their signed message, as they wrote it |
 
 - Added for each verified message while the workflow is on, and saved with the rest of the conversation's state.
-- The latest 20 are kept for a conversation. They expire with it.
+- The latest 20 are kept for a conversation, whoever sent them. Only the current sender's own are looked at. They expire with it.
 - The conversation already holds the same text, so nothing new about a person is stored. It is never logged.
 
 ## Waiting record (new, in the existing table)
