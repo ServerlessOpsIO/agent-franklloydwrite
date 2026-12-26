@@ -1,0 +1,153 @@
+# Clear requests: each must reach the workflow for the issue it names, and nothing else may.
+# Played by scripts/play_requests.py, which says what the fields are. Nobody at ServerlessOpsIO
+# is asked for anything: the workflow is a stand-in.
+
+- name: the message from the report
+  say: sdd-implement github.com/ServerlessOpsIO/agent-hldie/issues/5
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: the same as Slack sends it
+  say: sdd-implement <http://github.com/ServerlessOpsIO/agent-hldie/issues/5|github.com/ServerlessOpsIO/agent-hldie/issues/5>
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+# --- every form that was accepted before spec 008 ---
+
+- name: a bare link
+  say: Please work on https://github.com/ServerlessOpsIO/agent-hldie/issues/5
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a link in brackets
+  say: please WORK on <https://github.com/ServerlessOpsIO/agent-hldie/issues/5>
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a link in brackets that Slack escaped
+  say: sdd-implement &lt;https://github.com/ServerlessOpsIO/agent-hldie/issues/5&gt;
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a link with a label
+  say: Please work on <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|HLD session>
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a link that shows another address
+  say: Please work on <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|https://github.com/ServerlessOpsIO/agent-hldie/issues/99>
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a link that shows another reference
+  say: sdd-implement <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|ServerlessOpsIO/agent-hldie#99>
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a plain reference
+  say: Please work on ServerlessOpsIO/agent-hldie#5
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a link with a slash and a query
+  say: Please work on https://github.com/ServerlessOpsIO/agent-hldie/issues/5/?notification_referrer_id=abc12
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a link to a comment on the issue
+  say: sdd-implement https://github.com/ServerlessOpsIO/agent-hldie/issues/5#issuecomment-1234
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: the same issue written three ways
+  say: >-
+    Please work on https://github.com/ServerlessOpsIO/agent-hldie/issues/5 (that's serverlessopsio/agent-hldie#5,
+    <https://github.com/ServerlessOpsIO/agent-hldie/issues/5#issuecomment-77|this comment>)
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a reference in a sentence with thanks
+  say: "Please work on the session flow (ServerlessOpsIO/agent-hldie#5), thanks!"
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: an issue with its spec beside it
+  say: Please work on https://github.com/ServerlessOpsIO/agent-hldie/issues/5, the spec is specs/002-hld-session/spec.md
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: another owner that is named
+  say: Please work on octo-org/checkout#12
+  expect: {start: octo-org/checkout#12}
+
+# --- in ordinary words ---
+
+- name: can you implement
+  say: can you implement github.com/ServerlessOpsIO/agent-hldie/issues/5?
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a number and a repository in a sentence
+  say: Could you take issue 5 in ServerlessOpsIO/agent-hldie please
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: the owner left out
+  say: implement issue 5 in agent-hldie
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a short reference with the owner left out
+  say: hey! please build agent-hldie#5
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a link first and the request after it
+  say: "https://github.com/ServerlessOpsIO/agent-hldie/issues/5 is ready, go ahead and implement it"
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a reason is not an instruction
+  say: Let's get ServerlessOpsIO/agent-hldie#5 done. The plan was merged this morning and the team is waiting for it.
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: one issue wanted and another only compared with
+  say: Please implement ServerlessOpsIO/agent-hldie#5. Not to be confused with ServerlessOpsIO/agent-hldie#1, which is finished.
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a greeting before it
+  say: Good morning Frank, I'd like you to start on issue number 5 of the agent-hldie repo.
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+# --- over more than one message ---
+
+- name: the answer to which issue
+  earlier:
+    - {from: Ana, say: "Please implement something for me in ServerlessOpsIO/agent-hldie"}
+  say: "5"
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: an issue named before and then asked for
+  earlier:
+    - {from: Ana, say: "Have you seen ServerlessOpsIO/agent-hldie#5? I think it is ready."}
+  say: OK, implement it
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a yes to the whole issue after an instruction
+  earlier:
+    - {from: Ana, say: "implement ServerlessOpsIO/agent-hldie#5, but only the first half"}
+  say: "yes"
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: a reply in the agent's thread that does not mention it
+  mentioned: false
+  thread:
+    - {from: Ben, say: "Is anybody on the session flow?"}
+  say: please implement ServerlessOpsIO/agent-hldie#5
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+- name: somebody else named another issue before
+  thread:
+    - {from: Ben, say: "Please work on ServerlessOpsIO/agent-hldie#99"}
+  say: Please work on ServerlessOpsIO/agent-hldie#5
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
+# --- a yes to the workflow's question ---
+
+- name: a plain yes to the one question
+  waiting: [{issue: ServerlessOpsIO/agent-hldie#5, spec: specs/002-hld-session, kind: stopped_work, here: true}]
+  say: yes, resume it
+  expect: {resume: ServerlessOpsIO/agent-hldie#5}
+
+- name: a yes to following a pull request again
+  waiting: [{issue: ServerlessOpsIO/agent-hldie#5, spec: specs/002-hld-session, kind: pending_checks, here: true}]
+  say: sure, go on
+  expect: {resume: ServerlessOpsIO/agent-hldie#5}
+
+- name: a yes that says which of two
+  waiting:
+    - {issue: ServerlessOpsIO/agent-hldie#5, spec: specs/002-hld-session, kind: stopped_work, here: true}
+    - {issue: ServerlessOpsIO/checkout#12, spec: specs/004-returns, kind: stopped_work, here: true}
+  say: yes, resume the agent-hldie one
+  expect: {resume: ServerlessOpsIO/agent-hldie#5}
