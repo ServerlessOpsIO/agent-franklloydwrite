@@ -8,6 +8,7 @@ metadata:
     github.com/project-slug: ServerlessOpsIO/agent-franklloydwrite
     serverlessops.io/spec-dir: specs/008-sdd-implement-skill
     serverlessops.io/spec-number: '008'
+    serverlessops.io/spec-issue: '37'
     serverlessops.io/spec-type: feature
     backstage.io/source-location: url:https://github.com/ServerlessOpsIO/agent-franklloydwrite/tree/main/specs/008-sdd-implement-skill/
     backstage.io/techdocs-ref: dir:.
@@ -17,6 +18,9 @@ metadata:
   - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/blob/main/specs/008-sdd-implement-skill/spec.md
     title: Specification
     icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/issues/37
+    title: Spec tracking issue
+    icon: github
 spec:
   type: doc-spec
   owner: group:00gjdgxs1ur6lsu
