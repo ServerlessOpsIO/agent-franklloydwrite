@@ -69,26 +69,19 @@ def _failed_at(pull, target):
     return None
 
 
-def _merge(hub, target):
-    """Return (result, reason, the pull request that proves it or None)."""
-    unreadable, furthest = False, None
-    for number in target.issue.linked_pr_ids:
-        try:
-            pull = hub.settled(hub.pull(number))
-        except Denied:
-            raise
-        except Unavailable:
-            unreadable = True
-            continue
-        if pull is None:
-            continue
+def _merge(target):
+    """Return (result, reason, the pull request that proves it or None).
+
+    The pull requests are those that were read when the target was resolved.
+    One that could not be read then has stopped the request already.
+    """
+    furthest = None
+    for pull in target.issue.linked_pulls:
         failed = _failed_at(pull, target)
         if failed is None:
             return PASS, None, pull
         if furthest is None or _STEPS.index(failed) > _STEPS.index(furthest):
             furthest = failed
-    if unreadable:
-        return UNAVAILABLE, "unreadable", None  # one that could not be read might have been the one
     return FAIL, furthest or "no_linked_pull", None
 
 
@@ -106,7 +99,7 @@ def _tasks(hub, target, path):
 
 def probe(hub, target, now):
     """Return the Plan evidence for a resolved target. Both checks are always made. Raises Denied without access."""
-    merge, merge_reason, pull = _merge(hub, target)
+    merge, merge_reason, pull = _merge(target)
     path = f"{target.spec.spec_dir}/tasks.md"
     tasks, tasks_reason, planned = _tasks(hub, target, path)
     target.spec.task_file_evidence = tasks

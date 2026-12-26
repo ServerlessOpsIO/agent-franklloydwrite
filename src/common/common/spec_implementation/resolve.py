@@ -16,20 +16,26 @@ The same issue written twice is one issue. No issue, and more than one, are
 each said so before any repository is looked at (Missing, Ambiguous). A spec's
 path in the message is not a target and changes nothing.
 
-The spec is then found from explicit references, and both directions are
-always looked at:
+The spec is then found from what is on record. There are four sources, and
+all of them are always looked at:
 
 - an issue names a spec by its path, `specs/<name>`, in its text or in a
   comment on it, as text or as a link into the same repository;
-- a spec names an issue on a `Related Issue:` line in its spec.md.
+- a spec names an issue on a `Related Issue:` line in its spec.md;
+- a spec's catalog-info.yaml names an issue in the annotation
+  `serverlessops.io/spec-issue`. A file that makes no sense names none;
+- a pull request the issue links to, merged into `main` from one of the
+  repository's own `spec/` or `plan/` branches, changed the spec's directory.
+  Other pull requests may properly touch several specs and are not used.
 
-One reference in either direction is enough. Two that disagree are a
-conflict, and the workflow stops: it never picks one. A number or a name that
-is only mentioned, a similar title, and a link to another repository
-establish nothing.
+One is enough. Two that disagree are a conflict, and the workflow stops: it
+never picks one. A spec that more than one issue is tied to is a conflict
+too, for which the pull requests of other issues are not looked at. A number
+or a name that is only mentioned, a similar title, and a link to another
+repository establish nothing.
 
 Finding what refers to a spec means reading every issue and every issue
-comment of the repository, and every spec's spec.md. If any of that cannot be
+comment of the repository, and what every spec says. If any of that cannot be
 read to the end, nothing is established (Unresolved "unavailable"): part of a
 list would pass for all of it. If the app may not read it, that is said as
 what it is (Unresolved "denied"), and not as something that is missing.
@@ -44,7 +50,9 @@ person, and it starts no new work.
 
 import re
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
+
+import yaml
 
 from common.spec_implementation import COMMAND
 from common.spec_implementation.github import Denied, Unavailable
@@ -53,6 +61,11 @@ from common.spec_implementation.journal import MARK
 MAIN = "main"
 SPECS = "specs"
 MAX_SPECS = 300
+CATALOG_ISSUE = "serverlessops.io/spec-issue"
+PROCESS_BRANCHES = ("spec/", "plan/")  # where a spec and its Plan are written, one spec at a time
+
+# The places a spec is found in, in the order they are told in.
+ISSUE_TEXT, RELATED_ISSUE, CATALOG, PULL_REQUEST = SOURCES = ("issue", "related_issue", "catalog", "pull_request")
 
 _OWNER = r"[A-Za-z0-9][A-Za-z0-9-]{0,38}"
 _REPO = r"[A-Za-z0-9._-]{1,100}"
@@ -90,6 +103,8 @@ _PULL_LINK = re.compile(rf"https://github\.com/({_OWNER})/({_REPO})/pull/([1-9]\
 _RELATED = re.compile(r"^[\s>*_-]*related issue[*_\s]*:[*_\s]*(.+)$", re.IGNORECASE | re.MULTILINE)
 _ISSUE_LINK = re.compile(rf"https://github\.com/({_OWNER})/({_REPO})/issues/([1-9]\d{{0,9}})(?![\d/])")
 _LOCAL = re.compile(r"(?<![\w/])#([1-9]\d{0,9})(?!\w)")
+_CATALOG_NUMBER = re.compile(r"#?([1-9]\d{0,9})")
+_IN_SPEC = re.compile(rf"{SPECS}/([^/]+)/.")
 _SEGMENT = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 
@@ -178,6 +193,7 @@ class RelatedIssue:
     normalized_type: str
     spec_references: List[str] = field(default_factory=list)
     linked_pr_ids: List[int] = field(default_factory=list)  # candidates only: each is checked, none is believed
+    linked_pulls: List[Dict[str, Any]] = field(default_factory=list)  # those of them that are there, as GitHub has them
 
 
 @dataclass
@@ -299,6 +315,21 @@ def issue_reference(spec_text, slug):
     return found
 
 
+def catalog_issue(text):
+    """Return the issue numbers a spec's catalog file names: one, or none when it names none or makes no sense."""
+    try:
+        value = yaml.safe_load(text or "")["metadata"]["annotations"][CATALOG_ISSUE]
+    except Exception:  # whatever is wrong with the file, it names no issue
+        return set()
+    found = _CATALOG_NUMBER.fullmatch(str(value).strip()) if type(value) in (int, str) else None
+    return {int(found.group(1))} if found else set()
+
+
+def specs_changed(paths):
+    """Return the names of the specs whose directories hold any of these paths."""
+    return {found.group(1) for found in map(_IN_SPEC.match, paths) if found}
+
+
 def pull_references(text, slug):
     """Return the numbers of this repository's pull requests a text links to."""
     return {int(m.group(3)) for m in _PULL_LINK.finditer(text or "") if _same(m.group(1), m.group(2), slug)}
@@ -336,6 +367,27 @@ def resolve(hub, request):
         raise unread(unavailable) from None
 
 
+def _linked(hub, about, number, texts):
+    """Return the numbers of the pull requests an issue points at: by a link in its text, or by GitHub's own record."""
+    linked = set().union(*(pull_references(text, about["slug"]) for text in texts))
+    for event in hub.timeline(number):
+        source = (event.get("source") or {}).get("issue") or {}
+        if event.get("event") == "cross-referenced" and source.get("pull_request") \
+                and (source.get("repository") or {}).get("id") == about["id"]:
+            linked.add(source["number"])
+        if event.get("event") == "connected" and isinstance((event.get("subject") or {}).get("number"), int):
+            linked.add(event["subject"]["number"])
+    return sorted(linked)
+
+
+def _of_the_process(pull, repository_id):
+    """Say whether a pull request wrote a spec or its Plan: merged into main from such a branch of the repository."""
+    head, base = pull.get("head") or {}, pull.get("base") or {}
+    return bool(pull.get("merged")) and base.get("ref") == MAIN \
+        and (head.get("repo") or {}).get("id") == (base.get("repo") or {}).get("id") == repository_id \
+        and str(head.get("ref") or "").startswith(PROCESS_BRANCHES)
+
+
 def _resolve(hub, request):
     about = hub.about()
     slug = about["slug"]
@@ -356,32 +408,30 @@ def _resolve(hub, request):
     names = hub.settled(hub.directory(SPECS, main_sha)) or []
     if len(names) > MAX_SPECS:
         raise Unresolved("unavailable", why="too_many_specs")
-    declared = {}
+    declared, catalogued = {}, {}
     for name in names:
         text = hub.settled(hub.file(f"{SPECS}/{name}/spec.md", main_sha))
         if text is not None:
             declared[name] = issue_reference(text, slug)
+            catalogued[name] = catalog_issue(hub.settled(hub.file(f"{SPECS}/{name}/catalog-info.yaml", main_sha)))
 
-    # Which pair is meant.
+    def issues_of(name):
+        """The issues a spec is tied to. The pull requests of every issue are not looked at for this."""
+        return {n for n, referred in names_by_issue.items() if name in referred} \
+            | declared.get(name, set()) | catalogued.get(name, set())
+
+    # Which issue is meant.
     if request.issue_number is not None:
         number = request.issue_number
         if number not in issues:
             # It was opened a moment ago and is not in the list now. Why is not known, and it is
             # not asked for again: nothing is said about whether it exists.
             raise Unresolved("issue_not_opened", issue=number)
-        candidates = names_by_issue[number] | {name for name, numbers in declared.items() if number in numbers}
-        if not candidates:
-            raise Unresolved("no_spec_reference", issue=number)
-        if len(candidates) > 1:
-            raise Unresolved("conflicting_specs", issue=number, specs=sorted(candidates))
-        name = next(iter(candidates))
-        if name not in declared:
-            raise Unresolved("spec_not_found", spec=f"{SPECS}/{name}")
     else:
         name = request.spec_dir[len(SPECS) + 1:]
         if name not in declared:
             raise Unresolved("spec_not_found", spec=request.spec_dir)
-        candidates = {n for n, referred in names_by_issue.items() if name in referred} | declared[name]
+        candidates = issues_of(name)
         if not candidates:
             raise Unresolved("no_related_issue", spec=request.spec_dir)
         if len(candidates) > 1:
@@ -391,13 +441,28 @@ def _resolve(hub, request):
             raise Unresolved("not_an_issue" if hub.settled(hub.issue(number)) is not None else
                              "issue_not_found", issue=number)
 
-    # The other direction must agree: one spec for the issue, one issue for the spec.
-    for_spec = {n for n, referred in names_by_issue.items() if name in referred} | declared[name]
-    if for_spec - {number}:
-        raise Unresolved("conflicting_issues", spec=f"{SPECS}/{name}", issues=sorted(for_spec | {number}))
-    for_issue = names_by_issue[number] | {other for other, numbers in declared.items() if number in numbers}
-    if for_issue - {name}:
-        raise Unresolved("conflicting_specs", issue=number, specs=sorted(for_issue | {name}))
+    # Which spec it is for. The pull requests are read once, for this and for the check of the Plan.
+    linked = _linked(hub, about, number, said[number])
+    pulls = [pull for pull in (hub.settled(hub.pull(linked_number)) for linked_number in linked) if pull is not None]
+    found = {ISSUE_TEXT: names_by_issue[number],
+             RELATED_ISSUE: {other for other, numbers in declared.items() if number in numbers},
+             CATALOG: {other for other, numbers in catalogued.items() if number in numbers},
+             PULL_REQUEST: set().union(*(specs_changed(hub.pull_files(pull["number"])) for pull in pulls
+                                         if _of_the_process(pull, about["id"])))}
+    candidates = set().union(*found.values())
+    if not candidates:
+        raise Unresolved("no_spec_reference", issue=number)
+    if len(candidates) > 1:
+        raise Unresolved("conflicting_specs", issue=number, specs=sorted(candidates), sources={
+            name: [source for source in SOURCES if name in found[source]] for name in sorted(candidates)})
+    name = next(iter(candidates))
+    if name not in declared:
+        raise Unresolved("spec_not_found", spec=f"{SPECS}/{name}")
+
+    # The other direction must agree: one issue for the spec.
+    others = issues_of(name) - {number}
+    if others:
+        raise Unresolved("conflicting_issues", spec=f"{SPECS}/{name}", issues=sorted(others | {number}))
 
     issue = issues[number]
     native = (issue.get("type") or {}).get("name") if isinstance(issue.get("type"), dict) else None
@@ -407,16 +472,6 @@ def _resolve(hub, request):
     if segment is None:
         raise Unresolved("invalid_issue_type", issue=number)
 
-    # Pull requests the issue points at: by a link in its text, or by GitHub's own record.
-    linked = set().union(*(pull_references(text, slug) for text in said[number]))
-    for event in hub.timeline(number):
-        source = (event.get("source") or {}).get("issue") or {}
-        if event.get("event") == "cross-referenced" and source.get("pull_request") \
-                and (source.get("repository") or {}).get("id") == about["id"]:
-            linked.add(source["number"])
-        if event.get("event") == "connected" and isinstance((event.get("subject") or {}).get("number"), int):
-            linked.add(event["subject"]["number"])
-
     spec_dir = f"{SPECS}/{name}"
     return Target(
         spec=RepositorySpec(repository_id=about["id"], repository_slug=slug, spec_dir=spec_dir, basename=name,
@@ -424,4 +479,4 @@ def _resolve(hub, request):
         issue=RelatedIssue(repository_id=about["id"], issue_id=issue["id"], issue_number=number,
                            issue_url=issue.get("html_url") or f"https://github.com/{slug}/issues/{number}",
                            native_type=native, normalized_type=segment,
-                           spec_references=[spec_dir], linked_pr_ids=sorted(linked)))
+                           spec_references=[spec_dir], linked_pr_ids=linked, linked_pulls=pulls))

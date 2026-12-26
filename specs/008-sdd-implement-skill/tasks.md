@@ -40,7 +40,7 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 ### Tests
 
-- [ ] T004 [P] [US6] In `tests/unit/spec_implementation/test_start_scenarios.py`, and in the fake GitHub in `conftest.py` beside it, cover:
+- [X] T004 [P] [US6] In `tests/unit/spec_implementation/test_start_scenarios.py`, and in the fake GitHub in `conftest.py` beside it, cover:
   - each of the four sources alone, and all four in agreement;
   - each pair of sources in conflict, where the reply names both specs;
   - one spec tied to two issues;
@@ -49,14 +49,14 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
   - a catalog file that is missing, malformed, or names no issue, and one that GitHub could not give;
   - no source at all;
   - the number of GitHub reads, which grows by no more than one for each spec and two for each qualifying pull request.
-- [ ] T005 [P] [US6] In `tests/unit/spec_implementation/test_github_transport.py`, cover reading the changed files of a pull request: several pages, a renamed file (both paths count), an unreadable answer, and an incomplete list, which must not be taken as complete.
+- [X] T005 [P] [US6] In `tests/unit/spec_implementation/test_github_transport.py`, cover reading the changed files of a pull request: several pages, a renamed file (both paths count), an unreadable answer, and an incomplete list, which must not be taken as complete.
 
 ### Implementation
 
-- [ ] T006 [US6] Add `pull_files(number)` to `src/common/common/spec_implementation/github.py`, using the existing paged read. It raises `Unavailable` when the list may be incomplete.
-- [ ] T007 [US6] In `_resolve` in `src/common/common/spec_implementation/resolve.py`, read `serverlessops.io/spec-issue` from each `specs/<name>/catalog-info.yaml` at the pinned commit of `main`, and use it in both directions like the `Related Issue` line. Parse with `yaml.safe_load`. A file that cannot be understood names no issue. The agent's image already has PyYAML from `Pipfile`. Do not add it to `src/common/setup.py`: that would put it in every Lambda function, and none of them loads this module.
-- [ ] T008 [US6] In `_resolve` in `src/common/common/spec_implementation/resolve.py`, collect the issue's linked pull requests before the spec is decided, and add the spec directories changed by the merged ones that qualify under FR-012 source 4. Use the same collected pull requests for the Plan check, so that nothing is read twice.
-- [ ] T009 [US6] Update the messages for no spec and for a conflict in `src/common/common/spec_implementation/wording.py`. The first lists the four ways a spec can be found. The second names every spec in conflict and which source named it.
+- [X] T006 [US6] Add `pull_files(number)` to `src/common/common/spec_implementation/github.py`, using the existing paged read. It raises `Unavailable` when the list may be incomplete.
+- [X] T007 [US6] In `_resolve` in `src/common/common/spec_implementation/resolve.py`, read `serverlessops.io/spec-issue` from each `specs/<name>/catalog-info.yaml` at the pinned commit of `main`, and use it in both directions like the `Related Issue` line. Parse with `yaml.safe_load`. A file that cannot be understood names no issue. The agent's image already has PyYAML from `Pipfile`. Do not add it to `src/common/setup.py`: that would put it in every Lambda function, and none of them loads this module.
+- [X] T008 [US6] In `_resolve` in `src/common/common/spec_implementation/resolve.py`, collect the issue's linked pull requests before the spec is decided, and add the spec directories changed by the merged ones that qualify under FR-012 source 4. Use the same collected pull requests for the Plan check, so that nothing is read twice.
+- [X] T009 [US6] Update the messages for no spec and for a conflict in `src/common/common/spec_implementation/wording.py`. The first lists the four ways a spec can be found. The second names every spec in conflict and which source named it.
 
 **Checkpoint**: Story 6 passes. An issue matched today is matched to the same spec.
 
