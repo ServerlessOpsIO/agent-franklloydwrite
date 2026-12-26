@@ -8,6 +8,12 @@
 
 **Input**: User description: "sdd-implement was intended to be a skill and not a command, to avoid all these parser issues we've been running into." Prompted by `@FrankLloydWrite sdd-implement github.com/ServerlessOpsIO/agent-hldie/issues/5` being refused with "I need one GitHub issue to work on".
 
+## Clarifications
+
+### Session 2026-12-26
+
+- Q: May the sender point at an issue that someone else named earlier in the thread? → A: No. Only an issue the sender names in their own words counts, including in their answer to the agent's question.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Ask for work in my own words (Priority: P1)
@@ -41,6 +47,7 @@ As a requester, I want the agent to ask a specific question when it cannot tell 
 2. **Given** a request that names two different issues, **when** the agent replies, **then** it asks which one to take and starts nothing.
 3. **Given** the agent asked which issue is meant, **when** the same requester answers with one, **then** the agent takes it up without the whole request being repeated.
 4. **Given** a link whose label names one issue and whose destination is another, **when** the request is taken up, **then** the destination decides. If the destination is not an issue, the agent asks.
+5. **Given** another person named an issue earlier in the thread, **when** the requester says "do the one Ana linked" without naming it, **then** the agent asks which issue is meant and starts nothing.
 
 ---
 
@@ -79,7 +86,7 @@ As the owner of this agent, I want only the way a request is understood to chang
 - **FR-004**: The agent MUST NOT start work for a question, a discussion, or a mention of an issue that is not a request.
 - **FR-005**: When no issue, or more than one, is meant, the agent MUST ask and MUST NOT start work or guess.
 - **FR-006**: Where a link's label and destination differ, the destination MUST decide.
-- **FR-007**: Only a request in the verified sender's own words can start work. Files, previews, and forwarded or shared messages MUST NOT start work or supply the issue. [NEEDS CLARIFICATION: may the sender point at an issue named earlier in the thread by someone else, such as "do the one Ana linked"?]
+- **FR-007**: Only a request in the verified sender's own words can start work. Files, previews, and forwarded or shared messages MUST NOT start work or supply the issue, and neither may another person's messages in the thread. The sender may name the issue in the request or in their answer to the agent's question. When they only point at an issue someone else named, the agent MUST ask which issue is meant.
 - **FR-008**: The workflow MUST receive the repository and issue number as separate values and MUST check their form and the sender's verified identity itself. It MUST NOT rely on the agent for who is asking.
 - **FR-009**: All behavior after the issue is identified MUST remain as specified in 002, 005, 006, and 007, except where FR-012 changes it. This includes access through the GitHub App, Plan checks, duplicate and resume handling, isolation, publication, notices, and readiness.
 - **FR-010**: The requester MUST see the workflow's outcome as the workflow gave it. The agent MUST NOT reword it into a different claim.

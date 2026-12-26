@@ -32,5 +32,5 @@
 ## Notes
 
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`.
-- The three open items wait on the same three questions: FR-007 (issues named earlier in the thread), FR-011 (form of consent), and FR-012 (how a spec is tied to an issue).
+- The three open items wait on two questions: FR-011 (form of consent) and FR-012 (how a spec is tied to an issue).
 - "Skill" is the requested product behavior, not an implementation choice made here.
