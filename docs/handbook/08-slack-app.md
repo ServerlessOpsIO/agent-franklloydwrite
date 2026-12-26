@@ -16,40 +16,47 @@ The receiving service relies on this to continue a thread without a mention.
 ## Assigning work on a GitHub issue
 
 Where a deployment has turned the implementation workflow on, any full member of the workspace can assign the
-agent one GitHub issue from Slack, in any repository the agent's GitHub App is installed on. Mention the agent in a channel, or send it a direct message, and begin the
-message with `Please work on`:
+agent one GitHub issue from Slack, in any repository the agent's GitHub App is installed on. Mention the agent
+in a channel, or send it a direct message, and ask in your own words. For example:
 
 ```text
-@FrankLloydWrite Please work on https://github.com/<owner>/<repo>/issues/42
-@FrankLloydWrite Please work on <owner>/<repo>#42
+@FrankLloydWrite can you implement github.com/<owner>/<repo>/issues/42?
+@FrankLloydWrite sdd-implement <owner>/<repo>#42
+@FrankLloydWrite take issue 42 in <repo> next, please
 ```
 
-A pasted link works as Slack sends it, with or without a label, and so does a link with a `/`, a query or
-a comment's anchor on the end. `sdd-implement` in place of `Please work on` does the same.
+There is no format to keep to. The agent reads the message and works out which one issue you mean. When it is
+not sure, it asks and starts nothing. If you leave out the owner, it takes the repository to be one of
+`ServerlessOpsIO`, and it never guesses a repository or a number.
 
 | What you send | What the agent does |
 | --- | --- |
-| One issue, as a link or as `<owner>/<repo>#<number>` | Takes that issue. |
-| A link whose label names something else | Takes the issue the link points at. The label is not read, so a label that looks like another issue changes nothing. |
-| A link to a pull request or any other page, whatever its label says | Asks for a GitHub issue. Nothing is started. |
-| No issue, or only a spec's path such as `specs/<name>/spec.md` | Asks for a GitHub issue link or `<owner>/<repo>#<number>`. Nothing is started. |
-| Two different issues | Asks you to name one, before it looks at either. Send the request again with one issue: it does not choose from an earlier message. |
-| One issue and a spec's path | Takes the issue. The path is not read. |
-| The same issue written more than once | Takes that issue. It is one issue. |
+| A request for one issue, named by you in this message or an earlier one | Takes that issue. |
+| A question about an issue, or a discussion of one | Answers. Nothing is started. |
+| No issue, only a spec's path, or two issues | Asks which issue. Your answer is enough: you do not have to ask again. |
+| "Do the one Ana linked" | Asks you to name the issue. Only an issue you wrote yourself counts. |
+| A link whose label names something else | Goes by where the link points, not by its label. |
+| "Once CI is green", "tomorrow" | Says that it cannot wait for that, and asks you to come back then. Nothing is started. |
+| "Only the first half", "in Go" | Says that it can only implement the whole issue as planned, and asks whether to go ahead. |
 
-Only your own message counts. An issue that appears only in a link preview, in a file, or in a message you
-forwarded or shared is not read. Put the issue in your own comment.
+An issue that appears only in a link preview, in a file, or in a message you forwarded or shared does not count
+as named by you. Write it in your own message.
+
+**No Plan, no work.** The issue must link the merged pull request from the spec's `plan/` branch, and the
+spec's `tasks.md` must be on `main`. If not, the agent refuses and says which of these is missing or could not
+be checked. Telling it to go ahead anyway changes nothing. Ask again when the Plan is merged.
 
 If the agent cannot open the issue, it says so and starts nothing. It does not say whether the issue
 exists or whether its GitHub App is installed there, and it suggests trying again only when GitHub reports
 that it is unavailable for now.
 
 "Queued" is not "started". When a request is accepted the agent says the implementation is queued. When the
-work starts, it first says so on the issue and then in the same place you asked. If something stands in the way, such as an
-unfinished Plan phase or work that already exists, it says what and shows the exact sentence that answers
-it. That sentence names the spec of the run, and is the only place a spec is written. Only the person who
-asked can answer it. If someone else asks for the same work meanwhile, they are told that it waits for that
-person.
+work starts, it first says so on the issue and then in the same place you asked.
+
+If work on the issue exists already and has stopped, the agent says what exists and asks whether to go on with
+it. A plain yes is enough. "Yes, but not yet" is not a yes. If what exists changes before you answer, it asks
+again. Only the person who asked for the work can answer. If someone else asks for the same work meanwhile,
+they are told that it waits for that person. If two such questions are waiting for you, say which one you mean.
 
 When the pull request's required checks have passed, the agent says in the same place that it is ready for
 review. If a correction is pushed after that, it says that the pull request is not ready for now, and later

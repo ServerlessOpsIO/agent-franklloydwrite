@@ -87,7 +87,8 @@ secret. Two things use the app:
 
 - **Publishing a session's document** is on wherever both values are given.
 - **Implementing specs** (`sdd-implement`) also needs `SpecImplementationEnabled` set to
-  `true`. The template's default is `false`, and `cfn-parameters.json` passes `true`, so
+  `true`. The agent then has the `sdd-implement` skill and its tools; without it, neither.
+  The template's default is `false`, and `cfn-parameters.json` passes `true`, so
   every stack CI deploys has it on: the one from `main` and one for each branch. Every full
   member of the connected Slack workspace may ask for work in every repository the app is
   installed on. Only the stack from `main` is connected to Slack. What to look at before

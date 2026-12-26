@@ -51,13 +51,13 @@ uv run --with boto3 scripts/invoke.py --session-id $SESSION --speaker "Ana Souza
 ## Change who the agent is and what it does
 
 Edit `src/agent/persona.md`. It is the agent's initial prompt: who it is, what it does, how
-it speaks and the rules that always hold. While the agent has no skills it is the whole of
-what the model is told. Add a test to `tests/unit/test_prompt.py` for each rule it must keep.
+it speaks and the rules that always hold. While the agent has no skill that leads a
+session, it is the whole of its system prompt. Add a test to `tests/unit/test_prompt.py` for each rule it must keep.
 
 ## Give the agent a skill
 
-A skill has the agent lead people through a structured session and give them a written
-document. The project starts with none. Add one as a folder under `src/agent/skills/`;
+A skill of this kind has the agent lead people through a structured session and give them a written
+document. The project has none yet. Add one as a folder under `src/agent/skills/`;
 [Guided sessions](10-guided-sessions.md#writing-a-skill) says how. How any session is led
 is in `src/common/common/session/guide.md`.
 
@@ -71,6 +71,21 @@ pipenv run play-session
 ```
 
 See [Guided sessions](10-guided-sessions.md#playing-a-fixed-session).
+
+## Check that the agent understands requests
+
+Do this after changing the model, `src/agent/persona.md` or
+`src/agent/skills/sdd-implement/SKILL.md`. It plays the messages in `data/requests/` to the
+model and reports any that the agent took up wrongly, or did not take up:
+
+```bash
+export ANTHROPIC_API_KEY=<a key>
+pipenv run play-requests --runs 3
+```
+
+It runs the agent's code on your computer with a stand-in for the workflow, so no work is
+started and nothing is read from GitHub. Three runs are about 200 messages to the model. Add a
+message to the files when the agent misunderstands one.
 
 ## Change the model
 
