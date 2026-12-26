@@ -184,18 +184,17 @@ def test_an_attempt_that_is_over_leaves_nothing(store, table):
     assert not store.alive(run, "j1") and [sk for _, sk in table.items] == ["run"]
 
 
-def test_a_decision_is_for_one_gate_one_revision_and_one_use(store, clock):
-    run = store.create(a_run(warning_revision="w1"))
-    state.grant(run, state.OVERRIDE, "slack:T1:U1", "w1", clock())
-    assert not state.granted(run, state.RESUME, "w1")       # consent to one gate is none to the other
-    assert not state.granted(run, state.OVERRIDE, "w2")     # the facts changed since it was given
-    assert not state.granted(run, state.OVERRIDE, None)
-    assert state.consume(run, state.OVERRIDE, "w1", clock()) is True
-    assert state.consume(run, state.OVERRIDE, "w1", clock()) is False  # used once
-    state.grant(run, state.RESUME, "slack:T1:U2", "d1", clock())
-    assert not state.granted(run, state.RESUME, "d1")       # given by someone who is not the requester
+def test_a_yes_is_for_one_revision_and_one_use(store, clock):
+    run = store.create(a_run())
+    state.grant(run, "slack:T1:U1", "d1", clock())
+    assert not state.granted(run, "d2")     # the facts changed since it was given
+    assert not state.granted(run, None)
+    assert state.consume(run, "d1", clock()) is True
+    assert state.consume(run, "d1", clock()) is False  # used once
     store.save(run)
-    assert store.load(1001, SPEC_DIR).override_decision["consumed_at"] == clock()
+    assert store.load(1001, SPEC_DIR).resume_decision["consumed_at"] == clock()
+    state.grant(run, "slack:T1:U2", "d1", clock())
+    assert not state.granted(run, "d1")       # given by someone who is not the requester
 
 
 def test_a_result_is_taken_only_for_the_job_the_run_waits_on(store, clock):

@@ -9,8 +9,8 @@ Each check ends as pass, fail or unavailable, with a reason. Unavailable
 means GitHub could not be read: it is not a failure and it is not a pass, and
 only two passes make a verified Plan.
 
-What the app may not read is none of the three. A requester can wave through
-a Plan that is unfinished, and not access that is denied, so then there is no
+Without a verified Plan nothing is implemented, and nobody can wave that
+through. What the app may not read is none of the three, and there is then no
 evidence at all (Denied). GitHub conceals by saying that a thing is not
 there, so that a pull request or tasks.md is missing is believed only while
 the repository itself is still to be seen.
@@ -20,13 +20,9 @@ is read, and its merge, its branch and its repository are what count. A
 branch with the right name proves nothing by itself.
 
 The task IDs in tasks.md, in order, are kept as the baseline that finished
-work is later checked against. With no tasks.md there is no baseline; if the
-requester goes on regardless, it is the target command that says whether it
-can work without one.
+work is later checked against.
 """
 
-import hashlib
-import json
 import re
 
 from common.spec_implementation.github import Denied, Unavailable
@@ -104,7 +100,6 @@ def probe(hub, target, now):
     tasks, tasks_reason, planned = _tasks(hub, target, path)
     target.spec.task_file_evidence = tasks
     target.spec.planned_task_ids = planned
-    shown = [merge, merge_reason, pull["id"] if pull else None, tasks, tasks_reason]
     return {
         "merge_result": merge, "tasks_result": tasks,
         "reason_codes": {"merge": merge_reason, "tasks": tasks_reason},
@@ -114,8 +109,6 @@ def probe(hub, target, now):
         "head_ref": pull["head"]["ref"] if pull else None,
         "main_sha": target.spec.main_sha, "tasks_path": path, "observed_at": now,
         "planned_task_ids": planned,
-        # Names what a requester was shown. A consent is for one of these and no other.
-        "warning_revision": hashlib.sha256(json.dumps(shown).encode("utf-8")).hexdigest()[:16],
     }
 
 

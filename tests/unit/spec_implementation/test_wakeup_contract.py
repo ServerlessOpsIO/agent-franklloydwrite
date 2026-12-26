@@ -12,7 +12,7 @@ import common.spec_implementation as si
 from common.spec_implementation import github as transport
 from common.spec_implementation import identity, wakeup
 from common.spec_implementation.notices import DELIVERED, UNDELIVERED, Outcome
-from conftest import ISSUE_REQUEST, OVERRIDE, RESUME, SLUG, work_on
+from conftest import ISSUE_REQUEST, RESUME, SLUG, work_on
 
 SECRET = b"a-wake-up-secret-of-at-least-32-bytes"
 SESSION = "spec-implementation-tick-0123456789abcdef"
@@ -199,7 +199,7 @@ def test_where_there_is_no_secret_nothing_passes(untouched, envelope, monkeypatc
 
 
 @pytest.mark.parametrize("more", [
-    {"prompt": ISSUE_REQUEST}, {"prompt": OVERRIDE}, {"prompt": RESUME}, {"target": f"{SLUG}:specs/a"},
+    {"prompt": ISSUE_REQUEST}, {"prompt": RESUME}, {"target": f"{SLUG}:specs/a"},
     {"result": {"status": "validated_complete"}}, {"actorId": "x"},
 ])
 def test_work_a_result_or_a_consent_cannot_come_with_a_wake_up(untouched, envelope, more):

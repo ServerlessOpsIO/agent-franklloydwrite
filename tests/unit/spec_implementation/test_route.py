@@ -13,7 +13,7 @@ import common.spec_implementation as si
 from common.spec_implementation import github as transport
 from common.spec_implementation import identity, state
 import slack_shares
-from conftest import (ERROR_TEXT, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, SHORT_REQUEST, SLUG, SPEC_DIR,
+from conftest import (ERROR_TEXT, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, RESUME, SHORT_REQUEST, SLUG, SPEC_DIR,
                       SPEC_REQUEST, WORK_REQUEST)
 
 SECRET = b"an-ingress-secret-of-thirty-two-bytes-or-more"
@@ -55,7 +55,7 @@ def route(clock, body, session=SESSION):
 # --- which messages, and from whom ----------------------------------------------
 
 
-@pytest.mark.parametrize("said", [ISSUE_REQUEST, WORK_REQUEST, SPEC_REQUEST, OVERRIDE, "sdd-implement"])
+@pytest.mark.parametrize("said", [ISSUE_REQUEST, WORK_REQUEST, SPEC_REQUEST, RESUME, "sdd-implement"])
 def test_a_deployment_that_has_not_turned_it_on_routes_nothing(clock, monkeypatch, github, said):
     monkeypatch.delenv(si.ENV_ENABLED, raising=False)
     monkeypatch.setattr(identity, "secret", lambda: SECRET)
@@ -203,7 +203,7 @@ def test_the_writers_own_issue_is_chosen_whatever_slack_attached(on, clock, gith
 
 
 def test_a_confirmation_nothing_asked_for_is_answered_and_starts_nothing(on, clock, github):
-    code, _ = route(clock, payload(clock, OVERRIDE))
+    code, _ = route(clock, payload(clock, RESUME))
     assert code == "not_outstanding"
     assert on.store.load(1001, SPEC_DIR) is None and github.writes() == []
 
@@ -219,7 +219,7 @@ def test_what_is_acted_on_is_what_the_sender_wrote_not_the_prompt(on, clock, git
 
 def test_a_verified_sender_whose_words_were_not_signed_assigns_nothing(on, clock, github):
     # The assertion proves who is asking and not what they wrote. The prompt is not their words.
-    for prompt in (ISSUE_REQUEST, WORK_REQUEST, OVERRIDE):
+    for prompt in (ISSUE_REQUEST, WORK_REQUEST, RESUME):
         body = {"prompt": prompt, identity.FIELD: identity.sign(SECRET, PRINCIPAL, REPLY, SESSION, clock())}
         assert route(clock, body) == ("not_verified", implementation.NO_WORDS_TEXT)
     body = {"prompt": "hello", identity.FIELD: identity.sign(SECRET, PRINCIPAL, REPLY, SESSION, clock())}
@@ -242,7 +242,7 @@ def test_a_prompt_changed_after_signing_changes_nothing(on, clock, github):
     {"prompt": ISSUE_REQUEST},
     {"prompt": WORK_REQUEST},
     {"prompt": ISSUE_REQUEST, "slackUserId": "U1", "actorId": PRINCIPAL, "principal": PRINCIPAL, "githubUserId": 101},
-    {"prompt": OVERRIDE, identity.FIELD: {"principal": PRINCIPAL, "reply": REPLY}},
+    {"prompt": RESUME, identity.FIELD: {"principal": PRINCIPAL, "reply": REPLY}},
 ])
 def test_a_caller_who_cannot_be_verified_is_refused_and_nothing_is_read(on, clock, github, body):
     assert route(clock, body) == ("not_verified", implementation.NOT_VERIFIED_TEXT)
@@ -276,7 +276,7 @@ def test_any_verified_member_may_ask_whatever_an_old_list_says(on, clock, github
     (PRINCIPAL, {**REPLY, "team": "T2"}), ("slack:T2:U1", REPLY),
 ])
 def test_a_caller_that_can_sign_and_is_not_a_person_in_this_workspace_is_refused(on, clock, github, principal, reply):
-    for said in (ISSUE_REQUEST, OVERRIDE):
+    for said in (ISSUE_REQUEST, RESUME):
         body = {"prompt": said, identity.FIELD: identity.sign(SECRET, principal, reply, SESSION, clock(), said=said)}
         assert route(clock, body) == ("not_verified", implementation.NOT_VERIFIED_TEXT)
     body = {"prompt": "hello", identity.FIELD: identity.sign(SECRET, principal, reply, SESSION, clock(), said="hello")}
