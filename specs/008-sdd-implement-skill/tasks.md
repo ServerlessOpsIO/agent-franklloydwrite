@@ -21,7 +21,7 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 ## Phase 1: Setup
 
-- [ ] T001 Install the Python 3.14 environment from `Pipfile`, run `pipenv run test-unit`, and create `specs/008-sdd-implement-skill/validation.md` with the result, the commit it was run on, and an empty table of changed tests (test, change, reason, requirement). Expected baseline: 2,596 passed, 9 skipped. If it differs, record the difference before going on.
+- [X] T001 Install the Python 3.14 environment from `Pipfile`, run `pipenv run test-unit`, and create `specs/008-sdd-implement-skill/validation.md` with the result, the commit it was run on, and an empty table of changed tests (test, change, reason, requirement). Expected baseline: 2,596 passed, 9 skipped. If it differs, record the difference before going on.
 
 ## Phase 2: Foundational (blocks all stories)
 
