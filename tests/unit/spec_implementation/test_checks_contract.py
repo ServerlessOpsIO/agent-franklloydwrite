@@ -10,8 +10,8 @@ import pytest
 
 from common.spec_implementation import BLOCKED, CLOSED, PAUSED, READY, WATCHING
 from common.spec_implementation import journal as journals
-from conftest import (BRANCH, ISSUE, ISSUE_REQUEST, RESUME, SLUG, blocked, correct, correction, head_of, kinds, marks,
-                      restarted, send, taken, the_run)
+from conftest import (BRANCH, ISSUE, SLUG, blocked, correct, correction, go_on, head_of, kinds, marks, restarted,
+                      send, taken, the_run, work_on)
 
 HOUR = 60 * 60
 ACTIONS = 15368  # the app that reports the repository's checks
@@ -169,10 +169,10 @@ def test_six_hours_pending_tells_the_requester_and_pauses_until_they_say_to_resu
     look(HOUR)
     assert the_run(workflow).state == PAUSED  # passing meanwhile changes nothing until they say so
 
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "paused"
-    assert workflow.handle(RESUME, other_requester).code == "not_requester"
+    assert work_on(workflow, requester).code == "paused"
+    assert go_on(workflow, other_requester).code == "not_requester"
     assert the_run(workflow).state == PAUSED
-    assert workflow.handle(RESUME, requester).code == "resumed"
+    assert go_on(workflow, requester).code == "resumed"
     look()
     assert the_run(workflow).state == READY and len(marks(github, workflow, journals.READY)) == 1
 

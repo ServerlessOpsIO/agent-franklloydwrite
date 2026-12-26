@@ -20,9 +20,9 @@ from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING, 
 from common.spec_implementation import evidence as evidences
 from common.spec_implementation import github as transport
 from common.spec_implementation import jobs, resolve
-from conftest import (BOT, BRANCH, ERROR_TEXT, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, PLAN_PULL, REPO, RESUME,
-                      SKILL_PATH, SLUG, SPEC, SPEC_DIR, WORK_REQUEST, FakeGitHub, Owners, blocked, checkpoint, complete,
-                      first_group, planned, second_group, send, taken)
+from conftest import (BOT, ERROR_TEXT, ISSUE, ISSUE_URL, ORG, OVERRIDE, PLAN_PULL, REPO, SKILL_PATH, SLUG, SPEC,
+                      SPEC_DIR, FakeGitHub, Owners, blocked, checkpoint, complete, first_group, go_on, planned,
+                      second_group, send, taken, work_on)
 
 SPEC_MD = f"{SPEC_DIR}/spec.md"
 BY_ISSUE = resolve.Request(ORG, REPO, issue_number=ISSUE)
@@ -72,7 +72,7 @@ def stopped(workflow, github, tick, outcome, temporary):
 
 
 def test_the_issue_is_opened_by_itself_before_anything_else_is_read(workflow, requester, github):
-    assert workflow.handle(WORK_REQUEST, requester).code == "queued"
+    assert work_on(workflow, requester).code == "queued"
     asked = github.asked()
     # The app sets itself up, reads that one issue, and only then begins the wider reading.
     assert asked[:3] == [f"GET /repos/{SLUG}/installation", "POST /app/installations/4242/access_tokens",
@@ -93,7 +93,7 @@ def test_the_issue_is_opened_by_itself_before_anything_else_is_read(workflow, re
 def test_an_issue_that_does_not_open_stops_the_request_and_nothing_is_said_of_whether_it_exists(
         workflow, requester, github, tick, failure):
     github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", **failure)
-    reads = stopped(workflow, github, tick, workflow.handle(WORK_REQUEST, requester), temporary=False)
+    reads = stopped(workflow, github, tick, work_on(workflow, requester), temporary=False)
     assert reads == [f"/issues/{ISSUE}"]  # one try, and no second
 
 
@@ -109,7 +109,7 @@ def test_an_issue_that_does_not_open_stops_the_request_and_nothing_is_said_of_wh
 def test_only_what_github_itself_calls_temporary_gets_the_advice_to_try_again(
         workflow, requester, github, tick, failure):
     github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", **failure)
-    reads = stopped(workflow, github, tick, workflow.handle(WORK_REQUEST, requester), temporary=True)
+    reads = stopped(workflow, github, tick, work_on(workflow, requester), temporary=True)
     assert reads == [f"/issues/{ISSUE}"]  # it is advice to the person: nothing is tried again here
 
 
@@ -128,7 +128,7 @@ def test_only_what_github_itself_calls_temporary_gets_the_advice_to_try_again(
 def test_the_app_failing_to_set_itself_up_is_the_issue_not_opening(workflow, requester, github, tick, on, failure,
                                                                   temporary):
     github.fail(on=on, **failure)
-    reads = stopped(workflow, github, tick, workflow.handle(WORK_REQUEST, requester), temporary=temporary)
+    reads = stopped(workflow, github, tick, work_on(workflow, requester), temporary=temporary)
     assert reads == []  # the issue was never reached, and nothing was looked at without the app
 
 
@@ -155,17 +155,17 @@ def issue_json(github, **changes):
         "a pull request", "a list", "text", "nothing"])
 def test_an_answer_that_is_not_the_issue_asked_for_is_not_an_opened_issue(workflow, requester, github, tick, answer):
     github.answer(f"GET /repos/{SLUG}/issues/{ISSUE}", answer(github))
-    reads = stopped(workflow, github, tick, workflow.handle(WORK_REQUEST, requester), temporary=False)
+    reads = stopped(workflow, github, tick, work_on(workflow, requester), temporary=False)
     assert reads == [f"/issues/{ISSUE}"]
 
 
 def test_the_same_answer_with_its_id_is_an_opened_issue(workflow, requester, github):
     github.answer(f"GET /repos/{SLUG}/issues/{ISSUE}", issue_json(github))
-    assert workflow.handle(WORK_REQUEST, requester).code == "queued"
+    assert work_on(workflow, requester).code == "queued"
 
 
 def test_a_pull_request_reached_through_an_issue_s_address_is_not_opened(workflow, requester, github, tick):
-    outcome = workflow.handle(f"Please work on https://github.com/{SLUG}/issues/{PLAN_PULL}", requester)
+    outcome = work_on(workflow, requester, PLAN_PULL)
     assert outcome.code == "issue_not_opened" and outcome.detail == {"issue": PLAN_PULL, "temporary": False}
     assert "pull request" not in outcome.text.lower()
     assert github.reads() == [f"/issues/{PLAN_PULL}"] and workflow.store.table.items == {}
@@ -177,7 +177,7 @@ def test_an_issue_that_opened_and_is_then_not_in_the_list_fails_the_same_way(wor
     # It opens, and the walk of all issues that follows does not have it.
     listed = [github._issue_json(issue) for number, issue in github.issues.items() if number != ISSUE]
     github.answer(f"GET /repos/{SLUG}/issues", listed)
-    outcome = workflow.handle(WORK_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     stopped(workflow, github, tick, outcome, temporary=False)
     assert github.reads().count(f"/issues/{ISSUE}") == 1  # no second look at it
 
@@ -185,7 +185,7 @@ def test_an_issue_that_opened_and_is_then_not_in_the_list_fails_the_same_way(wor
 def test_what_stops_a_request_after_the_issue_opened_is_said_as_it_was(workflow, requester, github, tick):
     # GitHub fails later, in the wider reading: that is its own answer, as before.
     github.fail(on=f"GET /repos/{SLUG}/issues/comments", status=503, times=50)
-    outcome = workflow.handle(WORK_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.code == "unresolved" and outcome.detail["reason"] == "unavailable"
     assert github.reads()[0] == f"/issues/{ISSUE}" and the_run(workflow) is None
     tick()
@@ -194,7 +194,7 @@ def test_what_stops_a_request_after_the_issue_opened_is_said_as_it_was(workflow,
 
 def test_a_confirmation_is_for_a_run_and_opens_no_issue_first(workflow, requester, github):
     github.issues[ISSUE]["body"] = f"Build the checkout.\n\nSpec: {SPEC_DIR}\n"
-    assert workflow.handle(WORK_REQUEST, requester).code == "awaiting_consent"
+    assert work_on(workflow, requester).code == "awaiting_consent"
     before = github.reads()
     assert workflow.handle(OVERRIDE, requester).code == "queued"
     after = github.reads()[len(before):]
@@ -350,7 +350,7 @@ def test_an_issue_without_a_usable_native_type_is_not_resolved(hub, github, nati
 ])
 def test_the_native_type_becomes_the_branch_s_first_part(workflow, requester, github, native, segment):
     github.issues[ISSUE]["type"] = {"name": native}
-    outcome = workflow.handle(ISSUE_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.detail["branch"] == f"{segment}/{SPEC}"
 
 
@@ -362,7 +362,7 @@ def test_a_label_is_not_a_type(hub, github):
 
 def test_an_unresolved_target_stops_without_an_invitation_to_override(workflow, requester, github, tick):
     github.add_issue(12, body=f"Also about {SPEC_DIR}.")
-    outcome = workflow.handle(ISSUE_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.code == "unresolved" and outcome.detail["reason"] == "conflicting_issues"
     assert outcome.detail["issues"] == [ISSUE, 12]
     assert "#12" in outcome.text and "Proceed with" not in outcome.text
@@ -390,7 +390,7 @@ def test_only_both_checks_passing_starts_without_being_asked(workflow, requester
         break_merge(github)
     if not tasks_pass:
         break_tasks(github)
-    outcome = workflow.handle(WORK_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     tick()
     if merge_passes and tasks_pass:
         assert outcome.code == "queued" and the_run(workflow).state == IMPLEMENTING
@@ -432,7 +432,7 @@ def test_a_passing_plan_records_what_proved_it(hub, github, clock):
 def test_a_check_that_could_not_be_read_is_unavailable_not_failed_and_not_passed(
         workflow, requester, github, tick, failing, check):
     github.fail(on=failing, status=503, times=50)
-    outcome = workflow.handle(ISSUE_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.code == "awaiting_consent"
     assert outcome.detail["plan"] == [{"check": check, "result": "unavailable", "reason": "unreadable"}]
     assert "could not be read" in outcome.text
@@ -490,14 +490,14 @@ def test_tasks_are_read_at_the_commit_that_was_pinned(hub, github, clock):
 
 
 def started(workflow, requester, tick):
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(workflow, requester).code == "queued"
     tick()
     return the_run(workflow)
 
 
 def test_without_the_command_in_the_pinned_checkout_nothing_is_begun(workflow, requester, github, tick, notices):
     github.push("main", {SKILL_PATH: None, ".claude/skills/specify-implement/SKILL.md": "---\nname: specify-implement\n---\n"})
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     run = the_run(workflow)
     assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("skill", "missing_command")
@@ -535,7 +535,7 @@ def test_a_deployment_that_can_make_no_attempt_says_so_and_writes_nothing(workfl
 
 def test_a_run_that_finds_another_attempt_under_way_keeps_its_turn(workflow, requester, github, tick):
     workflow.runner.busy = True
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     before = the_run(workflow)
     assert tick()["waiting"] == 1
     run = the_run(workflow)
@@ -566,7 +566,7 @@ def test_work_reported_without_starting_the_command_is_refused(workflow, request
 def test_the_command_s_own_refusal_is_reported_as_its_blocker(workflow, requester, github, tick, notices):
     github.issues[ISSUE]["body"] = f"Spec: {SPEC_DIR}"
     break_tasks(github)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     assert workflow.handle(OVERRIDE, requester).code == "queued"
     tick()
     assert the_run(workflow).planned_task_ids == []  # there was no baseline to take
@@ -587,8 +587,8 @@ def test_a_result_from_a_job_that_was_replaced_changes_nothing(workflow, request
     workflow.runner.invoke()
     workflow.runner.will(blocked("validate", "tests_failed"))
     workflow.runner.step()
-    workflow.handle(ISSUE_REQUEST, requester)
-    workflow.handle(RESUME, requester)
+    work_on(workflow, requester)
+    go_on(workflow, requester)
     tick()
     assert the_run(workflow).state == IMPLEMENTING and len(workflow.runner.launched) == 2
     before = the_run(workflow).version
@@ -621,7 +621,7 @@ def theirs(clock, github, app, monkeypatch):
 def test_another_owner_s_repository_is_worked_on_from_the_request_to_its_one_pull_request(
         workflow, requester, github, theirs, tick, look):
     workflow.runner.github = theirs
-    outcome = workflow.handle(f"Please work on acme/Shop#{ISSUE}", requester)
+    outcome = work_on(workflow, requester, slug="acme/Shop")
     assert outcome.code == "queued" and outcome.detail["spec"] == f"Acme/shop:{SPEC_DIR}"
     tick()
     run = workflow.store.load(2002, SPEC_DIR)
@@ -640,7 +640,7 @@ def test_another_owner_s_repository_is_worked_on_from_the_request_to_its_one_pul
 
 
 def test_a_name_that_is_now_another_repository_s_is_not_worked_in(workflow, requester, github, tick, notices):
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     github.repo_id = 3003  # the one that was asked about is gone, and another has its name
     before = github.writes()
     tick()
@@ -676,9 +676,9 @@ def test_later_steps_ask_too_whether_it_is_still_that_repository(workflow, reque
 def test_another_member_s_request_leaves_a_question_with_the_one_who_was_asked(
         workflow, requester, other_requester, github, tick, notices):
     break_merge(github)
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "awaiting_consent"
+    assert work_on(workflow, requester).code == "awaiting_consent"
     before = the_run(workflow)
-    outcome = workflow.handle(WORK_REQUEST, other_requester)
+    outcome = work_on(workflow, other_requester)
     assert outcome.code == "awaiting_requester" and "Proceed with" not in outcome.text
     assert vars(the_run(workflow)) == vars(before)  # who asked, where, for what, and what they were shown
     assert workflow.handle(OVERRIDE, other_requester).code == "not_requester"
@@ -692,9 +692,9 @@ def test_another_member_s_request_leaves_a_question_with_the_one_who_was_asked(
 def test_once_there_is_no_question_left_another_member_may_ask_for_the_work(
         workflow, requester, other_requester, github):
     break_merge(github)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     github.pulls[PLAN_PULL].update(merged=True, state="closed")
-    assert workflow.handle(ISSUE_REQUEST, other_requester).code == "queued"
+    assert work_on(workflow, other_requester).code == "queued"
     run = the_run(workflow)
     assert run.generation == 2 and run.requester_principal == other_requester.principal  # it is a run of their own
     assert workflow.handle(OVERRIDE, requester).code == "not_outstanding"
@@ -715,8 +715,8 @@ def test_a_github_id_verified_earlier_stays_with_that_person_and_that_run(
     workflow.store.save(run)
     stop_work(workflow, tick)
     asks = requester if again == "the same person" else other_requester
-    assert workflow.handle(ISSUE_REQUEST, asks).code == "awaiting_consent"
-    assert workflow.handle(RESUME, asks).code == "queued"
+    assert work_on(workflow, asks).code == "awaiting_consent"
+    assert go_on(workflow, asks).code == "queued"
     run = the_run(workflow)
     assert (run.generation, run.requester_principal, run.requester_github_user_id) == (1, asks.principal, kept)
 
@@ -727,7 +727,7 @@ def test_a_github_id_verified_earlier_is_not_carried_into_a_new_generation(workf
     run = the_run(workflow)
     run.requester_github_user_id = 101
     workflow.store.save(run)
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(workflow, requester).code == "queued"
     assert (the_run(workflow).generation, the_run(workflow).requester_github_user_id) == (2, None)
 
 
@@ -735,7 +735,7 @@ def test_a_yes_to_a_plan_that_then_changed_is_not_used_from_any_conversation(wor
     import dataclasses
     elsewhere = dataclasses.replace(requester, reply_context=dict(requester.reply_context, thread="9.9"))
     break_merge(github)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     break_tasks(github)
     outcome = workflow.handle(OVERRIDE, elsewhere)
     assert outcome.code == "awaiting_consent" and outcome.detail["changed"] is True

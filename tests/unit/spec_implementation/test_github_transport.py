@@ -8,8 +8,8 @@ import pytest
 from common.github import app as publisher_app
 from common.spec_implementation import BLOCKED, state
 from common.spec_implementation import github as transport
-from conftest import (BOT, ERROR_TEXT, ISSUE, ISSUE_REQUEST, ORG, PLAN_PULL, REPO, SLUG, SPEC_DIR, WRITER, FakeGitHub,
-                      Owners, planned)
+from conftest import (BOT, ERROR_TEXT, ISSUE, ORG, PLAN_PULL, REPO, SLUG, SPEC_DIR, WRITER, FakeGitHub, Owners,
+                      planned, work_on)
 
 
 @pytest.fixture
@@ -94,7 +94,7 @@ def test_a_required_step_github_denies_goes_no_further(deployed, github, request
     from conftest import FakeRunner, Notices
     wired = deployed.build()
     wired.executor, wired.notify = FakeRunner(github, lambda: wired), Notices()
-    assert wired.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(wired, requester).code == "queued"
     github.fail(on=denied, status=403)
     deployed.tick(wired)
 

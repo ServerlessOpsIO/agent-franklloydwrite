@@ -1,7 +1,7 @@
 """From a request to the target repository's command being started.
 
 A request comes in a conversation, from a caller whose identity was verified
-before it got here. `Workflow.handle` reads it and answers at once. It only
+before it got here. `Workflow.request` answers it at once. It only
 reads GitHub and writes the run's record: nothing is written to GitHub while
 a person waits. What it can answer:
 
@@ -149,25 +149,35 @@ class Workflow:
 
     def handle(self, text, requester):
         """Answer a message that is for the workflow. Return None for any other message."""
-        kind, answer = "request", None
         if resolve.is_request(text):
             # How many issues the message names is settled first, from the message alone: before
             # any repository is looked at.
             try:
                 request = resolve.parse(text)
             except resolve.Ambiguous:
-                answer = Outcome("ambiguous_issue", wording.ambiguous_issue())
+                return self._logged("request", Outcome("ambiguous_issue", wording.ambiguous_issue()))
             except resolve.Invalid:
-                answer = Outcome("missing_issue", wording.missing_issue())
-            else:
-                answer = self.request(request, requester)
-        else:
-            found = resolve.confirmation(text)
-            if found is None:
-                return None
-            kind, request = found
-            answer = self.confirm(kind, request, requester)
-        # What was asked and who asked are not logged: only what it came to.
+                return self._logged("request", Outcome("missing_issue", wording.missing_issue()))
+            return self.request(request, requester)
+        found = resolve.confirmation(text)
+        if found is None:
+            return None
+        kind, request = found
+        if kind == RESUME:
+            return self.resume(request, requester)
+        return self._logged(kind, self._confirm(kind, request, requester))
+
+    def request(self, request, requester):
+        """Answer a request for new work on the one issue it names."""
+        return self._logged("request", self._request(request, requester))
+
+    def resume(self, request, requester):
+        """Answer a yes to the question whether to go on with work that stopped."""
+        return self._logged(RESUME, self._confirm(RESUME, request, requester))
+
+    @staticmethod
+    def _logged(kind, answer):
+        """Log what a request or an answer came to, and nothing of what was asked or by whom."""
         logs.outcome("asked", kind=kind, code=answer.code)
         return answer
 
@@ -257,8 +267,7 @@ class Workflow:
         return Outcome("issue_not_opened", wording.issue_not_opened(request.slug, request.issue_number, temporary),
                        {"issue": request.issue_number, "temporary": temporary})
 
-    def request(self, request, requester):
-        """Answer a request for new work on the one issue it names."""
+    def _request(self, request, requester):
         hub = self.hub(request.slug)
         # The issue itself, once, before anything else is read. If it does not open, nothing is.
         opening = hub.open_issue(request.issue_number)
@@ -313,7 +322,7 @@ class Workflow:
             return Outcome("in_progress", wording.in_progress(spec, state), {"spec": spec, "state": state})
         return self._answer(run, evidence, found, name, needed)
 
-    def confirm(self, kind, request, requester):
+    def _confirm(self, kind, request, requester):
         """Answer one of the two confirmations, for the target it names."""
         hub = self.hub(request.slug)
         try:
