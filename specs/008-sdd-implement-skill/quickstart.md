@@ -6,7 +6,8 @@ See the [contract](contracts/skill-and-tools.md) for expected answers and the [d
 
 - Python 3.14 and `pipenv install --dev`.
 - For part 2, `ANTHROPIC_API_KEY`, and `MODEL_ID` set to the deployed model.
-- For part 4, a deployment with the workflow on, and an issue you are ready to have implemented.
+- For part 3, a GitHub token that can only read, and can see both repositories.
+- For part 4, the feature merged to `main` and deployed, and an issue you are ready to have implemented.
 
 ## 1. Automated checks
 
@@ -23,13 +24,13 @@ pipenv run test-unit
 | Second hand-over in one message | Refused, one run |
 | Plan open, missing, or unreadable; then "proceed anyway" | Refused every time, no run stored |
 | Resume by another person, after a change, or with nothing waiting | Nothing resumed |
-| Model fails after queueing | The requester still sees that it was queued |
+| Model, or saving the conversation, fails after queueing | The requester still sees that it was queued |
 | Spec sources one at a time, and in conflict | Matched, or stopped naming both |
 
 ## 2. Does the agent understand people?
 
 ```bash
-pipenv run python scripts/play_requests.py --runs 3
+pipenv run play-requests --runs 3
 ```
 
 It starts no work: the workflow is a stand-in that records calls.
@@ -39,19 +40,19 @@ It starts no work: the workflow is a stand-in that records calls.
 - `clear.yaml`: at least 20 requests. The right issue every time, in all three runs. The first case is the message that prompted this feature.
 - `not-requests.yaml`: at least 15 messages. No call to the workflow, and no claim that work started, in all three runs.
 
-Any miss is a failure, not something to average away.
+Any miss is a failure, not something to average away. The script also prints the slowest reply, which must leave enough of the 100 seconds for reading GitHub.
 
 ## 3. Do the existing specs match their issues?
 
-Run the read-only match for every issue with a spec in both repositories.
+With a one-off script that is not committed, call `resolve.resolve` for every issue with a spec in both repositories, using the token above. It only reads. Record the time each one takes.
 
 **Expected**: all nine existing specs, and this one, match their own issue with no conflict. `agent-hldie` issue 5 gives `specs/002-hld-session`.
 
-## 4. Live
+## 4. Live, straight after the merge
 
-Pushing code to a branch deploys it, so agree on this first.
+Only the stack from `main` is connected to Slack. If a step fails, revert the merge or fix it at once.
 
 1. In Slack, ask for `agent-hldie` issue 5 in the words that failed: `sdd-implement github.com/ServerlessOpsIO/agent-hldie/issues/5`. This starts real work on that repository.
-2. **Expected**: the agent says it is queued, the start comment appears on the issue, and the start is then reported in Slack.
+2. **Expected**: the agent says it is queued, the start comment appears on the issue, and the start is then reported in Slack. Note how long the first reply takes.
 3. Ask for an issue whose Plan is not merged. **Expected**: refused, and still refused after "proceed anyway".
 4. Record the results in `validation.md`.

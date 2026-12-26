@@ -1,6 +1,6 @@
 # Data Model: Make sdd-implement a Skill
 
-No table, index, or migration is added. Records from before this feature stay readable; fields that are gone are ignored.
+No table, index, or migration is added. The existing loader already ignores fields that are gone, so finished records stay readable.
 
 ## Target issue (tool argument, not stored by itself)
 
@@ -33,7 +33,6 @@ No table, index, or migration is added. Records from before this feature stay re
 
 - Written when a run starts waiting for its requester, and removed when it stops waiting.
 - It is a pointer and proves nothing. The run is read each time and decides. A pointer to a run that is no longer waiting for that person is ignored and removed.
-- A run that was already waiting when this is released has no pointer. The requester asks for the issue again and is asked again. For a paused pull request, that request writes the pointer.
 
 ## Run (existing)
 
@@ -48,7 +47,6 @@ No table, index, or migration is added. Records from before this feature stay re
 | `awaiting_consent` | Requester resumes, Plan verified, nothing changed | `queued` |
 | `awaiting_consent` | Requester resumes, something changed | `awaiting_consent` (asked again) |
 | `awaiting_consent` | Requester resumes, Plan not verified | `awaiting_consent` (refused) |
-| `queued` | About to begin, Plan evidence not verified | `blocked` |
 | `paused` | Requester resumes, same head | `watching` |
 | `paused` | Requester resumes, different head | `paused` (asked again) |
 
