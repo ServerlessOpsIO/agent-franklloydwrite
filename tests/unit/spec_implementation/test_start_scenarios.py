@@ -371,6 +371,177 @@ def test_an_unresolved_target_stops_without_an_invitation_to_override(workflow, 
     assert the_run(workflow) is None and github.writes() == [] and workflow.runner.launched == []
 
 
+# --- the four places a spec is found in (spec 008, FR-012) ----------------------
+
+RETURNS = "specs/returns"
+CATALOG = "apiVersion: backstage.io/v1alpha1\nkind: Resource\nmetadata:\n  annotations:\n    {}\n"
+
+
+def catalog(number):
+    return CATALOG.format(f"serverlessops.io/spec-issue: '{number}'")
+
+
+def unnamed(github):
+    """Leave no record of which spec the issue is for. The Plan's pull request is not linked either."""
+    github.issues[ISSUE]["body"] = "Build the checkout."
+    github.push("main", {SPEC_MD: "# Checkout flow\n", "specs/returns/spec.md": "# Returns\n"})
+
+
+def on_the_issue(github, spec=SPEC_DIR):
+    github.add_comment(ISSUE, f"The spec is {spec}.")
+
+
+def in_the_spec(github, spec=SPEC_DIR):
+    github.push("main", {f"{spec}/spec.md": f"# A spec\n\nRelated Issue: #{ISSUE}\n"})
+
+
+def in_the_catalog(github, spec=SPEC_DIR):
+    github.push("main", {f"{spec}/catalog-info.yaml": catalog(ISSUE)})
+
+
+def by_pull_request(github, spec=SPEC_DIR, number=60, **more):
+    given = {"head": "spec/" + spec.rsplit("/", 1)[1], "merged": True, "files": [f"{spec}/spec.md", "mkdocs.yml"]}
+    github.add_pull(number, **{**given, **more})
+    github.link(ISSUE, number)
+
+
+SOURCES = {"issue": on_the_issue, "related_issue": in_the_spec, "catalog": in_the_catalog, "pull_request": by_pull_request}
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_any_one_of_the_four_is_enough(hub, github, source):
+    unnamed(github)
+    SOURCES[source](github)
+    assert resolved(hub, BY_ISSUE).spec.spec_dir == SPEC_DIR
+
+
+def test_all_four_together_agree(hub, github):
+    unnamed(github)
+    for name in SOURCES.values():
+        name(github)
+    assert resolved(hub, BY_ISSUE).spec.spec_dir == SPEC_DIR
+
+
+@pytest.mark.parametrize("one, other", [(a, b) for a in SOURCES for b in SOURCES if a != b])
+def test_any_two_that_disagree_stop_the_request_and_both_specs_are_named_with_their_source(
+        workflow, requester, github, tick, one, other):
+    unnamed(github)
+    SOURCES[one](github, SPEC_DIR)
+    SOURCES[other](github, RETURNS)
+    outcome = work_on(workflow, requester)
+    assert outcome.code == "unresolved" and outcome.detail["reason"] == "conflicting_specs"
+    assert outcome.detail["specs"] == [SPEC, "returns"]
+    assert outcome.detail["sources"] == {SPEC: [one], "returns": [other]}
+    said = {"issue": "the issue names it", "related_issue": "`Related Issue` line", "catalog": "catalog entry",
+            "pull_request": "pull request"}
+    here, there = outcome.text.index(f"`{SPEC_DIR}`"), outcome.text.index(f"`{RETURNS}`")
+    assert here < outcome.text.index(said[one], here) < there < outcome.text.index(said[other], there)
+    tick()
+    assert the_run(workflow) is None and github.writes() == [] and workflow.runner.launched == []
+
+
+@pytest.mark.parametrize("another", [
+    lambda hub: hub.add_issue(12, body=f"About {SPEC_DIR}."),
+    lambda hub: (hub.add_issue(12), hub.push("main", {SPEC_MD: "# A spec\n\nRelated Issue: #12\n"})),
+    lambda hub: hub.push("main", {f"{SPEC_DIR}/catalog-info.yaml": catalog(12)}),
+], ids=["issue", "related_issue", "catalog"])
+def test_a_spec_that_belongs_to_another_issue_too_stops_the_request(hub, github, another):
+    unnamed(github)
+    on_the_issue(github)
+    another(github)
+    with pytest.raises(resolve.Unresolved) as failed:
+        resolved(hub, BY_ISSUE)
+    assert failed.value.reason == "conflicting_issues" and failed.value.detail["issues"] == [ISSUE, 12]
+
+
+def test_the_pull_requests_of_another_issue_are_not_looked_at(hub, github):
+    github.add_issue(12, body="Another issue.")
+    github.add_pull(61, head="spec/checkout-flow", merged=True, files=[f"{SPEC_DIR}/spec.md"])
+    github.link(12, 61)
+    assert resolved(hub, BY_ISSUE).spec.spec_dir == SPEC_DIR
+    assert "/issues/12/timeline" not in github.reads() and "/pulls/61" not in github.reads()
+
+
+@pytest.mark.parametrize("head", ["spec/checkout-flow", "plan/checkout-flow"])
+def test_a_spec_or_plan_pull_request_that_changed_two_specs_is_a_conflict(hub, github, head):
+    unnamed(github)
+    by_pull_request(github, head=head, files=[f"{SPEC_DIR}/spec.md", f"{RETURNS}/spec.md"])
+    assert unresolved(hub, BY_ISSUE) == "conflicting_specs"
+
+
+@pytest.mark.parametrize("more", [
+    {"merged": False}, {"merged": False, "state": "closed"}, {"head_repo_id": 2002}, {"base": "release"},
+    {"head": "feature/returns"}, {"head": "fix/returns"}, {"head": "specs/returns"}, {"head": "spec"},
+], ids=["open", "closed", "fork", "other base", "feature", "fix", "specs", "spec"])
+def test_any_other_pull_request_is_ignored_whatever_it_changed(hub, github, more):
+    by_pull_request(github, RETURNS, files=[f"{SPEC_DIR}/spec.md", f"{RETURNS}/spec.md", "specs/third/x.md"], **more)
+    assert resolved(hub, BY_ISSUE).spec.spec_dir == SPEC_DIR
+    assert "/pulls/60/files" not in github.reads()
+    unnamed(github)
+    assert unresolved(hub, BY_ISSUE) == "no_spec_reference"
+
+
+@pytest.mark.parametrize("text", [
+    None, "", "- a\n- list\n", "just words", "metadata: [1, 2]\n", "metadata: {annotations: words}\n",
+    "{ not: [yaml", "a: 1\n---\nb: 2\n", "when: 2026-99-99\n", "[" * 3000, CATALOG.format("another/annotation: '7'"),
+    CATALOG.format("serverlessops.io/spec-issue:"), CATALOG.format("serverlessops.io/spec-issue: TBD"),
+    CATALOG.format("serverlessops.io/spec-issue: '0'"), CATALOG.format("serverlessops.io/spec-issue: true"),
+    CATALOG.format("serverlessops.io/spec-issue: ['7']"), CATALOG.format("serverlessops.io/spec-issue: '7 and 12'"),
+], ids=range(17))
+def test_a_catalog_file_that_says_nothing_or_makes_no_sense_names_no_issue_and_stops_nobody(hub, github, text):
+    github.push("main", {"specs/returns/spec.md": "# Returns\n", "specs/returns/catalog-info.yaml": text})
+    assert resolved(hub, BY_ISSUE).spec.spec_dir == SPEC_DIR
+    unnamed(github)
+    github.push("main", {f"{SPEC_DIR}/catalog-info.yaml": text})
+    assert unresolved(hub, BY_ISSUE) == "no_spec_reference"
+
+
+@pytest.mark.parametrize("value", ["7", "'7'", "'#7'", "' 7 '"])
+def test_an_issue_may_be_written_in_a_catalog_file_as_a_number_or_as_text(hub, github, value):
+    unnamed(github)
+    github.push("main", {f"{SPEC_DIR}/catalog-info.yaml": CATALOG.format(f"serverlessops.io/spec-issue: {value}")})
+    assert resolved(hub, BY_ISSUE).spec.spec_dir == SPEC_DIR
+
+
+@pytest.mark.parametrize("failing", [f"/contents/{RETURNS}/catalog-info.yaml", "/pulls/60/files",
+                                     f"GET /repos/{SLUG}/pulls/60?", f"/issues/{ISSUE}/timeline"])
+@pytest.mark.parametrize("status, reason", [(503, "unavailable"), (403, "denied")])
+def test_a_source_that_could_not_be_read_stops_the_request(workflow, requester, github, tick, failing, status, reason):
+    github.push("main", {f"{RETURNS}/spec.md": "# Returns\n"})
+    by_pull_request(github)
+    failing = failing.rstrip("?")
+    github.fail(on=failing, status=status, times=50)
+    outcome = work_on(workflow, requester)
+    assert outcome.code == "unresolved" and outcome.detail["reason"] == reason
+    tick()
+    assert the_run(workflow) is None and github.writes() == []
+
+
+def test_with_no_source_the_answer_names_the_four_ways(workflow, requester, github):
+    unnamed(github)
+    outcome = work_on(workflow, requester)
+    assert outcome.code == "unresolved" and outcome.detail["reason"] == "no_spec_reference"
+    for way in ("Spec: specs/", f"Related Issue: #{ISSUE}", "serverlessops.io/spec-issue", "`spec/` or `plan/`"):
+        assert way in outcome.text
+
+
+def test_a_pull_request_to_a_spec_that_is_not_on_main_is_not_a_spec(hub, github):
+    unnamed(github)
+    by_pull_request(github, "specs/gone")
+    assert unresolved(hub, BY_ISSUE) == "spec_not_found"
+
+
+def test_what_it_costs_is_one_read_for_each_spec_and_one_for_the_files_of_each_pull_request(
+        workflow, requester, github):
+    github.push("main", {f"specs/s{n}/spec.md": "# Another\n" for n in range(4)})
+    by_pull_request(github)
+    assert work_on(workflow, requester).code == "queued"
+    reads = github.reads()
+    assert len([read for read in reads if read.endswith("/catalog-info.yaml")]) == 5
+    assert sorted(read for read in reads if "/pulls/" in read) == [
+        f"/pulls/{PLAN_PULL}", f"/pulls/{PLAN_PULL}/files", "/pulls/60", "/pulls/60/files"]  # none of them twice
+
+
 # --- the two Plan checks ------------------------------------------------------
 
 
@@ -425,16 +596,21 @@ def test_a_passing_plan_records_what_proved_it(hub, github, clock):
     assert found["reason_codes"] == {"merge": None, "tasks": None} and found["warning_revision"]
 
 
-@pytest.mark.parametrize("failing, check", [
-    (f"GET /repos/{SLUG}/pulls/{PLAN_PULL}", "merged_plan_pull"),
-    (f"/contents/{SPEC_DIR}/tasks.md", "tasks_on_main"),
-])
-def test_a_check_that_could_not_be_read_is_unavailable_not_failed_and_not_passed(
-        workflow, requester, github, tick, failing, check):
-    github.fail(on=failing, status=503, times=50)
+def test_a_plan_pull_request_that_could_not_be_read_stops_before_the_check(workflow, requester, github, tick):
+    # It is also where the spec is looked for, so nothing is established without it (spec 008, FR-012).
+    github.fail(on=f"GET /repos/{SLUG}/pulls/{PLAN_PULL}", status=503, times=50)
+    outcome = work_on(workflow, requester)
+    assert outcome.code == "unresolved" and outcome.detail == {"reason": "unavailable"}
+    assert "could not be read just now" in outcome.text and "Plan" not in outcome.text
+    tick()
+    assert the_run(workflow) is None and github.writes() == [] and workflow.runner.launched == []
+
+
+def test_a_check_that_could_not_be_read_is_unavailable_not_failed_and_not_passed(workflow, requester, github, tick):
+    github.fail(on=f"/contents/{SPEC_DIR}/tasks.md", status=503, times=50)
     outcome = work_on(workflow, requester)
     assert outcome.code == "awaiting_consent"
-    assert outcome.detail["plan"] == [{"check": check, "result": "unavailable", "reason": "unreadable"}]
+    assert outcome.detail["plan"] == [{"check": "tasks_on_main", "result": "unavailable", "reason": "unreadable"}]
     assert "could not be read" in outcome.text
     tick()
     assert github.writes() == [] and workflow.runner.launched == []

@@ -237,6 +237,40 @@ def test_a_list_is_all_of_it_or_nothing(hub, github):
         hub.issues()
 
 
+def test_the_files_a_pull_request_changed_are_all_of_them_and_a_renamed_one_counts_twice(hub, github):
+    github.add_pull(40, head="plan/a", merged=True, files=[f"src/{n}.py" for n in range(250)] + [
+        ("specs/old/spec.md", "specs/new/spec.md")])
+    found = hub.pull_files(40)
+    assert len(found) == 252 and {"src/0.py", "src/249.py", "specs/old/spec.md", "specs/new/spec.md"} <= set(found)
+    assert github.reads().count("/pulls/40/files") == 3
+
+
+@pytest.mark.parametrize("failure", [{"status": 503}, {"status": 404}, {"timeout": True}, {"status": 503, "after": 1}])
+def test_files_that_could_not_all_be_read_are_not_given(hub, github, failure):
+    github.add_pull(40, head="plan/a", merged=True, files=[f"src/{n}.py" for n in range(150)])
+    github.fail(on="/pulls/40/files", times=50, **failure)
+    with pytest.raises(transport.Unavailable):
+        hub.pull_files(40)
+
+
+@pytest.mark.parametrize("answer", [{"message": "x"}, ["a path"], [{"status": "modified"}], [{"filename": 3}],
+                                    [{"filename": "a", "previous_filename": 3}]])
+def test_an_answer_that_is_not_a_list_of_files_is_not_taken_for_one(hub, github, answer):
+    github.answer(f"GET /repos/{SLUG}/pulls/40/files", answer)
+    with pytest.raises(transport.Unavailable):
+        hub.pull_files(40)
+
+
+def test_as_many_files_as_github_will_list_may_not_be_all_of_them(hub, github, monkeypatch):
+    monkeypatch.setattr(transport, "MAX_PULL_FILES", 120)
+    github.add_pull(40, head="plan/a", merged=True, files=[f"src/{n}.py" for n in range(119)])
+    assert len(hub.pull_files(40)) == 119
+    github.pulls[40]["files"].append("specs/another/spec.md")
+    with pytest.raises(transport.Unavailable) as failed:
+        hub.pull_files(40)
+    assert failed.value.reason == "incomplete"
+
+
 def test_a_commit_is_made_without_moving_a_branch_and_a_branch_moves_only_forward(hub, github):
     main = hub.branch_head("main")
     made = hub.create_commit(main, "Implement T001", {"src/cart.py": b"TOTAL = 1\n", "README.md": None})

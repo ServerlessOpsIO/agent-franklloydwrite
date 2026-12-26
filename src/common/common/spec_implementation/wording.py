@@ -76,11 +76,21 @@ def issue_not_opened(slug, issue_number, temporary):
     return f"I could not open issue #{issue_number} in `{slug}`, so I have started nothing.{advice}"
 
 
+SOURCES = {
+    "issue": "the issue names it",
+    "related_issue": "its `Related Issue` line names the issue",
+    "catalog": "its catalog entry names the issue",
+    "pull_request": "a spec or plan pull request linked to the issue changed it",
+}
+
+
 def unresolved(reason, detail, slug):
     """Return why the spec, the issue or its type could not be established."""
     issue, spec = detail.get("issue"), detail.get("spec")
     numbers = ", ".join(f"#{number}" for number in detail.get("issues") or [])
-    names = ", ".join(f"`{name if '/' in name else 'specs/' + name}`" for name in detail.get("specs") or [])
+    sources = detail.get("sources") or {}
+    names = ", ".join(f"`specs/{name}` ({' and '.join(SOURCES[source] for source in sources[name])})"
+                      for name in detail.get("specs") or [])
     said = {
         "unavailable": "GitHub could not be read just now, so I could not establish the spec and its issue. "
                        "Try again in a little while.",
@@ -90,9 +100,12 @@ def unresolved(reason, detail, slug):
         "no_main": f"`{slug}` has no `main` branch.",
         "not_an_issue": f"#{issue} in `{slug}` is not an issue.",
         "issue_not_found": f"There is no issue #{issue} in `{slug}`.",
-        "no_spec_reference": f"Issue #{issue} names no spec directory, and no spec on `main` names it. "
-                             f"Add `Spec: specs/<spec_name>` to the issue, or `Related Issue: #{issue}` to the "
-                             "spec's `spec.md`.",
+        "no_spec_reference": f"I found no spec for issue #{issue}. Any one of these ties them together: "
+                             "`Spec: specs/<spec_name>` on the issue or in a comment on it, "
+                             f"`Related Issue: #{issue}` in the spec's `spec.md` on `main`, "
+                             "the annotation `serverlessops.io/spec-issue` in the spec's `catalog-info.yaml` on `main`, "
+                             "or a pull request linked to the issue and merged to `main` from one of the repository's "
+                             "`spec/` or `plan/` branches.",
         "conflicting_specs": f"Issue #{issue} is tied to more than one spec: {names}. It must be tied to one.",
         "spec_not_found": f"`{spec}` has no `spec.md` on `main` of `{slug}`.",
         "no_related_issue": f"No issue names `{spec}`, and its `spec.md` names none. Add `Related Issue: "

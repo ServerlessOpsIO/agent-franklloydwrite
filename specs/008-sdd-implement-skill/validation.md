@@ -18,3 +18,4 @@ Every test that was removed, and every expected result that was changed. A test 
 
 | Test | Change | Reason | Requirement |
 |---|---|---|---|
+| `test_start_scenarios.py`: `test_a_check_that_could_not_be_read_is_unavailable_not_failed_and_not_passed`, the case of the Plan's pull request | It is now a test of its own, `test_a_plan_pull_request_that_could_not_be_read_stops_before_the_check`. The outcome is `unresolved` (GitHub could not be read) instead of a question about the Plan. | The issue's pull requests are now also a source for finding the spec, and a source that cannot be read stops the request. | FR-012 |
