@@ -11,7 +11,8 @@ from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING, 
 from common.spec_implementation import journal as journals
 from common.spec_implementation import resolve
 from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, OVERRIDE, PLAN_PULL, REPO, REQUESTER, RESUME,
-                      SHORT_REQUEST, SKILL_PATH, SLUG, SPEC, SPEC_DIR, SPEC_REQUEST, WORK_REQUEST, blocked, taken)
+                      SHORT_REQUEST, SKILL_PATH, SLUG, SPEC_DIR, SPEC_REQUEST, WORK_REQUEST, blocked, go_on, taken,
+                      work_on)
 
 
 def the_run(workflow):
@@ -23,8 +24,8 @@ def unverify(github):
     github.issues[ISSUE]["body"] = f"Build the checkout.\n\nSpec: {SPEC_DIR}\n"
 
 
-def start(workflow, tick, requester, text=ISSUE_REQUEST):
-    outcome = workflow.handle(text, requester)
+def start(workflow, tick, requester):
+    outcome = work_on(workflow, requester)
     assert outcome.code == "queued", outcome
     tick()
     return the_run(workflow)
@@ -115,7 +116,7 @@ def test_text_that_is_not_for_the_workflow_is_left_to_the_conversation(workflow,
 @pytest.mark.parametrize("slug, number", [(f"{ORG}/another", 3), (f"AnotherOrg/{REPO}", ISSUE)])
 def test_a_repository_without_the_app_is_an_issue_that_does_not_open_and_nothing_else_is_tried(
         workflow, requester, github, tick, slug, number):
-    outcome = workflow.handle(f"sdd-implement https://github.com/{slug}/issues/{number}", requester)
+    outcome = work_on(workflow, requester, number, slug)
     assert outcome.code == "issue_not_opened" and outcome.detail == {"issue": number, "temporary": False}
     # The app is asked for on that one repository, and that is all: no look without it, and no token.
     assert github.asked() == [] or github.asked() == [f"GET /repos/{slug}/installation"]
@@ -128,7 +129,7 @@ def test_no_setting_says_where_the_workflow_works(workflow, requester, monkeypat
     monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", "SomeoneElse/entirely")
     monkeypatch.setenv("SPEC_IMPLEMENTATION_PRINCIPALS", '{"slack:T9:U9": 1}')
     monkeypatch.setenv("GITHUB_ORG", "SomeoneElse")
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(workflow, requester).code == "queued"
     assert the_run(workflow).repository == SLUG
 
 
@@ -179,12 +180,12 @@ def test_the_start_is_recorded_on_the_issue_before_the_command_is_started(workfl
 
 
 def test_ticks_and_requests_that_come_twice_start_one_run(workflow, requester, other_requester, github, tick):
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
-    again = workflow.handle(SHORT_REQUEST, other_requester)
+    assert work_on(workflow, requester).code == "queued"
+    again = work_on(workflow, other_requester)
     assert again.code == "in_progress" and again.detail["state"] == QUEUED
     tick()
     tick()
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "in_progress"
+    assert work_on(workflow, requester).code == "in_progress"
     tick()
     assert len(workflow.runner.launched) == 1 and len(github.issue_comments(ISSUE)) == 1
     assert [path for _, path in github.changes()].count(f"/repos/{SLUG}/git/refs") == 1
@@ -195,7 +196,7 @@ def test_ticks_and_requests_that_come_twice_start_one_run(workflow, requester, o
 def test_a_github_id_that_comes_with_a_request_is_not_kept(workflow, requester, github):
     import dataclasses
     claims = dataclasses.replace(requester, github_user_id=REQUESTER["id"])
-    assert workflow.handle(ISSUE_REQUEST, claims).code == "queued"
+    assert work_on(workflow, claims).code == "queued"
     assert the_run(workflow).requester_github_user_id is None
 
 
@@ -203,7 +204,7 @@ def test_a_confirmation_from_another_conversation_leaves_the_answer_where_the_wo
         workflow, requester, github, tick, notices):
     import dataclasses
     unverify(github)
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "awaiting_consent"
+    assert work_on(workflow, requester).code == "awaiting_consent"
     elsewhere = dataclasses.replace(requester, reply_context=dict(requester.reply_context, channel="C2", thread="9.9"))
     assert workflow.handle(OVERRIDE, elsewhere).code == "queued"
     assert the_run(workflow).reply_context == requester.reply_context
@@ -217,7 +218,7 @@ def test_a_confirmation_from_another_conversation_leaves_the_answer_where_the_wo
 
 def test_an_unverified_plan_waits_and_says_why_before_asking(workflow, requester, github, tick):
     unverify(github)
-    outcome = workflow.handle(ISSUE_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.code == "awaiting_consent" and outcome.detail["needed"] == ["override"]
     assert outcome.detail["plan"] == [{"check": "merged_plan_pull", "result": "fail", "reason": "no_linked_pull"}]
     said = outcome.text
@@ -238,7 +239,7 @@ def test_an_unverified_plan_waits_and_says_why_before_asking(workflow, requester
 ])
 def test_nothing_but_the_exact_instruction_for_this_target_is_consent(workflow, requester, github, tick, text):
     unverify(github)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     outcome = workflow.handle(text, requester)
     assert outcome is None or outcome.code in ("not_outstanding", "unresolved")
     tick()
@@ -248,7 +249,7 @@ def test_nothing_but_the_exact_instruction_for_this_target_is_consent(workflow, 
 
 def test_only_the_requester_can_give_the_consent(workflow, requester, other_requester, github, tick):
     unverify(github)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     assert workflow.handle(OVERRIDE, other_requester).code == "not_requester"
     tick()
     assert the_run(workflow).state == AWAITING_CONSENT and github.writes() == []
@@ -256,7 +257,7 @@ def test_only_the_requester_can_give_the_consent(workflow, requester, other_requ
 
 def test_an_explicit_override_starts_and_the_plan_stays_unverified(workflow, requester, github, tick):
     unverify(github)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     outcome = workflow.handle(f"Proceed with `{SLUG}:{SPEC_DIR}` despite the unverified Plan.", requester)
     assert outcome.code == "queued" and outcome.detail["plan_verified"] is False
     assert "unverified" in outcome.text
@@ -270,7 +271,7 @@ def test_an_explicit_override_starts_and_the_plan_stays_unverified(workflow, req
 
 def test_consent_given_for_facts_that_then_changed_is_asked_for_again(workflow, requester, github, tick):
     unverify(github)
-    first = workflow.handle(ISSUE_REQUEST, requester)
+    first = work_on(workflow, requester)
     github.push("main", {f"{SPEC_DIR}/tasks.md": None}, message="tasks removed")
     outcome = workflow.handle(OVERRIDE, requester)
     assert outcome.code == "awaiting_consent" and outcome.detail["changed"] is True
@@ -283,22 +284,22 @@ def test_consent_given_for_facts_that_then_changed_is_asked_for_again(workflow, 
 
 def test_a_plan_that_became_verified_needs_no_override(workflow, requester, github):
     unverify(github)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     github.link(ISSUE, PLAN_PULL)
-    outcome = workflow.handle(ISSUE_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.code == "queued" and outcome.detail["plan_verified"] is True
 
 
 def test_a_consent_is_used_once(workflow, requester, github, tick):
     unverify(github)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     workflow.handle(OVERRIDE, requester)
     assert workflow.handle(OVERRIDE, requester).code == "not_outstanding"
     github.files("main").pop(SKILL_PATH)  # the start will stop for want of the command
     tick()
     assert the_run(workflow).state == BLOCKED
     # A new request is a new question: the old yes does not answer it.
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "awaiting_consent"
+    assert work_on(workflow, requester).code == "awaiting_consent"
     assert the_run(workflow).override_decision is None
 
 
@@ -319,7 +320,7 @@ def interrupted(workflow, tick, requester):
 def test_a_repeat_request_reports_what_exists_and_waits_for_permission(workflow, requester, github, tick):
     stopped = interrupted(workflow, tick, requester)
     before = github.writes()
-    outcome = workflow.handle(WORK_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.code == "awaiting_consent" and outcome.detail["needed"] == ["resume"]
     assert outcome.detail["existing"] == {"branch": BRANCH, "pulls": []}
     assert f"`{BRANCH}`" in outcome.text and RESUME in outcome.text
@@ -331,10 +332,10 @@ def test_a_repeat_request_reports_what_exists_and_waits_for_permission(workflow,
 def test_permission_to_resume_is_not_an_override_and_an_override_is_not_permission(workflow, requester, github, tick):
     interrupted(workflow, tick, requester)
     unverify(github)
-    outcome = workflow.handle(ISSUE_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.detail["needed"] == ["override", "resume"]  # every outstanding condition, at once
     assert OVERRIDE in outcome.text and RESUME in outcome.text
-    half = workflow.handle(RESUME, requester)
+    half = go_on(workflow, requester)
     assert half.code == "awaiting_consent" and half.detail["needed"] == ["override"]
     tick()
     assert len(workflow.runner.launched) == 1
@@ -343,8 +344,8 @@ def test_permission_to_resume_is_not_an_override_and_an_override_is_not_permissi
 
 def test_an_authorized_resume_goes_on_without_doing_anything_twice(workflow, requester, github, tick, notices):
     stopped = interrupted(workflow, tick, requester)
-    workflow.handle(ISSUE_REQUEST, requester)
-    outcome = workflow.handle(RESUME, requester)
+    work_on(workflow, requester)
+    outcome = go_on(workflow, requester)
     assert outcome.code == "queued" and outcome.detail["resumed"] is True
     before = github.changes()
     tick()
@@ -360,10 +361,10 @@ def test_an_authorized_resume_goes_on_without_doing_anything_twice(workflow, req
 
 def test_progress_that_does_not_match_stops_with_an_explanation(workflow, requester, github, tick):
     interrupted(workflow, tick, requester)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     github.push(BRANCH, {"src/elsewhere.py": "x = 1\n"}, author="someone-else")
     before = github.writes()
-    outcome = workflow.handle(RESUME, requester)
+    outcome = go_on(workflow, requester)
     assert outcome.code == "blocked" and outcome.detail["step"] == "branch"
     assert outcome.detail["reason"] == "diverged" and f"`{BRANCH}`" in outcome.text
     tick()
@@ -373,10 +374,10 @@ def test_progress_that_does_not_match_stops_with_an_explanation(workflow, reques
 
 def test_a_branch_the_workflow_did_not_make_is_never_written_to(workflow, requester, github, tick):
     theirs = github.push(BRANCH, {"src/theirs.py": "x = 1\n"}, author="someone-else")
-    outcome = workflow.handle(ISSUE_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.code == "blocked" and outcome.detail == {
         "step": "branch", "reason": "not_owned", "branch": BRANCH, "pulls": [], "confirmed": []}
-    assert workflow.handle(RESUME, requester).code == "not_outstanding"  # permission cannot make it ours
+    assert go_on(workflow, requester).code == "not_outstanding"  # permission cannot make it ours
     tick()
     assert github.writes() == [] and github.branches[BRANCH] == theirs and workflow.runner.launched == []
 
@@ -384,7 +385,7 @@ def test_a_branch_the_workflow_did_not_make_is_never_written_to(workflow, reques
 def test_an_open_pull_request_from_the_branch_is_reported_with_its_link(workflow, requester, github):
     github.push(BRANCH, {"src/theirs.py": "x = 1\n"}, author="someone-else")
     github.add_pull(31, head=BRANCH, user="someone-else")
-    outcome = workflow.handle(ISSUE_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.detail["pulls"] == [f"https://github.com/{SLUG}/pull/31"]
     assert f"https://github.com/{SLUG}/pull/31" in outcome.text
 
@@ -399,7 +400,7 @@ def test_an_open_pull_request_from_the_branch_is_reported_with_its_link(workflow
 def test_a_refused_step_stops_the_start_and_is_reported_with_what_was_confirmed(
         workflow, requester, github, tick, notices, failing, step, confirmed):
     github.fail(on=failing, status=403)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     run = the_run(workflow)
     assert run.state == BLOCKED and run.blocker["step"] == step and run.blocker["reason"] == "refused"
@@ -418,15 +419,15 @@ def test_a_refused_step_stops_the_start_and_is_reported_with_what_was_confirmed(
 def test_a_start_comment_that_cannot_be_confirmed_blocks_and_is_not_posted_twice(workflow, requester, github, tick, notices):
     github.fail(on=f"POST /repos/{SLUG}/issues/{ISSUE}/comments", timeout=True, applied=True)
     github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}/comments", status=503)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     run = the_run(workflow)
     assert run.state == BLOCKED and run.blocker["step"] == "start_comment" and workflow.runner.launched == []
     assert run.blocker["reason"] == "unreadable"
 
     # Resumed, the comment that did arrive is found and the work goes on. One comment in all.
-    workflow.handle(ISSUE_REQUEST, requester)
-    assert workflow.handle(RESUME, requester).code == "queued"
+    work_on(workflow, requester)
+    assert go_on(workflow, requester).code == "queued"
     tick()
     assert the_run(workflow).state == IMPLEMENTING and len(github.issue_comments(ISSUE)) == 1
     assert len(workflow.runner.launched) == 1
@@ -434,7 +435,7 @@ def test_a_start_comment_that_cannot_be_confirmed_blocks_and_is_not_posted_twice
 
 def test_a_runner_that_cannot_be_started_is_a_blocker_not_a_start(workflow, requester, github, tick, notices):
     workflow.runner.refuse_launch = True
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     run = the_run(workflow)
     assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("launch", "attempt_unavailable")
@@ -452,7 +453,7 @@ def test_the_start_comment_is_the_app_s_and_nothing_else_is_posted(workflow, req
 
 
 def refused(github, workflow, requester):
-    outcome = workflow.handle(WORK_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.code == "issue_not_opened" and workflow.store.table.items == {} and github.writes() == []
     return outcome.text, outcome.detail
 
@@ -484,7 +485,7 @@ REQUIRED_READS = [f"/repos/{SLUG}/issues?", f"/repos/{SLUG}/issues/comments", "/
 @pytest.mark.parametrize("denied", REQUIRED_READS)
 def test_a_read_the_app_is_denied_later_is_nothing_that_can_be_waved_through(workflow, requester, github, tick, denied):
     github.fail(on=denied, status=403, times=50)
-    outcome = workflow.handle(ISSUE_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.code == "unresolved" and outcome.detail == {"reason": "denied"}
     assert "Proceed with" not in outcome.text and "try again" not in outcome.text.lower()
     assert "access" in outcome.text and "changed nothing" in outcome.text
@@ -502,13 +503,13 @@ def test_what_is_not_to_be_seen_because_access_was_just_lost_is_not_taken_for_an
         github.gone = github.gone or at in url
         return send(method, url, headers, body, timeout)
     monkeypatch.setattr(workflow.app, "send", losing)
-    outcome = workflow.handle(ISSUE_REQUEST, requester)
+    outcome = work_on(workflow, requester)
     assert outcome.code == "unresolved" and outcome.detail == {"reason": "denied"} and the_run(workflow) is None
 
 
 def test_a_confirmation_where_the_app_has_no_access_changes_nothing_and_offers_nothing(workflow, requester, github):
     unverify(github)
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "awaiting_consent"
+    assert work_on(workflow, requester).code == "awaiting_consent"
     before = workflow.store.table.items.copy()
     github.gone = True
     outcome = workflow.handle(OVERRIDE, requester)

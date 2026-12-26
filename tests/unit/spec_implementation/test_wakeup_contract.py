@@ -12,7 +12,7 @@ import common.spec_implementation as si
 from common.spec_implementation import github as transport
 from common.spec_implementation import identity, wakeup
 from common.spec_implementation.notices import DELIVERED, UNDELIVERED, Outcome
-from conftest import ISSUE_REQUEST, OVERRIDE, RESUME, SLUG, the_run
+from conftest import ISSUE_REQUEST, OVERRIDE, RESUME, SLUG, work_on
 
 SECRET = b"a-wake-up-secret-of-at-least-32-bytes"
 SESSION = "spec-implementation-tick-0123456789abcdef"
@@ -165,7 +165,7 @@ def call(payload, session=SESSION):
 
 
 def test_a_wake_up_takes_what_is_due_a_step_further_and_answers_with_counts(awake, envelope, requester):
-    assert awake.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(awake, requester).code == "queued"
     status, answer = call(envelope)
     assert status == 200 and set(answer) == {"kind", "counts", "requestId"} and answer["kind"] == "wakeup"
     assert answer["counts"] == {"due": 1, "advanced": 1, "deferred": 0, "waiting": 0, "blocked": 0, "skipped": 0,

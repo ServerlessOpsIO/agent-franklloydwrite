@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from conftest import (ISSUE_REQUEST, REVIEWER, WRITER, blocked, complete, correct, first_group, head_of, second_group,
-                      send, taken, the_run)
+from conftest import (REVIEWER, WRITER, blocked, complete, correct, first_group, head_of, second_group, send, taken,
+                      the_run, work_on)
 
 ASK = "@implementer please add a regression test for the cart total"
 
@@ -62,7 +62,7 @@ def test_logging_never_stops_the_work_it_reports_on():
 
 def test_every_step_of_a_delivery_is_logged_by_what_it_came_to(workflow, requester, tick, github, look, lines):
     github.require("build")
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(workflow, requester).code == "queued"
     tick()
     runner = workflow.runner
     assert taken(runner.invoke())

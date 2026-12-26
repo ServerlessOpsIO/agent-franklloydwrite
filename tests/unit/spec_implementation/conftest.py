@@ -874,7 +874,7 @@ def other_requester():
 @pytest.fixture
 def begun(workflow, requester, tick):
     """A run whose runner has started the repository's command and published nothing yet."""
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(workflow, requester).code == "queued"
     tick()
     assert taken(workflow.runner.invoke())
     return workflow.runner
@@ -895,6 +895,20 @@ def look(tick, clock):
         clock.advance(seconds)
         return tick()
     return later
+
+
+def work_on(workflow, requester, number=ISSUE, slug=SLUG):
+    """Ask for the work on one issue, as the workflow is asked: with the values, and no message to read."""
+    from common.spec_implementation.resolve import Request
+    owner, repo = slug.split("/")
+    return workflow.request(Request(owner, repo, issue_number=number), requester)
+
+
+def go_on(workflow, requester, slug=SLUG):
+    """Say yes to going on with the work that stopped."""
+    from common.spec_implementation.resolve import Request
+    owner, repo = slug.split("/")
+    return workflow.resume(Request(owner, repo, spec_dir=SPEC_DIR), requester)
 
 
 def restarted(workflow):

@@ -12,8 +12,8 @@ import pytest
 from common.spec_implementation import BLOCKED, IMPLEMENTING, WATCHING, Blocked
 from common.spec_implementation import journal as journals
 from common.spec_implementation.state import LEASE_SECONDS
-from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, RESUME, SLUG, SPEC_DIR, TASKS_MD, checkpoint, complete,
-                      first_group, marked, second_group, send, taken)
+from conftest import (BOT, BRANCH, ISSUE, SLUG, SPEC_DIR, TASKS_MD, checkpoint, complete, first_group, go_on, marked,
+                      second_group, send, taken, work_on)
 
 REFS = f"/repos/{SLUG}/git/refs"
 REF = f"/repos/{SLUG}/git/ref/heads/"
@@ -44,8 +44,8 @@ def marks(github, workflow, kind):
 
 def resume(workflow, requester, tick):
     """The requester asks again and says to resume; the scheduled function takes the run up."""
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "awaiting_consent"
-    assert workflow.handle(RESUME, requester).code == "queued"
+    assert work_on(workflow, requester).code == "awaiting_consent"
+    assert go_on(workflow, requester).code == "queued"
     tick()
 
 

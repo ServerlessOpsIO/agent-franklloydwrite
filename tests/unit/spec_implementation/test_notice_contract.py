@@ -13,8 +13,8 @@ from common.spec_implementation import notices as ledger
 from common.spec_implementation import journal as journals
 from common.spec_implementation.notices import (DELIVERED, EXHAUSTED, PENDING, SENDING, SUPERSEDED, UNCERTAIN,
                                                 UNDELIVERED, Outcome)
-from conftest import (ISSUE, ISSUE_REQUEST, RESUME, REVIEWER, SLUG, blocked, complete, correct, first_group, head_of,
-                      kinds, marks, restarted, second_group, send, taken, the_run)
+from conftest import (ISSUE, REVIEWER, SLUG, blocked, complete, correct, first_group, go_on, head_of, kinds, marks,
+                      restarted, second_group, send, taken, the_run, work_on)
 
 WHERE = {"kind": "slack", "channel": "C1", "thread": "111.222"}
 LOST = Outcome(UNDELIVERED, "not_reached")
@@ -563,13 +563,13 @@ def finish(workflow, github, look):
 
 
 def test_a_place_in_the_queue_is_not_a_start(workflow, slack, requester):
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(workflow, requester).code == "queued"
     assert slack.sent == [] and the_run(workflow).notices == [] and the_run(workflow).milestones == {}
 
 
 def test_the_issue_has_the_start_before_slack_does_and_both_before_the_work_begins(
         workflow, slack, github, requester, tick, order):
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     assert order == ["issue", "slack:started", "launch"]
     [(to, _, detail)] = slack.sent
@@ -581,7 +581,7 @@ def test_the_issue_has_the_start_before_slack_does_and_both_before_the_work_begi
 def test_a_start_the_issue_does_not_have_is_told_nowhere_and_nothing_is_launched(
         workflow, slack, github, requester, tick, order):
     github.fail(on=f"GET /repos/{SLUG}/issues/comments/", status=404)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     run = the_run(workflow)
     assert run.state == BLOCKED and (run.blocker["step"], run.blocker["reason"]) == ("start_comment", "unconfirmed")
@@ -591,7 +591,7 @@ def test_a_start_the_issue_does_not_have_is_told_nowhere_and_nothing_is_launched
 def test_a_start_that_cannot_be_read_back_just_now_waits_and_goes_on_later(
         workflow, slack, github, requester, tick, look, order):
     github.fail(on=f"GET /repos/{SLUG}/issues/comments/", status=503)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     assert the_run(workflow).state == QUEUED and order == ["issue"]
     look()
@@ -601,7 +601,7 @@ def test_a_start_that_cannot_be_read_back_just_now_waits_and_goes_on_later(
 def test_one_that_did_not_arrive_is_tried_twice_more_while_the_work_goes_on(
         workflow, slack, github, requester, tick, look, clock):
     slack.will("started", LOST, LOST, LOST, LOST)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     run = the_run(workflow)
     assert run.state == IMPLEMENTING and len(workflow.runner.launched) == 1
@@ -617,7 +617,7 @@ def test_one_that_did_not_arrive_is_tried_twice_more_while_the_work_goes_on(
 
 def test_a_retry_that_arrives_is_the_last(workflow, slack, github, requester, tick, look):
     slack.will("started", LOST)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     for _ in range(3):
         look()
@@ -628,7 +628,7 @@ def test_a_retry_that_arrives_is_the_last(workflow, slack, github, requester, ti
 def test_one_that_may_have_arrived_is_not_sent_again_and_holds_nothing_up(
         workflow, slack, github, requester, tick, look):
     slack.will("started", UNKNOWN)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     [held] = kept(workflow, "started")
     assert the_run(workflow).state == IMPLEMENTING and (held["state"], held["receipt"]) == (UNCERTAIN, None)
@@ -639,7 +639,7 @@ def test_one_that_may_have_arrived_is_not_sent_again_and_holds_nothing_up(
 def test_a_retry_that_is_still_owed_when_the_pull_request_opens_is_made_before_it_is_ready(
         workflow, slack, github, requester, tick, look):
     slack.will("started", LOST)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     finish(workflow, github, look)
     assert slack.of("started", "pr_opened", "ready") == ["started", "pr_opened", "started", "ready"]
@@ -647,7 +647,7 @@ def test_a_retry_that_is_still_owed_when_the_pull_request_opens_is_made_before_i
 
 def test_one_that_was_not_sent_is_given_up_when_the_work_stops(workflow, slack, github, requester, tick, look):
     slack.will("started", LOST)
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     workflow.runner.invoke()
     send(workflow.runner, blocked("validate", "tests_failed"))
@@ -662,7 +662,7 @@ def test_one_that_was_not_sent_is_given_up_when_the_work_stops(workflow, slack, 
     ("before the launch", 1, DELIVERED)])
 def test_a_worker_that_dies_at_the_start_repeats_nothing(
         workflow, slack, github, requester, tick, look, monkeypatch, where, sent, ends):
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
 
     def die(*_, **__):
         raise Gone()
@@ -687,14 +687,14 @@ def test_a_worker_that_dies_at_the_start_repeats_nothing(
 
 
 def stop_and_resume(workflow, requester):
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "awaiting_consent"
-    outcome = workflow.handle(RESUME, requester)
+    assert work_on(workflow, requester).code == "awaiting_consent"
+    outcome = go_on(workflow, requester)
     assert outcome.code == "queued"
     return outcome
 
 
 def test_going_on_with_the_same_work_is_not_another_start(workflow, slack, github, requester, tick):
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     workflow.runner.invoke()
     send(workflow.runner, blocked("validate", "tests_failed"))
@@ -706,17 +706,17 @@ def test_going_on_with_the_same_work_is_not_another_start(workflow, slack, githu
 
 def test_a_new_generation_is_a_start_of_its_own(workflow, slack, github, requester, tick):
     workflow.runner.cannot = "no_namespaces"  # it stops before anything is made
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     workflow.runner.cannot = None
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(workflow, requester).code == "queued"
     tick()
     assert the_run(workflow).generation == 2 and slack.of("started", "blocked") == ["blocked", "started"]
     assert [held["id"] for held in kept(workflow, "started")] == ["started:2:start"]
 
 
 def test_a_run_from_before_there_were_such_notices_is_told_of_no_start_now(workflow, slack, github, requester, tick):
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     workflow.runner.invoke()
     send(workflow.runner, blocked("validate", "tests_failed"))
@@ -731,7 +731,7 @@ def test_a_run_from_before_there_were_such_notices_is_told_of_no_start_now(workf
 
 def test_work_that_only_needs_its_pull_request_has_its_start_on_the_issue_first(
         workflow, slack, github, requester, tick, order):
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     workflow.runner.invoke()
     github.fail(on=f"POST /repos/{SLUG}/pulls", status=403)

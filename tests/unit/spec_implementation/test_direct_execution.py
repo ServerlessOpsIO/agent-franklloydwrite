@@ -19,7 +19,7 @@ import mediation
 import sandbox
 from common.spec_implementation import BLOCKED, IMPLEMENTING, WATCHING, Blocked, logs
 from common.spec_implementation.start import NoRoom, able
-from conftest import ISSUE_REQUEST, SLUG, head_of, marked, the_run, TASKS_MD
+from conftest import SLUG, TASKS_MD, head_of, marked, the_run, work_on
 from fake_anthropic import FakeAnthropic
 from real_sandbox import real
 
@@ -92,7 +92,7 @@ def over(executor, workflow):
 
 @pytest.fixture
 def queued(workflow, direct, requester):
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(workflow, requester).code == "queued"
     return direct
 
 
@@ -279,7 +279,7 @@ def test_the_skill_s_session_in_the_real_sandbox(workflow, requester, tick, gith
     monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
     executor = workflow.executor = direct_execution.Executor("claude-test-model", lambda: KEY, App(), beat=1)
     executor.workflow = workflow
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(workflow, requester).code == "queued"
     try:
         tick()
         assert executor.wait(90)
