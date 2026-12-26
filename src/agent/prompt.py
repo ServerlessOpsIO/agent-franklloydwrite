@@ -18,8 +18,9 @@ They reach the model by three routes:
   a tool call that changes it, so it always matches the record. It is added to
   the conversation and never rewritten, so what came before stays cached.
 
-An agent may have no skills. It is then told its persona and nothing of
-sessions.
+An agent may have no skills that lead a session. It is then told its persona
+and nothing of sessions. A skill that does something else (see loader.py)
+adds what it needs told to the context, and nothing to the system prompt.
 """
 
 import re
@@ -75,7 +76,7 @@ def build_system_prompt(skills=None, extensions=()):
 
 
 def turn_context(record, repositories=None, thread_ends_at=None, warn_end=False, skills=None,
-                 extensions=()):
+                 extensions=(), actions=()):
     """Return what the model is told of the conversation as it stands, or "" for nothing.
 
     A pure function of its arguments, so that it can be called whenever the
@@ -85,12 +86,14 @@ def turn_context(record, repositories=None, thread_ends_at=None, warn_end=False,
     instructions come from and the guidance for the current stage. Without, it
     is only what is still true of a conversation: the repositories read in it
     and when its thread ends.
+
+    actions are the sections of what is not a session, each as it is.
     """
     skills = loader.SKILLS if skills is None else skills
     if not skills:
         about = [line for line in summarise(None, repositories, thread_ends_at).splitlines()
                  if line != NO_SESSION]
-        return "# THIS CONVERSATION\n\n" + "\n".join(about) if about else ""
+        return "\n\n".join((["# THIS CONVERSATION\n\n" + "\n".join(about)] if about else []) + list(actions))
     told = [summarise(record, repositories, thread_ends_at, warn_end)]
     told += [line for extension in extensions for line in extension.lines(record)]
     skill = skills.get(record["skill"]) if record else None
@@ -99,7 +102,7 @@ def turn_context(record, repositories=None, thread_ends_at=None, warn_end=False,
             f"The session follows the skill {skill.qualified_name}. If its instructions are not "
             "already in this conversation, take the skill up with the Skill tool before you reply."
         )
-    parts = ["# SESSION RECORD\n\n" + "\n".join(told)]
+    parts = [*actions, "# SESSION RECORD\n\n" + "\n".join(told)]
     if skill and record["stage"] in skill.stages:
         parts.append(f"# CURRENT STAGE: {record['stage']}\n\n{skill.reference(record['stage'])}")
     return "\n\n".join(parts)

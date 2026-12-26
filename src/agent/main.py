@@ -10,6 +10,10 @@ What the model is told of the session record is given with each message and
 again after a tool call that changes it, and a call to a tool that is not on
 offer for the record as it stands is refused before it runs.
 
+A request to implement a GitHub issue is a message like any other: the model
+reads it and hands the issue over (implementing.py). What the implementation
+workflow then answers is the whole reply.
+
 Prompt text, reply text, people's names, tool arguments and documents are never
 logged.
 """
@@ -41,12 +45,14 @@ from starlette.responses import JSONResponse
 
 import direct_execution
 import implementation
+import implementing
 import loader
 import memory
 import prompt as prompts
 from common.session import record as rec
 from common.session import tools as session_tools
 from common.session.tools import CHANNEL_THREAD, DIRECT_MESSAGE, Turn
+from common.spec_implementation import enabled as implementation_enabled
 from common.spec_implementation import wakeup
 
 
@@ -210,7 +216,7 @@ def _sdk_wrote(line):
     logger.debug("sdk: %s", line)
 
 
-def build_options(turn, tools, extensions, hooks, store=None, conversation=None):
+def build_options(turn, tools, extensions, hooks, store=None, conversation=None, actions=()):
     """Return the SDK's options for one request.
 
     The model is given the agent's own tools and the tool that takes up a
@@ -219,16 +225,18 @@ def build_options(turn, tools, extensions, hooks, store=None, conversation=None)
 
     store keeps the conversation off this machine. conversation is the SDK's
     name for the conversation to carry on; without one a new one is begun.
+    actions are the skills on offer besides those that lead a session.
     """
     skills = turn.skills
+    offered = [*skills.values(), *actions]
     options = ClaudeAgentOptions(
         model=MODEL_ID,
         system_prompt=prompts.build_system_prompt(skills, extensions),
-        tools=["Skill"] if skills else [],
-        skills=[skill.qualified_name for skill in skills.values()],
+        tools=["Skill"] if offered else [],
+        skills=[skill.qualified_name for skill in offered],
         # A skills folder and the manifest beside it are a plugin: see loader.py.
         plugins=[{"type": "local", "path": str(path)}
-                 for path in sorted({skill.path.parent.parent for skill in skills.values()})],
+                 for path in sorted({skill.path.parent.parent for skill in offered})],
         mcp_servers=session_tools.servers(turn, tools),
         allowed_tools=session_tools.all_names(turn, tools),
         permission_mode="dontAsk",
@@ -336,8 +344,12 @@ def _context(hook, text):
     return {"hookSpecificOutput": {"hookEventName": hook, "additionalContext": text}}
 
 
-async def _answer(state, store, payload, prompt, log, now):
-    """Run one message through the agent. Return (kind, text, documents)."""
+async def _answer(state, store, payload, prompt, log, now, asked=None):
+    """Run one message through the agent. Return (kind, text, documents).
+
+    asked is what the implementation skill needs for this message, or None
+    where it is not offered (see implementing.py).
+    """
     speaker = clean_name(payload.get("speakerName"))
     conversation_type = payload.get("conversationType")
     if conversation_type != CHANNEL_THREAD:
@@ -376,6 +388,8 @@ async def _answer(state, store, payload, prompt, log, now):
     extra = dict(OWN_TOOLS)
     for extension in extensions:
         extra.update(extension.tools())
+    actions = asked.tools() if asked else {}
+    extra.update(actions)
     tools = session_tools.make_tools(turn, extra=extra)
 
     told = None  # What the model was last told of the record, in this request.
@@ -383,7 +397,7 @@ async def _answer(state, store, payload, prompt, log, now):
     def context():
         return prompts.turn_context(
             rec.load(state, loader.SKILLS), rec.load_repositories(state), ends_text, warn_end,
-            skills=loader.SKILLS, extensions=extensions)
+            skills=loader.SKILLS, extensions=extensions, actions=[asked.context()] if asked else ())
 
     async def with_the_message(hook_input, tool_use_id, hook_context):
         """Give the model the record as it stands, with each message a person sends."""
@@ -396,7 +410,7 @@ async def _answer(state, store, payload, prompt, log, now):
     async def before_a_tool(hook_input, tool_use_id, hook_context):
         """Refuse a call to a tool that is not on offer for the record as it stands."""
         current = rec.load(state, loader.SKILLS)
-        always = tuple(OWN_TOOLS) + tuple(
+        always = tuple(OWN_TOOLS) + tuple(actions) + tuple(
             name for extension in extensions for name in extension.offered(current))
         if session_tools.allowed(hook_input["tool_name"], tools, current, always):
             return {}
@@ -423,16 +437,19 @@ async def _answer(state, store, payload, prompt, log, now):
     if conversation and store and await store.load(
             {"project_key": project_key_for_directory(AGENT_DIR), "session_id": conversation}) is None:
         conversation = None  # Its lines have expired. The record, if any, carries the session on.
-    options = build_options(turn, tools, extensions, hooks, store, conversation)
+    options = build_options(turn, tools, extensions, hooks, store, conversation,
+                            actions=asked.skills if asked else ())
 
     exchange = Exchange()
     async with ClaudeSDKClient(options) as client:
         text = await _say(client, prompts.user_message(prompt, speaker, quiet_allowed), exchange)
-        if prompts.is_quiet(text) and not quiet_allowed:
+        if prompts.is_quiet(text) and not quiet_allowed and not (asked and asked.settled):
             text = await _say(client, prompts.REPLY_REQUIRED_NUDGE, exchange)
             if prompts.is_quiet(text):
                 raise QuietWhenAReplyWasRequired()
 
+    if asked and asked.fault is not None:
+        raise asked.fault  # so that nothing is kept of a message whose handling failed
     rec.end_message(state)
     # A conversation that could not all be written down is not carried on: the
     # next message begins a new one, and the record carries the session over.
@@ -452,6 +469,8 @@ async def _answer(state, store, payload, prompt, log, now):
     if not exchange.transcript_kept:
         log["transcriptKept"] = False
 
+    if asked and asked.settled:
+        return "answer", text, []  # which is not sent: see invoke
     if prompts.is_quiet(text):
         return "no_reply", "", []
     text = prompts.without_marker(text)
@@ -460,7 +479,7 @@ async def _answer(state, store, payload, prompt, log, now):
     return "answer", text, turn.documents
 
 
-async def _handle(session_id, actor_id, payload, prompt, log, now):
+async def _handle(session_id, actor_id, payload, prompt, log, now, asking):
     """Answer one message with what the conversation has kept, and keep what it leads to.
 
     With MEMORY_ID set, the agent's state, which holds the session record, and
@@ -469,15 +488,45 @@ async def _handle(session_id, actor_id, payload, prompt, log, now):
     been answered, so a message whose handling fails leaves the record as it
     was, and what it left in the conversation is dropped when the conversation
     is next read. Without MEMORY_ID, the agent starts empty.
+
+    asking(state) returns what the implementation skill needs, or None.
     """
     if not (MEMORY_ID and session_id):
-        return await _answer(memory.State(), None, payload, prompt, log, now)
+        state = memory.State()
+        return await _answer(state, None, payload, prompt, log, now, await asyncio.to_thread(asking, state))
     kept = memory.Conversation(MEMORY_ID, actor_id, session_id)
     state = await asyncio.to_thread(kept.load_state)
+    asked = await asyncio.to_thread(asking, state)
     store = memory.Transcript(kept, state.get(KEY_CONVERSATION_END))
-    reply = await _answer(state, store, payload, prompt, log, now)
+    reply = await _answer(state, store, payload, prompt, log, now, asked)
     await asyncio.to_thread(kept.save_state, state)
     return reply
+
+
+async def _handle_or_implement(session_id, actor_id, payload, prompt, log, now):
+    """Answer one message. When the implementation workflow answered it, that text is the whole reply.
+
+    That holds whatever the model says after it, and when the model, or keeping
+    the conversation, then fails: what the workflow did is done, and is told.
+    """
+    asked = None
+
+    def asking(state):
+        nonlocal asked
+        if implementation_enabled():
+            asked = implementing.Implementing(payload, session_id, state, GITHUB_ORG)
+        return asked
+
+    try:
+        reply = await _handle(session_id, actor_id, payload, prompt, log, now, asking)
+    except Exception as error:
+        if asked is None or asked.reply is None:
+            raise
+        log["afterwards"] = type(error).__name__
+        log.update(getattr(error, "log", {}))
+    finally:
+        log.update(asked.log() if asked else {})
+    return ("answer", asked.reply, None) if asked and asked.reply is not None else reply
 
 
 def _model_key():
@@ -555,14 +604,7 @@ async def invoke(payload, context):
     record["modelId"] = MODEL_ID
     try:
         now = datetime.datetime.now(datetime.timezone.utc)
-        # A request for the spec implementation workflow, or a confirmation it
-        # asked for, is answered by the workflow and is never put to the model.
-        routed = await asyncio.to_thread(implementation.route, payload, session_id)
-        if routed is not None:
-            record["route"], record["outcome"] = implementation.ROUTE, routed[0]
-            kind, text, documents = "answer", routed[1], None
-        else:
-            kind, text, documents = await _handle(session_id, actor_id, payload, prompt, record, now)
+        kind, text, documents = await _handle_or_implement(session_id, actor_id, payload, prompt, record, now)
     except Exception as error:  # Any failure becomes a generic reply; detail goes to the log.
         record["kind"] = "error"
         record["errorType"] = type(error).__name__

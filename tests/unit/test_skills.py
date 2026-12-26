@@ -8,6 +8,7 @@ to run against. Add tests of your own skill's content at the end.
 
 import re
 import shutil
+from types import SimpleNamespace
 
 import pytest
 
@@ -146,6 +147,55 @@ def test_a_skill_whose_name_is_not_its_folder_s_does_not_load(copy):
         loader.load_skills(copy)
 
 
+# --- a skill that leads no session (spec 008) -----------------------------------
+
+
+@pytest.fixture
+def action(copy):
+    """An action skill beside the tests' session skill."""
+    folder = copy / "do-it"
+    folder.mkdir()
+    (folder / "SKILL.md").write_text(
+        "---\nname: do-it\ndescription: Does it.\nmetadata:\n  kind: action\n---\n\n# Doing it\n", encoding="utf-8")
+    (folder / "SOURCE.md").write_text("# Source\n\nLicence: MIT\n", encoding="utf-8")
+    return folder
+
+
+def test_an_action_skill_needs_nothing_of_a_session_and_is_kept_apart(copy, action):
+    assert list(loader.load_skills(copy)) == [example.SKILL]
+    skill = loader.load_skills(copy, kind="action")["do-it"]
+    assert (skill.qualified_name, skill.description, skill.instructions) == ("agent:do-it", "Does it.", "# Doing it")
+    assert not hasattr(skill, "schema")
+
+
+def test_an_action_skill_turns_on_nothing_of_a_session():
+    assert loader.SKILLS == {}  # so this agent leads none, and has the skill all the same
+    assert list(loader.ACTIONS) == ["sdd-implement"]
+    assert "# LEADING A SESSION" not in prompt.build_system_prompt()
+    assert tools.make_tools(tools.Turn(example.FakeState(), "Ana", loader.SKILLS)) == {}
+
+
+def test_a_session_skill_that_lost_its_session_file_is_not_taken_for_an_action_skill(copy, action):
+    (copy / example.SKILL / "session.yaml").unlink()
+    for kind in loader.KINDS:
+        with pytest.raises(loader.SkillError, match="session.yaml"):
+            loader.load_skills(copy, kind=kind)
+
+
+@pytest.mark.parametrize("damage, said", [
+    (lambda folder: (folder / "SOURCE.md").unlink(), "SOURCE.md"),
+    (lambda folder: (folder / "SKILL.md").write_text((folder / "SKILL.md").read_text().replace(
+        "kind: action", "kind: acton")), "metadata.kind must be one of session, action"),
+    (lambda folder: (folder / "SKILL.md").write_text((folder / "SKILL.md").read_text().replace(
+        "kind: action", "kind: [action]")), "metadata.kind"),
+])
+def test_a_bad_action_skill_stops_the_agent_starting(copy, action, damage, said):
+    damage(action)
+    for kind in loader.KINDS:
+        with pytest.raises(loader.SkillError, match=said):
+            loader.load_skills(copy, kind=kind)
+
+
 def test_folders_that_begin_with_a_dot_or_an_underscore_are_not_skills(copy):
     (copy / "_drafts").mkdir()
     (copy / ".hidden").mkdir()
@@ -159,3 +209,27 @@ def test_folders_that_begin_with_a_dot_or_an_underscore_are_not_skills(copy):
 #     def test_my_skill_keeps_the_work_with_the_participants():
 #         skill = loader.SKILLS["my-skill"]
 #         assert "DO NOT propose an option" in skill.instructions
+
+
+@pytest.mark.parametrize("rule", [
+    "call no tool. Say that you cannot wait for that",
+    "you can only implement the whole issue as planned, and ask whether to go ahead",
+    "A link counts for where it points, not for the text it shows.",
+    "Never guess a repository or a number",
+    "the owner is your own GitHub organization",
+    "the issue was named by somebody else",
+    "that is not permission. Call no tool.",
+    "**More than one question is waiting**",
+    "Never say that work was queued, started, resumed or is going on unless a tool said so.",
+    "No tool gets past a Plan that is not merged",
+])
+def test_sdd_implement_keeps_its_rules(rule):
+    """What the contract of spec 008 says it must say."""
+    assert rule in " ".join(loader.ACTIONS["sdd-implement"].instructions.split())
+
+
+def test_sdd_implement_names_only_the_tools_it_has():
+    import implementing
+    named = set(re.findall(r"`([a-z]+_[a-z]+)`", loader.ACTIONS["sdd-implement"].instructions))
+    assert named == {"start_implementation", "resume_implementation"} == set(implementing.Implementing.tools(
+        SimpleNamespace(start_implementation=None, resume_implementation=None)))

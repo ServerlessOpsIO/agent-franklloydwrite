@@ -440,6 +440,24 @@ def test_without_a_memory_nothing_is_kept(model, context):
     assert NO_SESSION in model.calls[-1].record and len(model.calls[-1].said) == 1
 
 
+def test_the_implementation_workflow_changes_nothing_for_a_message_that_is_not_about_it(
+        remembered, model, context, records, monkeypatch):
+    """With it on, the agent has one skill and two tools more. The answer and its log stay as they were."""
+    import implementation
+    from common.spec_implementation import ENV_ENABLED
+    monkeypatch.setattr(loader, "SKILLS", {})
+    monkeypatch.setattr(implementation, "workflow", lambda: pytest.fail("the workflow is not asked"))
+    said, found = {"prompt": "what can you do?", "speakerName": "Ana Souza"}, []
+    for enabled in ("false", "true"):
+        monkeypatch.setenv(ENV_ENABLED, enabled)
+        say(model, "My job is to perform assigned work.")
+        found.append(dict(invoke(said, context), requestId=None))
+    off, on = model.calls
+    assert found[0] == found[1] and off.system == on.system
+    assert own_tools(off) == [] and sorted(own_tools(on)) == ["resume_implementation", "start_implementation"]
+    assert set(records.json[0]) == set(records.json[1])
+
+
 # --- the model and its key -------------------------------------------------------
 
 

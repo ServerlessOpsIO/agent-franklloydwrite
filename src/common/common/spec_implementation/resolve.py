@@ -61,6 +61,7 @@ from common.spec_implementation.journal import MARK
 MAIN = "main"
 SPECS = "specs"
 MAX_SPECS = 300
+MAX_ISSUE = 9_999_999_999
 CATALOG_ISSUE = "serverlessops.io/spec-issue"
 PROCESS_BRANCHES = ("spec/", "plan/")  # where a spec and its Plan are written, one spec at a time
 
@@ -200,6 +201,15 @@ class RelatedIssue:
 class Target:
     spec: RepositorySpec
     issue: RelatedIssue
+
+
+def named(owner, repo, issue_number):
+    """Return the Request for one issue, or raise Invalid when no issue could be called that."""
+    if not (isinstance(owner, str) and re.fullmatch(_OWNER, owner)
+            and isinstance(repo, str) and re.fullmatch(_REPO, repo) and repo not in (".", "..")
+            and type(issue_number) is int and 1 <= issue_number <= MAX_ISSUE):
+        raise Invalid()
+    return Request(owner, repo, issue_number=issue_number)
 
 
 # --- reading what was written -------------------------------------------------

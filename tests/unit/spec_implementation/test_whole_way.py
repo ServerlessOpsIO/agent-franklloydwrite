@@ -14,12 +14,13 @@ from types import SimpleNamespace
 import pytest
 
 import implementation
+import implementing
 import main
 import common.spec_implementation as si
 from common.spec_implementation import github as transport
 from common.spec_implementation import identity, state, wakeup
 from common.spec_implementation.notices import DELIVERED, EXHAUSTED, UNCERTAIN, UNDELIVERED, Outcome
-from conftest import (ISSUE, ISSUE_REQUEST, REVIEWER, SLUG, blocked, complete, correct,
+from conftest import (ISSUE, ISSUE_REQUEST, ORG, REPO, REVIEWER, SLUG, blocked, complete, correct,
                       first_group, head_of, second_group, send, taken, the_run)
 
 INGRESS, WAKE = b"an-ingress-secret-of-at-least-32-bytes", b"a-wake-up-secret-of-at-least-32-bytes"
@@ -111,9 +112,18 @@ def wake(deployed, clock):
     return fire
 
 
-def ask(clock, said=ISSUE_REQUEST):
-    return call({"prompt": said, identity.FIELD: identity.sign(
-        INGRESS, "slack:T1:U1", REPLY, SESSION, clock(), said=said)}, SESSION)["text"]
+@pytest.fixture
+def ask(api, clock, monkeypatch):
+    """Send a message in Slack. The model takes the skill up and hands over the issue, or the question's answer."""
+    monkeypatch.setattr(implementing.time, "time", clock)
+    monkeypatch.setattr(main, "GITHUB_ORG", ORG)
+
+    def send(said=ISSUE_REQUEST, tool="start_implementation", number=ISSUE):
+        api.script[:] = [[("Skill", {"skill": "agent:sdd-implement"})],
+                         [(tool, {"owner": ORG, "repo": REPO, "issue_number": number})], "Which issue?"]
+        return call({"prompt": said, identity.FIELD: identity.sign(
+            INGRESS, "slack:T1:U1", REPLY, SESSION, clock(), said=said)}, SESSION)["text"]
+    return send
 
 
 def seen(told):
@@ -131,9 +141,9 @@ def seen(told):
     return words
 
 
-def test_one_request_becomes_one_pull_request_reported_ready_in_both_places(deployed, story, github, clock, wake):
+def test_one_request_becomes_one_pull_request_reported_ready_in_both_places(deployed, story, github, clock, wake, ask):
     github.require("build")
-    assert "queued" in ask(clock) and story.told == [], "a conversation writes nothing"
+    assert "queued" in ask() and story.told == [], "a conversation writes nothing"
     wake()
     # The issue says so first, then Slack, where it was asked. Nobody had to ask again.
     assert seen(story.told) == ["branch", f"issue:{START}", "slack:started"]
@@ -158,16 +168,16 @@ def test_one_request_becomes_one_pull_request_reported_ready_in_both_places(depl
 
     # Asked for again, it is the same work: nothing is started, said on the issue or opened a second time.
     before = len(story.told)
-    assert "already under way" in ask(clock)
+    assert "already under way" in ask()
     for _ in range(3):
         wake()
     assert len(story.told) == before and len(github.open_pulls()) == 1 and len(deployed.runner.launched) == 1
 
 
 def test_a_correction_takes_it_back_and_renews_it_and_a_lost_message_repeats_nothing_else(
-        deployed, story, github, clock, wake):
+        deployed, story, github, clock, wake, ask):
     github.require("build")
-    ask(clock)
+    ask()
     wake()
     assert taken(deployed.runner.invoke())
     send(deployed.runner, first_group(), second_group(), complete())
@@ -195,8 +205,8 @@ def test_a_correction_takes_it_back_and_renews_it_and_a_lost_message_repeats_not
     assert the_run(deployed).watch["ready_head"] == head_of(github)
 
 
-def test_work_that_stops_says_where_and_why_and_claims_nothing(deployed, story, github, clock, wake):
-    ask(clock)
+def test_work_that_stops_says_where_and_why_and_claims_nothing(deployed, story, github, clock, wake, ask):
+    ask()
     wake()
     assert taken(deployed.runner.invoke())
     send(deployed.runner, first_group(), blocked("validate", "tests_failed"))
@@ -209,39 +219,39 @@ def test_work_that_stops_says_where_and_why_and_claims_nothing(deployed, story, 
 
 
 def test_where_an_attempt_cannot_be_kept_apart_nothing_is_written_and_the_requester_is_told(
-        deployed, story, github, clock, wake):
+        deployed, story, github, clock, wake, ask):
     deployed.runner.cannot = "not_available"
-    ask(clock)
+    ask()
     wake()
     wake()
     assert seen(story.told) == ["slack:blocked"] and "cannot be kept apart" in story.told[0][1]
     assert deployed.runner.launched == [] and github.writes() == []
 
 
-def test_only_an_answer_that_leaves_something_to_do_asks_for_it_to_be_done_now(deployed, github, clock, monkeypatch):
+def test_only_an_answer_that_leaves_something_to_do_asks_for_it_to_be_done_now(deployed, github, clock, monkeypatch, ask):
     from common.spec_implementation import nudge
     said = []
     monkeypatch.setattr(nudge, "send", lambda: said.append(the_run(deployed).state))
-    ask(clock, "Please work on")            # names no issue
+    ask("Please work on")                   # names no issue
     assert said == []
-    ask(clock)
+    ask()
     assert said == [si.QUEUED], "it is said once the run is on record, not before"
-    assert "already under way" in ask(clock) and len(said) == 1
+    assert "already under way" in ask() and len(said) == 1
 
 
-def test_a_request_is_begun_without_the_schedule(deployed, story, clock, wake, monkeypatch):
+def test_a_request_is_begun_without_the_schedule(deployed, story, clock, wake, monkeypatch, ask):
     from common.spec_implementation import nudge
     monkeypatch.setattr(nudge, "send", lambda: wake(seconds=0))  # as the rule and the function do with it
-    ask(clock)
+    ask()
     assert len(deployed.runner.launched) == 1 and seen(story.told) == [
         "branch", f"issue:{START}", "slack:started"]
 
 
 @pytest.mark.parametrize("setting", ["", "SomeoneElse/entirely"])
-def test_what_the_two_old_lists_say_makes_no_difference(deployed, story, github, clock, wake, monkeypatch, setting):
+def test_what_the_two_old_lists_say_makes_no_difference(deployed, story, github, clock, wake, monkeypatch, setting, ask):
     monkeypatch.setenv("SPEC_IMPLEMENTATION_REPOSITORIES", setting)
     monkeypatch.setenv("SPEC_IMPLEMENTATION_PRINCIPALS", setting)
-    ask(clock)
+    ask()
     wake()
     assert taken(deployed.runner.invoke())
     send(deployed.runner, first_group(), second_group(), complete())
@@ -251,7 +261,7 @@ def test_what_the_two_old_lists_say_makes_no_difference(deployed, story, github,
 
 @pytest.mark.parametrize("ends", [Outcome(UNDELIVERED, "not_reached"), Outcome(UNCERTAIN, "no_answer")])
 def test_work_is_done_and_reported_whatever_becomes_of_the_message_that_it_started(
-        deployed, story, github, clock, wake, monkeypatch, ends):
+        deployed, story, github, clock, wake, monkeypatch, ends, ask):
     from common.slack import implementation_notices
     arrive = deployed.slack
 
@@ -259,7 +269,7 @@ def test_work_is_done_and_reported_whatever_becomes_of_the_message_that_it_start
         told = arrive(channel, thread, text)
         return ends if "has started" in text else told
     monkeypatch.setattr(implementation_notices, "post", post)
-    ask(clock)
+    ask()
     wake()
     assert taken(deployed.runner.invoke())
     for _ in range(4):
