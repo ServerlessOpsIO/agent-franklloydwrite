@@ -43,3 +43,29 @@ Every test that was removed, and every expected result that was changed. A test 
 | `test_wakeup_contract.py` | The stand-in for a conversation replaces `main._handle` instead of `implementation.route`. The results are the same. | `route` is gone. | FR-001 |
 | `test_prompt.py`: `How development work is done` | Three phrases name `sdd-implement` and the workflow instead of `/speckit-implement`. New phrases are added. | The persona is about the skill the agent has. | FR-001, FR-010 |
 | `handlers/AnswerSlackMessage/test_function.py` | The old override sentence is replaced by a plain yes in a list of examples. | The sentence means nothing any more. | FR-011 |
+| `test_issue_candidates.py` | Removed, all 21 tests. What names an issue is now in `test_own_words.py` (89 cases, among them the same presentations, addresses that are something else, labels, and longer names and numbers) and every accepted form is in `data/requests/clear.yaml`. | It tested the text parser, which is gone. Three things it refused now count when the person wrote them: an address with no `https://` or with `http://`, `issue 42 in <owner>/<repo>`, and a left-out owner, which is this deployment's own. | FR-002, FR-006, FR-013 |
+| `test_route.py`: the tests of its own names that are no longer there, such as `test_each_way_of_writing_an_issue_…`, `test_what_is_acted_on_is_what_the_sender_wrote_…`, `test_an_assertion_for_another_conversation_…` | Part of the rewrite above. The same cases are in `test_a_caller_who_cannot_be_verified_…`, `test_an_issue_the_sender_did_not_name_…`, `test_what_others_wrote_never_supplies_the_issue`, `test_what_slack_attached_…`, `test_with_the_workflow_off_…` and `test_a_message_the_model_calls_no_tool_for_…`. | As above. | FR-001, FR-007 |
+| `test_entry_contract.py`: `test_a_refused_step_stops_the_start_and_is_reported_with_what_was_confirmed`; `test_wording.py`: `test_a_stop_names_the_step_the_reason_and_how_to_go_on_…` | The notice says "ask me for issue #7 again" instead of giving a sentence to type. When it is sent and what it reports are the same. | No sentence has to be typed any more. | FR-013 |
+
+**How this was checked (T033).** Every test function in `tests/unit` was compared by a script with the one at `4544ff0`. There were 1,448 and there are 1,481. Each one that is gone, or whose body differs, has a row above, except about 75 that differ only in how they make their request: `workflow.handle("<text>", requester)` became a call with an owner, a repository and a number. The script replaced that call and found nothing else changed in them.
+
+## The existing specs and their issues (T034, SC-007)
+
+`resolve.resolve` was run for every spec on `main` in both repositories, on 26 December 2026, with requests that can only read. The time is for one look at one issue.
+
+| Repository | Issue | Spec found | Seconds | Reads |
+|---|---|---|---|---|
+| `agent-franklloydwrite` | #3 | `specs/001-delegated-dev-persona` | 8.6 | 27 |
+| `agent-franklloydwrite` | #7 | **none: a conflict of issues #7 and #10** | 8.8 | 27 |
+| `agent-franklloydwrite` | #12 | `specs/003-rename-franklloydwrite` | 9.3 | 27 |
+| `agent-franklloydwrite` | #17 | `specs/004-github-issue-link-handling` | 8.8 | 27 |
+| `agent-franklloydwrite` | #22 | `specs/005-single-github-app` | 8.9 | 27 |
+| `agent-franklloydwrite` | #26 | `specs/006-agentcore-direct-implementation` | 9.3 | 29 |
+| `agent-franklloydwrite` | #32 | `specs/007-use-github-app-access` | 8.6 | 27 |
+| `agent-franklloydwrite` | #37 | `specs/008-sdd-implement-skill` | 7.4 | 25 |
+| `agent-hldie` | #1 | `specs/001-hld-facilitator-persona` | 5.9 | 15 |
+| `agent-hldie` | #5 | `specs/002-hld-session` | 5.5 | 14 |
+
+**SC-007 is not met: eight of the nine earlier specs match, and one does not.** Issue #10 is an open research note whose text mentions `specs/002-speckit-implementation`. By source 1 of FR-012 an issue that names a spec's directory is tied to it, so the spec has two issues and the workflow stops. The rule is the same on `main` today and was not made by this feature. FR-012 and SC-007 disagree here, and that is for the owner to decide.
+
+The slowest match took 9.3 seconds.

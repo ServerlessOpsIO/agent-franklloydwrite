@@ -1,22 +1,10 @@
 """From what was asked for to one spec and one issue, or to a reason why not.
 
-A request for new work names one GitHub issue, and nothing else is taken as
-its target. It begins with `Please work on` or with `sdd-implement`, and the
-issue is found in the rest of the message, written in any of these ways:
+A request is for one GitHub issue: an owner, a repository and a number, which
+come from the agent's tool as values of their own (`named`). No message is
+read here. Whether the person named that issue themselves is own_words.py's.
 
-- a link Slack made, `<https://github.com/<owner>/<repo>/issues/<n>|shown>`.
-  Where it points is what counts. What it shows is never read, whatever it
-  looks like, and a link to anything but an issue names nothing;
-- the address itself, bare, or between angle brackets as `<...>` or as
-  `&lt;...&gt;`;
-- `<owner>/<repo>#<n>`, standing alone.
-
-The message is read here and nowhere else, and nothing is fetched to read it.
-The same issue written twice is one issue. No issue, and more than one, are
-each said so before any repository is looked at (Missing, Ambiguous). A spec's
-path in the message is not a target and changes nothing.
-
-The spec is then found from what is on record. There are four sources, and
+The spec is found from what is on record. There are four sources, and
 all of them are always looked at:
 
 - an issue names a spec by its path, `specs/<name>`, in its text or in a
@@ -43,9 +31,8 @@ what it is (Unresolved "denied"), and not as something that is missing.
 Everything is read in the selected repository, on `main`, at one commit that
 is pinned first.
 
-A confirmation (see RESUME_FORM) names the spec of a run
-that already exists. That is the one place a spec is still written by a
-person, and it starts no new work.
+A yes to going on with work that exists comes with the spec of that work too,
+and what is found has to be the same one.
 """
 
 import re
@@ -54,7 +41,6 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
-from common.spec_implementation import COMMAND
 from common.spec_implementation.github import Denied, Unavailable
 from common.spec_implementation.journal import MARK
 
@@ -72,29 +58,6 @@ EXISTING = "existing"  # no place to find it in: the spec of work that is to go 
 _OWNER = r"[A-Za-z0-9][A-Za-z0-9-]{0,38}"
 _REPO = r"[A-Za-z0-9._-]{1,100}"
 _SPEC = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
-_TARGET = rf"({_OWNER})/({_REPO}):{SPECS}/({_SPEC})"
-
-# How a request for new work begins. The phrase is read in any case; the command as it always was.
-_INTENT = re.compile(rf"(?:{COMMAND}|(?i:please\s+work\s+on))(?=\s|$)")
-
-# An issue's address, whole: https, github.com and nothing else as the host, the issue's path with
-# at most one slash after it, and a query or a fragment that are not looked at.
-_ISSUE_URL = re.compile(
-    rf"(?i:https://github\.com)/({_OWNER})/({_REPO})/issues/([1-9]\d{{0,9}})/?(?:[?#].*)?", re.DOTALL)
-# Each way a reference may be written, tried in this order at each place in the text. Whatever
-# one of them matches is used up whole: nothing inside a link or an address is read again.
-_SPAN = re.compile(
-    r"<(?P<dest>[^<>|\s]+)(?:\|(?P<label>[^<>]*))?>"
-    r"|&lt;(?P<edest>(?:(?!&lt;|&gt;)[^<>|\s])+)(?:\|(?P<elabel>(?:(?!&lt;|&gt;)[^<>])*))?&gt;"
-    r"|(?P<url>[A-Za-z][A-Za-z0-9+.-]*://[^\s<>]+)"
-    rf"|(?<![\w./:@#-])(?P<owner>{_OWNER})/(?P<repo>{_REPO})#(?P<number>[1-9]\d{{0,9}})(?![\w/#@-])")
-# What may end a sentence after a bare address, and is then not part of it.
-_CLOSING = ".,;:!?)]}'\""
-# The instruction that is consent. Anything else is not.
-RESUME_FORM = re.compile(rf"^resume the existing implementation for `?{_TARGET}`?\.?$", re.IGNORECASE)
-
-# A link as Slack writes it: <https://...> or <https://...|shown>.
-_SLACK_LINK = re.compile(r"<(https?://[^>|\s]+)(?:\|[^>]*)?>")
 
 # A spec's path in text: specs/<name>, not as the tail of some other path.
 _PATH = re.compile(rf"(?<![A-Za-z0-9_./:@-]){SPECS}/({_SPEC})")
@@ -110,45 +73,7 @@ _SEGMENT = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 
 class Invalid(Exception):
-    """What was written is not a request for one issue."""
-
-
-class Missing(Invalid):
-    """A request that names no issue."""
-
-
-class Ambiguous(Invalid):
-    """A request that names more than one issue."""
-
-
-@dataclass(frozen=True)
-class Candidate:
-    """An issue a message names. Not yet known to exist, to be an issue, or to be readable."""
-
-    owner: str
-    repo: str
-    number: int
-
-    @property
-    def key(self):
-        """What two references to the same issue have in common, however they are spelled."""
-        return (self.owner.lower(), self.repo.lower(), self.number)
-
-
-@dataclass(frozen=True)
-class Span:
-    """One reference as it was written: where, in which way, and the issue it names, if any.
-
-    destination is where a link or an address points, and label what a link
-    shows. A label is kept only to say that it was there: it is never read.
-    """
-
-    start: int
-    end: int
-    representation: str               # labeled_link, wrapped_url, bare_url or shorthand
-    destination: Optional[str] = None
-    label: Optional[str] = None
-    candidate: Optional[Candidate] = None
+    """What was given cannot be an issue."""
 
 
 class Unresolved(Exception):
@@ -210,89 +135,6 @@ def named(owner, repo, issue_number):
             and type(issue_number) is int and 1 <= issue_number <= MAX_ISSUE):
         raise Invalid()
     return Request(owner, repo, issue_number=issue_number)
-
-
-# --- reading what was written -------------------------------------------------
-
-
-def plain(text):
-    """Return a message with Slack's link markup undone and its outer space removed."""
-    return _SLACK_LINK.sub(r"\1", text or "").strip()
-
-
-def assignment(text):
-    """Return what follows the introducer of a request for new work, or None for any other message."""
-    said = (text or "").strip()
-    found = _INTENT.match(said)
-    return said[found.end():].strip() if found else None
-
-
-def is_request(text):
-    """Say whether a message is addressed to this workflow as a request, well formed or not."""
-    return assignment(text) is not None
-
-
-def _issue(owner, repo, number):
-    return None if repo in (".", "..") else Candidate(owner, repo, int(number))
-
-
-def _addressed(url):
-    """Return the issue an address is of, or None. The address is taken whole or not at all."""
-    found = _ISSUE_URL.fullmatch(url)
-    return _issue(*found.groups()) if found else None
-
-
-def spans(body):
-    """Return every reference in a request's body, in the order written."""
-    body, found = body or "", []
-    for match in _SPAN.finditer(body):
-        start, end = match.span()
-        if match.group("owner"):
-            found.append(Span(start, end, "shorthand", candidate=_issue(*match.group("owner", "repo", "number"))))
-        elif match.group("url"):
-            url = match.group("url").rstrip(_CLOSING)
-            found.append(Span(start, start + len(url), "bare_url", url, candidate=_addressed(url)))
-        else:
-            wrapped = match.group("dest") is not None
-            destination = match.group("dest" if wrapped else "edest")
-            label = match.group("label" if wrapped else "elabel")
-            found.append(Span(start, end, "wrapped_url" if label is None else "labeled_link", destination, label,
-                              _addressed(destination)))
-    return found
-
-
-def candidates(body):
-    """Return the distinct issues a request's body names, each as it was first written."""
-    found = {}
-    for span in spans(body):
-        if span.candidate is not None:
-            found.setdefault(span.candidate.key, span.candidate)
-    return list(found.values())
-
-
-def parse(text):
-    """Return the Request a message makes, for the one issue it names.
-
-    Raises Missing when it names none and Ambiguous when it names more than
-    one; Invalid when the message is no request at all.
-    """
-    body = assignment(text)
-    if body is None:
-        raise Invalid()
-    found = candidates(body)
-    if not found:
-        raise Missing()
-    if len(found) > 1:
-        raise Ambiguous()
-    return Request(found[0].owner, found[0].repo, issue_number=found[0].number)
-
-
-def confirmation(text):
-    """Return the Request a message confirms, when it is exactly that, else None."""
-    found = RESUME_FORM.match(" ".join(plain(text).split()))
-    if found and found.group(2) not in (".", ".."):
-        return Request(found.group(1), found.group(2), spec_dir=f"{SPECS}/{found.group(3)}")
-    return None
 
 
 # --- references ---------------------------------------------------------------

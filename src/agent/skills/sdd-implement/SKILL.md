@@ -23,7 +23,7 @@ You have two tools:
 ## What a request is
 
 A request is a person asking for an issue to be implemented, now and whole, in whatever words:
-"can you implement ...?", "please work on ...", "sdd-implement ...", "take issue 5 next".
+"can you implement ...?", "could you build ...", "sdd-implement ...", "take issue 5 next".
 
 These are not requests, and start nothing:
 

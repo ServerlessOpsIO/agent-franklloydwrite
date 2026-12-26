@@ -62,7 +62,7 @@ STEPS = (((branches.ACTION, branches.STEP), "branch"), ((journals.COMMENT, journ
 
 @dataclass
 class Outcome:
-    """What a request or a confirmation came to: one fixed word, what to say, and the facts behind it."""
+    """What a request or a yes came to: one fixed word, what to say, and the facts behind it."""
 
     code: str
     text: str
@@ -132,7 +132,7 @@ class Workflow:
         try:
             return self.notify(to or run.reply_context, code, dict(
                 detail, spec=wording.target(run.repository, run.spec_dir), branch=(run.branch or {}).get("name"),
-                again=wording.again(run.repository, run.issue_number)))
+                issue=run.issue_number))
         except Exception:
             return Sent(UNCERTAIN, "failed")  # its text may quote the message
 
@@ -199,7 +199,7 @@ class Workflow:
 
     @staticmethod
     def _asked_by(run, requester):
-        """Put who asks, and where to answer them, on a run's record. Only a request does this: a confirmation
+        """Put who asks, and where to answer them, on a run's record. Only a request does this: a yes
         changes neither.
 
         Who they are in Slack says nothing about who they are on GitHub. An ID

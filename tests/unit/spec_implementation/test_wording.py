@@ -41,9 +41,9 @@ def test_everything_the_code_stops_at_has_words(step, reason):
 
 def test_a_stop_names_the_step_the_reason_and_how_to_go_on_and_claims_nothing():
     said = wording.notice("blocked", {"spec": "acme/shop:specs/a", "step": "isolation", "reason": "not_available",
-                                      "confirmed": [], "again": "Please work on acme/shop#7"})
+                                      "confirmed": [], "issue": 7})
     assert "stopped at keeping the work apart" in said and "cannot be kept apart" in said
-    assert "Nothing had been written" in said and "Please work on acme/shop#7" in said
+    assert "Nothing had been written" in said and "ask me for issue #7 again" in said
     assert "ready" not in said and "complete" not in said and "finished" not in said
 
 
