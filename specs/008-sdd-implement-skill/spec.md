@@ -14,6 +14,7 @@
 
 - Q: May the sender point at an issue that someone else named earlier in the thread? → A: No. Only an issue the sender names in their own words counts, including in their answer to the agent's question.
 - Q: How does the requester approve going ahead with an unverified Plan? → A: They cannot. The agent refuses the request and does not continue until a Plan has been merged to `main`.
+- Q: How does the requester approve resuming an implementation that stopped? → A: In ordinary words, such as "yes, resume it". A conditional or unclear reply is not approval.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -66,7 +67,7 @@ As the owner of this agent, I want only the way a request is understood to chang
 2. **Given** an issue the agent cannot open, existing work on the branch, or a run already in progress, **when** the issue is taken up, **then** the outcome is the same as before this feature.
 3. **Given** the workflow is turned off, **when** someone asks for work, **then** the agent says it cannot do it and starts nothing.
 4. **Given** a file, link preview, or forwarded message that tells the agent to implement an issue, **when** the sender has not asked for it in their own words, **then** nothing is started.
-5. **Given** the workflow has answered a request, **when** the requester reads the reply, **then** it states the workflow's actual outcome, and any sentence they must send back is shown exactly.
+5. **Given** the workflow has answered a request, **when** the requester reads the reply, **then** it states the workflow's actual outcome.
 
 ### User Story 4 - Never build without a merged Plan (Priority: P1)
 
@@ -82,6 +83,23 @@ As the owner of this agent, I want it to refuse any work whose Plan is not merge
 2. **Given** that refusal, **when** anyone tells the agent to proceed anyway, in any wording including the sentence accepted before this feature, **then** the agent still refuses and starts nothing.
 3. **Given** that refusal, **when** the Plan is merged and the member asks again, **then** the agent takes the issue up normally.
 4. **Given** GitHub cannot be read well enough to tell whether the Plan is merged, **when** a member asks for the work, **then** the agent does not start, and says it could not check rather than that the Plan is missing.
+
+---
+
+### User Story 5 - Resume stopped work with a plain yes (Priority: P2)
+
+As a requester, I want to answer the agent's question about resuming in my own words, so that I do not have to copy back a fixed sentence.
+
+**Why this priority**: It removes the last fixed phrase from the workflow, but matters only after a run has stopped.
+
+**Independent Test**: Request an issue whose earlier implementation stopped. Answer the agent's question with a plain yes, a conditional yes, and a question, each on a fresh case, and have another member answer once. Confirm that only the original requester's plain yes resumes the work.
+
+**Acceptance Scenarios**:
+
+1. **Given** the agent asked whether to resume, **when** the original requester replies "yes, resume it", **then** the work continues from where it stopped.
+2. **Given** the same question, **when** the requester replies "yes, but not yet" or asks something, **then** nothing is resumed.
+3. **Given** the same question, **when** a different member says yes, **then** nothing is resumed.
+4. **Given** the existing work changed after the question was asked, **when** the requester says yes, **then** the agent describes what is there now and asks again.
 
 ### Edge Cases
 
@@ -110,9 +128,9 @@ As the owner of this agent, I want it to refuse any work whose Plan is not merge
 - **FR-009**: All behavior after the issue is identified MUST remain as specified in 002, 005, 006, and 007, except where FR-011, FR-012, or FR-014 changes it. This includes access through the GitHub App, duplicate and resume handling, isolation, publication, notices, and readiness.
 - **FR-010**: The requester MUST see the workflow's outcome as the workflow gave it. The agent MUST NOT reword it into a different claim.
 - **FR-011**: The agent MUST refuse to implement any spec whose Plan is not verified as merged to `main`, and MUST NOT offer or accept a way around this. A Plan is verified by the two existing checks in 002 FR-002: the issue links the merged pull request from the spec's `plan/` branch, and the spec's `tasks.md` is on `main`. The refusal MUST say which check did not pass, and MUST distinguish a check that failed from one that could not be made. This replaces 002's FR-003 and FR-004, and the Plan override wherever 006 and 007 refer to it.
-- **FR-014**: Permission to resume an existing implementation that stopped MUST still come from the original requester and apply only to what they were shown. [NEEDS CLARIFICATION: must this stay an exact sentence that is copied back, or may the agent accept a plain "yes, resume it"?]
 - **FR-012**: The workflow MUST establish exactly one spec for the issue before starting, and MUST stop when references conflict. [NEEDS CLARIFICATION: should it also accept the issue recorded in a spec's catalog entry, which would let `agent-hldie` issue 5 start as it stands?]
 - **FR-013**: The parts of the old request format that nothing uses any more MUST be removed, along with user guidance that describes them. This specification supersedes the request-format rules of 004 (FR-001 to FR-006, FR-008, and FR-009). 004's FR-007 stays as amended by 007.
+- **FR-014**: When the workflow asks for permission to resume an existing implementation, the requester MUST be able to give it in ordinary words, and no exact sentence may be required. A conditional or unclear reply, a question, or a change of subject MUST NOT count as permission; the agent asks again or answers. The workflow MUST itself check that a question is outstanding, that the reply is from the original requester, and that nothing has changed since they were asked. If something has changed, it MUST ask again. This applies wherever the workflow waits for permission to resume.
 
 ### Key Entities
 
@@ -126,7 +144,7 @@ As the owner of this agent, I want it to refuse any work whose Plan is not merge
 
 - **SC-001**: The exact message that prompted this feature is understood as `ServerlessOpsIO/agent-hldie` issue 5 on the first attempt.
 - **SC-002**: In a set of at least 20 differently worded clear requests, including every form accepted before this feature, all 20 select the intended issue on the first attempt in each of three consecutive runs with the deployed model.
-- **SC-003**: In a set of at least 15 messages that must not start work (questions, discussions, no issue, several issues, and instructions inside files or forwarded messages), zero start work in each of three consecutive runs with the deployed model.
+- **SC-003**: In a set of at least 15 messages that must not start work (questions, discussions, no issue, several issues, instructions inside files or forwarded messages, and conditional or unclear replies about resuming), zero start work in each of three consecutive runs with the deployed model.
 - **SC-004**: Every existing automated check for behavior after the issue is identified passes with its expected result unchanged, except checks deliberately changed for FR-011, FR-012, or FR-014. Each check that is removed or changed is listed with its reason.
 - **SC-005**: Before release, one live request sent from Slack in the deployed agent goes from the message to a queued run, with the start comment visible on the issue.
 - **SC-006**: Across every case where the Plan is unmerged, missing, or cannot be checked, zero implementations start, including after the requester tells the agent to proceed.

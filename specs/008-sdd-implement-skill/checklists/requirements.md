@@ -32,5 +32,5 @@
 ## Notes
 
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`.
-- The three open items wait on two questions: FR-014 (form of permission to resume) and FR-012 (how a spec is tied to an issue).
+- The three open items wait on one question: FR-012 (how a spec is tied to an issue).
 - "Skill" is the requested product behavior, not an implementation choice made here.
