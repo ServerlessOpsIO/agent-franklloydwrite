@@ -10,8 +10,8 @@ import pytest
 
 from common.spec_implementation import BLOCKED, CLOSED, PAUSED, READY, WATCHING
 from common.spec_implementation import journal as journals
-from conftest import (BRANCH, ISSUE, SLUG, blocked, correct, correction, go_on, head_of, kinds, marks, restarted,
-                      send, taken, the_run, work_on)
+from conftest import (BRANCH, ISSUE, SLUG, SPEC_DIR, blocked, correct, correction, go_on, head_of, kinds, marks,
+                      restarted, send, taken, the_run, waiting, work_on)
 
 HOUR = 60 * 60
 ACTIONS = 15368  # the app that reports the repository's checks
@@ -169,12 +169,51 @@ def test_six_hours_pending_tells_the_requester_and_pauses_until_they_say_to_resu
     look(HOUR)
     assert the_run(workflow).state == PAUSED  # passing meanwhile changes nothing until they say so
 
-    assert work_on(workflow, requester).code == "paused"
-    assert go_on(workflow, other_requester).code == "not_requester"
+    assert waiting(workflow, requester) == [(SLUG, ISSUE, SPEC_DIR, "pending_checks", requester.reply_context)]
+    asked = work_on(workflow, requester)
+    assert asked.code == "paused" and "?" in asked.text and "exactly" not in asked.text
+    theirs = work_on(workflow, other_requester)
+    assert theirs.code == "paused" and "?" not in theirs.text  # it is not for them to answer
+    assert go_on(workflow, other_requester).code == "not_outstanding"
     assert the_run(workflow).state == PAUSED
-    assert go_on(workflow, requester).code == "resumed"
+    assert go_on(workflow, requester).code == "resumed" and waiting(workflow, requester) == []
+    again = go_on(workflow, requester)
+    assert again.code == "not_outstanding" and "already said yes" in again.text
     look()
     assert the_run(workflow).state == READY and len(marks(github, workflow, journals.READY)) == 1
+
+
+def paused(workflow, github, look):
+    github.require("build")
+    github.check(head(github), "build")
+    look()
+    look(6 * HOUR)
+    assert the_run(workflow).state == PAUSED
+
+
+def test_a_pull_request_that_changed_while_it_was_paused_is_asked_about_again(
+        workflow, opened, github, look, requester):
+    paused(workflow, github, look)
+    github.push(BRANCH, {"src/theirs.py": "x = 1\n"}, author="someone-else")
+    outcome = go_on(workflow, requester)
+    assert outcome.code == "paused" and outcome.detail["changed"] is True and "has changed" in outcome.text
+    run = the_run(workflow)
+    assert run.state == PAUSED and run.due_at is None and run.watch["paused"]["head"] == head(github)
+    assert len(waiting(workflow, requester)) == 1
+    assert go_on(workflow, requester).code == "resumed"
+    look()
+    assert the_run(workflow).state == BLOCKED  # and what following it then finds is said as ever
+
+
+@pytest.mark.parametrize("status, reason", [(503, "unavailable"), (403, "denied")])
+def test_a_yes_changes_nothing_while_the_pull_request_cannot_be_read(
+        workflow, opened, github, look, requester, status, reason):
+    paused(workflow, github, look)
+    before = vars(the_run(workflow))
+    github.fail(pull_path(github), status=status)
+    outcome = go_on(workflow, requester)
+    assert outcome.code == "unresolved" and outcome.detail == {"reason": reason}
+    assert vars(the_run(workflow)) == before and len(waiting(workflow, requester)) == 1
 
 
 # --- failures ----------------------------------------------------------------------------

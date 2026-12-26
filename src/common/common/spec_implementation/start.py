@@ -208,6 +208,7 @@ class Workflow:
                            "source": "workflow", "at": self.clock()}
             try:
                 self.store.save(run)
+                self.store.answered(run)
             except Conflict:
                 pass
         return Outcome("blocked", wording.blocked(step, held, existing), {
@@ -287,9 +288,8 @@ class Workflow:
         spec = wording.target(target.spec.repository_slug, target.spec.spec_dir)
         run = self.store.load(target.spec.repository_id, target.spec.spec_dir)
         if run is not None and run.state == PAUSED:
-            # It waits for one sentence from the person who asked, and asking again is not that sentence.
-            return Outcome("paused", wording.paused(spec, (run.pr or {}).get("url")),
-                           {"spec": spec, "state": run.state, "pull": (run.pr or {}).get("url")})
+            # It waits for a yes from the person who asked for the work, and asking for it again is not that.
+            return self._ask_to_follow(run, requester)
         if run is not None and run.state in ACTIVE:
             return Outcome("in_progress", wording.in_progress(spec, run.state), {"spec": spec, "state": run.state})
 
@@ -318,6 +318,7 @@ class Workflow:
                 self.store.save(run)
             elif old is not None:
                 self.store.replace(old, run)
+                self.store.answered(old)
             else:
                 self.store.create(run)
         except Conflict:
@@ -328,18 +329,23 @@ class Workflow:
         return self._ask(run, found) if stopped else self._queued(run, name)
 
     def _resume(self, request, requester):
+        run = next((run for item, run in self.store.waiting(requester.principal)
+                    if item["repository"].lower() == request.slug.lower()
+                    and request.issue_number in (None, item["issue_number"])
+                    and request.spec_dir in (None, item["spec_dir"])), None)
+        if run is None:
+            return Outcome("not_outstanding", wording.not_outstanding())
         hub = self.hub(request.slug)
         try:
             about = hub.about()
+            if about["id"] != run.repository_id:
+                return Outcome("not_outstanding", wording.not_outstanding())  # another repository has the name now
+            if run.state == PAUSED:
+                return self._resume_following(run, hub, requester)
         except Unavailable as unavailable:
             return self._unresolved(resolve.unread(unavailable), request)
-        run = self.store.load(about["id"], request.spec_dir)
-        if run is not None and run.state == PAUSED:
-            return self._resume_following(run, requester)
-        if run is None or run.state != AWAITING_CONSENT:
-            return Outcome("not_outstanding", wording.not_outstanding())
-        if requester.principal != run.requester_principal:
-            return Outcome("not_requester", wording.not_requester())
+        # The spec is looked for again as for a request, and has to be the one the work is on.
+        request = resolve.Request(request.owner, request.repo, run.issue_number, run.spec_dir)
         try:
             target, evidence, found, name = self._look(hub, request)
         except resolve.Unresolved as unresolved:
@@ -362,19 +368,35 @@ class Workflow:
             self.store.save(run)
         except Conflict:
             return Outcome("not_outstanding", wording.not_outstanding())
-        return self._ask(run, found, changed=True) if changed else self._queued(run, name, resumed=True)
+        if changed:
+            return self._ask(run, found, changed=True)
+        self.store.answered(run)
+        return self._queued(run, name, resumed=True)
 
-    def _resume_following(self, run, requester):
-        """Go on following a pull request whose checks were pending too long, when the one who asked says so."""
-        from common.spec_implementation import watch
-        if requester.principal != run.requester_principal:
-            return Outcome("not_requester", wording.not_requester())
+    @staticmethod
+    def _ask_to_follow(run, requester, changed=False):
+        """Ask whether to follow a paused pull request again, or say that somebody else is to answer that."""
         spec, pull = wording.target(run.repository, run.spec_dir), (run.pr or {}).get("url")
+        return Outcome("paused", wording.paused(spec, pull, requester.principal == run.requester_principal, changed),
+                       {"spec": spec, "state": run.state, "pull": pull, "changed": changed})
+
+    def _resume_following(self, run, hub, requester):
+        """Go on following a pull request whose checks were pending too long. Raises Unavailable."""
+        from common.spec_implementation import watch
+        pull = hub.settled(hub.pull(run.pr["number"])) or {}
+        head = (pull.get("head") or {}).get("sha")
+        changed = head != (run.watch.get("paused") or {}).get("head")
         try:
+            if changed:
+                run.watch["paused"] = {"head": head, "at": self.clock()}
+                self.store.save(run)
+                return self._ask_to_follow(run, requester, changed=True)
             watch.resume(self, run)
         except Conflict:
             return Outcome("not_outstanding", wording.not_outstanding())
-        return Outcome("resumed", wording.resumed(spec, pull), {"spec": spec, "pull": pull})
+        self.store.answered(run)
+        spec, url = wording.target(run.repository, run.spec_dir), run.pr["url"]
+        return Outcome("resumed", wording.resumed(spec, url), {"spec": spec, "pull": url})
 
     # --- stopping -------------------------------------------------------------
 

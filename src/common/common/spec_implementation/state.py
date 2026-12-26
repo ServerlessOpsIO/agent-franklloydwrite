@@ -23,6 +23,10 @@ attempt has a lease of its own, in a record beside the run's: it is renewed
 for as long as the attempt lives, and once it has lapsed the attempt is taken
 for dead. Renewing it does not touch the run's record.
 
+A run that waits for its requester's answer has a pointer to it, kept under
+the person, so that what waits for somebody can be found. It proves nothing:
+the run is read each time, and it decides.
+
 The table behind it is small: get, put with a condition, delete, query by key
 prefix, and the runs that are due. DynamoTable is the real one.
 """
@@ -33,7 +37,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from common.spec_implementation import AWAITING_CONSENT, SCHEDULED, notices
+from common.spec_implementation import AWAITING_CONSENT, PAUSED, SCHEDULED, notices
 
 RUN = "run"
 INTENT = "intent#"
@@ -46,6 +50,10 @@ BACKOFF_MOST = 60 * 60
 DISPATCHER = ("dispatcher", "cursor")
 
 RESUME = "resume"
+
+WAITING = "waiting#"
+# What a run in each of these states waits for its requester to answer.
+KINDS = {AWAITING_CONSENT: "stopped_work", PAUSED: "pending_checks"}
 
 
 class Conflict(Exception):
@@ -198,6 +206,11 @@ class Store:
         if run.state not in SCHEDULED:
             # Only work that goes on by itself is in the index of due runs, and a notice that is still owed.
             run.due_at = notices.outstanding(run)
+        if run.state in KINDS:
+            # First, so that there is no run that waits and cannot be found. One too many does no harm.
+            self.table.put({"pk": WAITING + run.requester_principal, "sk": run.pk, "repository": run.repository,
+                            "issue_number": run.issue_number, "spec_dir": run.spec_dir, "kind": KINDS[run.state],
+                            "reply_context": run.reply_context})
         self.table.put(run.to_item(), expect=expect)
 
     def create(self, run):
@@ -225,6 +238,22 @@ class Store:
             run.version = read
             raise
         return run
+
+    def waiting(self, principal):
+        """Return (pointer, run) for each run that waits for this person. A pointer to any other is removed."""
+        found = []
+        for item in self.table.query(WAITING + principal, f"{RUN}#"):
+            held = self.table.get(item["sk"], RUN)
+            run = Run.from_item(held) if held else None
+            if run and run.requester_principal == principal and KINDS.get(run.state) == item["kind"]:
+                found.append((item, run))
+            else:
+                self.table.delete(item["pk"], item["sk"])
+        return found
+
+    def answered(self, run):
+        """Forget that a run waited for its requester: it does not any more."""
+        self.table.delete(WAITING + run.requester_principal, run.pk)
 
     def due(self, limit, cursor=None):
         """Return (runs whose time has come, where to go on from or None), at most MAX_DUE of them."""

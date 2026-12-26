@@ -65,7 +65,8 @@ CATALOG_ISSUE = "serverlessops.io/spec-issue"
 PROCESS_BRANCHES = ("spec/", "plan/")  # where a spec and its Plan are written, one spec at a time
 
 # The places a spec is found in, in the order they are told in.
-ISSUE_TEXT, RELATED_ISSUE, CATALOG, PULL_REQUEST = SOURCES = ("issue", "related_issue", "catalog", "pull_request")
+ISSUE_TEXT, RELATED_ISSUE, CATALOG, PULL_REQUEST = "issue", "related_issue", "catalog", "pull_request"
+EXISTING = "existing"  # no place to find it in: the spec of work that is to go on, which must be the same one
 
 _OWNER = r"[A-Za-z0-9][A-Za-z0-9-]{0,38}"
 _REPO = r"[A-Za-z0-9._-]{1,100}"
@@ -449,9 +450,12 @@ def _resolve(hub, request):
     candidates = set().union(*found.values())
     if not candidates:
         raise Unresolved("no_spec_reference", issue=number)
+    if request.issue_number is not None and request.spec_dir is not None:
+        found[EXISTING] = {request.spec_dir[len(SPECS) + 1:]}
+        candidates |= found[EXISTING]
     if len(candidates) > 1:
         raise Unresolved("conflicting_specs", issue=number, specs=sorted(candidates), sources={
-            name: [source for source in SOURCES if name in found[source]] for name in sorted(candidates)})
+            name: [source for source in found if name in found[source]] for name in sorted(candidates)})
     name = next(iter(candidates))
     if name not in declared:
         raise Unresolved("spec_not_found", spec=f"{SPECS}/{name}")
