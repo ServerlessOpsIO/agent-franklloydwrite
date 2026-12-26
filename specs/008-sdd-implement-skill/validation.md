@@ -79,3 +79,13 @@ The slowest match took 9.3 seconds.
 | `Please work on`, `despite the unverified`, `Resume the existing` in `src/` and `docs/handbook/` | None left |
 
 Nine were skipped at the baseline too. Four of these need the real sandbox, which cannot be made where the tests ran. Five check each session skill and each fixed session, and the project has none.
+
+## The branch's build and deployment (T040)
+
+Commit `ae4495e` on `feature/008-sdd-implement-skill`, 26 December 2026: the infrastructure build, the container build and the deployment of the branch's own stack all passed. That stack is not connected to Slack, so this shows that it builds and deploys, and not that a request works.
+
+## Still to do
+
+- **T039**, the check with the real model (SC-001 to SC-003, and its part of SC-008). It needs an Anthropic API key, and has not been run.
+- **T034**, the decision about SC-007 above.
+- **T041**, the live check after the merge.
