@@ -20,7 +20,7 @@ from common.spec_implementation import BLOCKED, IMPLEMENTING, QUEUED, READY
 from common.spec_implementation import evidence as evidences
 from common.spec_implementation import github as transport
 from common.spec_implementation import jobs, resolve
-from conftest import (BOT, BRANCH, ERROR_TEXT, ISSUE, ISSUE_URL, ORG, PLAN_PULL, REPO, SKILL_PATH, SLUG, SPEC,
+from conftest import (BOT, BRANCH, ERROR_TEXT, ISSUE, ORG, PLAN_PULL, REPO, SKILL_PATH, SLUG, SPEC,
                       SPEC_DIR, FakeGitHub, Owners, blocked, checkpoint, complete, first_group, go_on, planned,
                       second_group, send, taken, work_on)
 
@@ -214,16 +214,14 @@ def lines():
 
 def test_an_issue_that_does_not_open_is_logged_by_outcome_and_never_by_what_github_said(
         workflow, requester, github, lines):
-    said = f"Please work on {ISSUE_URL} SLACK-BODY-MARKER <{ISSUE_URL}|LABEL-MARKER>"
     github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", status=503)      # the read of the issue
-    workflow.handle(said, requester)
+    work_on(workflow, requester)
     github.fail(on=f"GET /repos/{SLUG}/issues/{ISSUE}", status=403)
-    workflow.handle(said, requester)
+    work_on(workflow, requester)
     workflow._hubs.clear()
     workflow.app._tokens.clear()
     github.fail(on="/installation", status=500)                          # the app setting itself up
-    workflow.handle(said, requester)
-    workflow.handle("Please work on SLACK-BODY-MARKER", requester)       # and a request with no issue
+    work_on(workflow, requester)
     assert lines == [
         ("issue_opening", {"outcome": "temporarily_unavailable", "why": "unavailable"}),
         ("asked", {"kind": "request", "code": "issue_not_opened"}),
@@ -231,9 +229,8 @@ def test_an_issue_that_does_not_open_is_logged_by_outcome_and_never_by_what_gith
         ("asked", {"kind": "request", "code": "issue_not_opened"}),
         ("issue_opening", {"outcome": "temporarily_unavailable", "why": "unavailable"}),
         ("asked", {"kind": "request", "code": "issue_not_opened"}),
-        ("asked", {"kind": "request", "code": "missing_issue"}),
     ]
-    for never in (ERROR_TEXT, "SLACK-BODY-MARKER", "LABEL-MARKER", "github.com", "ghs_", "Please work on"):
+    for never in (ERROR_TEXT, "github.com", "ghs_"):
         assert never not in repr(lines)
 
 

@@ -1,12 +1,11 @@
 """From a request to the target repository's command being started.
 
-A request comes in a conversation, from a caller whose identity was verified
-before it got here. `Workflow.request` answers it at once. It only
-reads GitHub and writes the run's record: nothing is written to GitHub while
-a person waits. What it can answer:
+A request comes in a conversation, for one issue given by its repository and
+number, from a caller whose identity was verified before it got here.
+`Workflow.request` answers it at once, and `Workflow.resume` answers a yes to
+a question it asked. They only read GitHub and write the run's record: nothing
+is written to GitHub while a person waits. What a request can be answered:
 
-- the request names no GitHub issue, or more than one: it is asked for one,
-  and nothing is fetched. A spec named in the request is not a target;
 - the issue cannot be opened: said so, without saying whether it exists or
   whether the app is installed there, which is all that decides where the
   workflow works, and
@@ -145,23 +144,6 @@ class Workflow:
         return self.send(run, code, **detail).state != UNDELIVERED
 
     # --- a message in a conversation --------------------------------------------
-
-    def handle(self, text, requester):
-        """Answer a message that is for the workflow. Return None for any other message."""
-        if resolve.is_request(text):
-            # How many issues the message names is settled first, from the message alone: before
-            # any repository is looked at.
-            try:
-                request = resolve.parse(text)
-            except resolve.Ambiguous:
-                return self._logged("request", Outcome("ambiguous_issue", wording.ambiguous_issue()))
-            except resolve.Invalid:
-                return self._logged("request", Outcome("missing_issue", wording.missing_issue()))
-            return self.request(request, requester)
-        found = resolve.confirmation(text)
-        if found is None:
-            return None
-        return self.resume(found, requester)
 
     def request(self, request, requester):
         """Answer a request for new work on the one issue it names."""
@@ -331,8 +313,7 @@ class Workflow:
     def _resume(self, request, requester):
         run = next((run for item, run in self.store.waiting(requester.principal)
                     if item["repository"].lower() == request.slug.lower()
-                    and request.issue_number in (None, item["issue_number"])
-                    and request.spec_dir in (None, item["spec_dir"])), None)
+                    and request.issue_number == item["issue_number"]), None)
         if run is None:
             return Outcome("not_outstanding", wording.not_outstanding())
         hub = self.hub(request.slug)

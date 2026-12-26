@@ -142,7 +142,6 @@ def awake(workflow, monkeypatch, clock):
 
     def never(*_, **__):
         raise AssertionError("a wake-up is never read as a message")
-    monkeypatch.setattr(implementation, "route", never)
     monkeypatch.setattr(main, "_handle", never)
     from common.spec_implementation import dispatch
     dispatch.connect()
@@ -208,7 +207,11 @@ def test_work_a_result_or_a_consent_cannot_come_with_a_wake_up(untouched, envelo
 
 def test_a_message_that_only_talks_of_a_wake_up_is_a_message(awake, envelope, monkeypatch):
     said = []
-    monkeypatch.setattr(implementation, "route", lambda payload, session: said.append(payload) or ("missing_issue", "x"))
+
+    async def handled(session_id, actor_id, payload, *_):
+        said.append(payload)
+        return "answer", "x", None
+    monkeypatch.setattr(main, "_handle", handled)
     status, answer = call({"prompt": json.dumps(envelope)})
     assert status == 200 and answer["kind"] == "answer" and len(said) == 1
     assert awake.runner.launched == []

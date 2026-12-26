@@ -1,30 +1,7 @@
-"""The agent's way into the spec implementation workflow (`sdd-implement`).
+"""The spec implementation workflow (`sdd-implement`) as this agent has it: how it is wired, and its wake-up.
 
-A request for new work (`Please work on <a GitHub issue>`, or `sdd-implement`
-in its place), and either of the two confirmations the workflow may ask for,
-is answered here and never reaches the model. The model does not decide
-whether a message is one of them, is not shown the answer being worked out,
-and cannot be talked into starting or confirming anything.
-
-What counts is narrow on purpose:
-
-- The workflow must be turned on for this deployment. Otherwise nothing here
-  does anything, and a message goes to the model as it always did.
-- The caller must be verified: the payload carries an assertion, signed by the
-  Slack ingress, of who wrote the message, where to answer them, and what they
-  wrote. A name or an ID elsewhere in the payload is not looked at. Any member
-  of the workspace who is verified so may ask; there is no list of people, and
-  none of repositories: GitHub says where the app is installed.
-- The message must begin as a request does, or be, whole and exactly, one of
-  the two confirmations. The text that is read is the signed one, the sender's
-  own, and nothing else: not the prompt, which also holds what others wrote
-  before, and nothing Slack attached to the message. A verified sender whose
-  words were not signed has asked for nothing.
-
-A message that is for the workflow from a caller who cannot be verified, or
-whose words were not signed, gets a fixed refusal. The prompt is read for that
-alone: to tell whether a refusal is owed, and never to start or confirm
-anything. Any other message is not this module's, and `route` returns None.
+A person's request does not come here. The model reads it, as it reads every
+message, and hands the issue over with the tools in `implementing`.
 
 In a conversation the workflow only reads GitHub, with a token that can only
 read, and writes the run's record. Everything that changes a repository is
@@ -42,18 +19,9 @@ import os
 import time
 
 import common.spec_implementation as si
-from common.spec_implementation import dispatch, identity, logs, nudge, resolve, wakeup
-
-NOT_VERIFIED_TEXT = ("I take on work only when I can verify who is asking, and here I cannot. "
-                     "I have read and changed nothing.")
-NO_WORDS_TEXT = ("I take on work only from a message whose own words reach me verified, and here they did not. "
-                 "I have read and changed nothing.")
+from common.spec_implementation import dispatch, logs, wakeup
 
 ENV_PROTECTED = "SPEC_IMPLEMENTATION_PROTECTED_PATHS"  # paths no commit may touch, comma-separated
-
-DUE_NOW = ("queued", "resumed")  # answers that leave a run with something to do at once
-
-ROUTE = si.COMMAND  # what a routed request is called in the request's log record
 
 _workflow = None
 _worker = None
@@ -79,35 +47,6 @@ def workflow():
             state.Store(state.DynamoTable(os.environ["SPEC_IMPLEMENTATION_TABLE"]), time.time),
             transport.ReadingApp())
     return _workflow
-
-
-def addressed(text):
-    """Say whether a message is written to the workflow: a request, well formed or not, or a confirmation."""
-    return resolve.is_request(text) or resolve.confirmation(text) is not None
-
-
-def route(payload, session_id, now=None):
-    """Return (outcome code, reply text) for a message that is for the workflow, or None for any other."""
-    if not si.enabled():
-        return None
-    prompt = payload.get("prompt") if isinstance(payload.get("prompt"), str) else ""
-    try:
-        requester = identity.verify(payload, session_id, identity.secret(), time.time() if now is None else now)
-    except identity.Unverified:
-        # What the message says is read here only to tell whether a refusal is owed.
-        held = payload.get(identity.FIELD)
-        said = held.get("said") if isinstance(held, dict) and isinstance(held.get("said"), str) else prompt
-        return ("not_verified", NOT_VERIFIED_TEXT) if addressed(said) else None
-    if requester.said is None:
-        # Who is asking is proven, and what they wrote is not. The prompt is not their words.
-        return ("not_verified", NO_WORDS_TEXT) if addressed(prompt) else None
-    said = requester.said
-    if not addressed(said):
-        return None
-    outcome = workflow().handle(said, requester)
-    if outcome is not None and outcome.code in DUE_NOW:
-        nudge.send()  # so that it is begun now. Without it, the schedule finds it
-    return (outcome.code, outcome.text) if outcome is not None else None
 
 
 # --- the schedule's wake-up -----------------------------------------------------
