@@ -43,7 +43,7 @@ what it is (Unresolved "denied"), and not as something that is missing.
 Everything is read in the selected repository, on `main`, at one commit that
 is pinned first.
 
-A confirmation (see OVERRIDE_FORM and RESUME_FORM) names the spec of a run
+A confirmation (see RESUME_FORM) names the spec of a run
 that already exists. That is the one place a spec is still written by a
 person, and it starts no new work.
 """
@@ -88,8 +88,7 @@ _SPAN = re.compile(
     rf"|(?<![\w./:@#-])(?P<owner>{_OWNER})/(?P<repo>{_REPO})#(?P<number>[1-9]\d{{0,9}})(?![\w/#@-])")
 # What may end a sentence after a bare address, and is then not part of it.
 _CLOSING = ".,;:!?)]}'\""
-# The two instructions that are consent. Anything else is not.
-OVERRIDE_FORM = re.compile(rf"^proceed with `?{_TARGET}`? despite the unverified plan\.?$", re.IGNORECASE)
+# The instruction that is consent. Anything else is not.
 RESUME_FORM = re.compile(rf"^resume the existing implementation for `?{_TARGET}`?\.?$", re.IGNORECASE)
 
 # A link as Slack writes it: <https://...> or <https://...|shown>.
@@ -278,12 +277,10 @@ def parse(text):
 
 
 def confirmation(text):
-    """Return (which consent, the Request it is for) when a message is exactly one, else None."""
-    said = " ".join(plain(text).split())
-    for kind, form in (("override", OVERRIDE_FORM), ("resume", RESUME_FORM)):
-        found = form.match(said)
-        if found and found.group(2) not in (".", ".."):
-            return kind, Request(found.group(1), found.group(2), spec_dir=f"{SPECS}/{found.group(3)}")
+    """Return the Request a message confirms, when it is exactly that, else None."""
+    found = RESUME_FORM.match(" ".join(plain(text).split()))
+    if found and found.group(2) not in (".", ".."):
+        return Request(found.group(1), found.group(2), spec_dir=f"{SPECS}/{found.group(3)}")
     return None
 
 

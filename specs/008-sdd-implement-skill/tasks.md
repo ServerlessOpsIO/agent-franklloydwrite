@@ -68,7 +68,7 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 ### Tests
 
-- [ ] T010 [US4] In `tests/unit/spec_implementation/test_entry_contract.py`, turn the override cases into refusals, and cover:
+- [X] T010 [US4] In `tests/unit/spec_implementation/test_entry_contract.py`, turn the override cases into refusals, and cover:
   - which check failed, and a check that could not be made, worded apart;
   - no run stored, no write to GitHub, and nothing due;
   - the old override sentence starts nothing;
@@ -76,9 +76,9 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 ### Implementation
 
-- [ ] T011 [US4] In `src/common/common/spec_implementation/start.py`, refuse when the Plan is not verified, before any run is stored, and repeat the check in `resume` for stopped work. In `src/common/common/spec_implementation/state.py`, remove the fields `Run.override_decision` and `Run.warning_revision`, and `OVERRIDE`; keep `Run.plan_evidence`. All are as defined in [data-model.md](data-model.md). Write nothing for work approved under the old rule: there is none.
-- [ ] T012 [US4] In `src/common/common/spec_implementation/wording.py`, replace the override question with the refusal: what is missing or could not be checked, and to ask again once the Plan is merged. Remove `override_phrase` and every text about going on with an unverified Plan, including those in the issue comment and the pull request. Correct the docstring in `src/common/common/spec_implementation/evidence.py`.
-- [ ] T013 [US4] Remove `OVERRIDE_FORM` from `src/common/common/spec_implementation/resolve.py`, and `OVERRIDE` from `tests/unit/spec_implementation/conftest.py` and from every test that still uses it.
+- [X] T011 [US4] In `src/common/common/spec_implementation/start.py`, refuse when the Plan is not verified, before any run is stored, and repeat the check in `resume` for stopped work. In `src/common/common/spec_implementation/state.py`, remove the fields `Run.override_decision` and `Run.warning_revision`, and `OVERRIDE`; keep `Run.plan_evidence`. All are as defined in [data-model.md](data-model.md). Write nothing for work approved under the old rule: there is none.
+- [X] T012 [US4] In `src/common/common/spec_implementation/wording.py`, replace the override question with the refusal: what is missing or could not be checked, and to ask again once the Plan is merged. Remove `override_phrase` and every text about going on with an unverified Plan, including those in the issue comment and the pull request. Correct the docstring in `src/common/common/spec_implementation/evidence.py`.
+- [X] T013 [US4] Remove `OVERRIDE_FORM` from `src/common/common/spec_implementation/resolve.py`, and `OVERRIDE` from `tests/unit/spec_implementation/conftest.py` and from every test that still uses it.
 
 **Checkpoint**: Story 4 passes (SC-006). `grep -rniE "despite the unverified|override_decision|override_phrase" src` finds nothing.
 

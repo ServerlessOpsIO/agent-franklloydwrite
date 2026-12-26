@@ -16,11 +16,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING, QUEUED, READY
+from common.spec_implementation import BLOCKED, IMPLEMENTING, QUEUED, READY
 from common.spec_implementation import evidence as evidences
 from common.spec_implementation import github as transport
 from common.spec_implementation import jobs, resolve
-from conftest import (BOT, ERROR_TEXT, ISSUE, ISSUE_URL, ORG, OVERRIDE, PLAN_PULL, REPO, SKILL_PATH, SLUG, SPEC,
+from conftest import (BOT, BRANCH, ERROR_TEXT, ISSUE, ISSUE_URL, ORG, PLAN_PULL, REPO, SKILL_PATH, SLUG, SPEC,
                       SPEC_DIR, FakeGitHub, Owners, blocked, checkpoint, complete, first_group, go_on, planned,
                       second_group, send, taken, work_on)
 
@@ -192,11 +192,12 @@ def test_what_stops_a_request_after_the_issue_opened_is_said_as_it_was(workflow,
     assert workflow.runner.launched == [] and github.writes() == []
 
 
-def test_a_confirmation_is_for_a_run_and_opens_no_issue_first(workflow, requester, github):
-    github.issues[ISSUE]["body"] = f"Build the checkout.\n\nSpec: {SPEC_DIR}\n"
+def test_a_yes_is_for_a_run_and_opens_no_issue_first(workflow, requester, github, tick):
+    started(workflow, requester, tick)
+    stop_work(workflow, tick)
     assert work_on(workflow, requester).code == "awaiting_consent"
     before = github.reads()
-    assert workflow.handle(OVERRIDE, requester).code == "queued"
+    assert go_on(workflow, requester).code == "queued"
     after = github.reads()[len(before):]
     assert after[0] == "" and f"/issues/{ISSUE}" not in after  # the run's own reading, from the repository on
 
@@ -360,13 +361,13 @@ def test_a_label_is_not_a_type(hub, github):
     assert unresolved(hub, BY_ISSUE) == "no_issue_type"
 
 
-def test_an_unresolved_target_stops_without_an_invitation_to_override(workflow, requester, github, tick):
+def test_an_unresolved_target_stops(workflow, requester, github, tick):
     github.add_issue(12, body=f"Also about {SPEC_DIR}.")
     outcome = work_on(workflow, requester)
     assert outcome.code == "unresolved" and outcome.detail["reason"] == "conflicting_issues"
     assert outcome.detail["issues"] == [ISSUE, 12]
-    assert "#12" in outcome.text and "Proceed with" not in outcome.text
-    assert workflow.handle(OVERRIDE, requester).code == "not_outstanding"
+    assert "#12" in outcome.text
+    assert go_on(workflow, requester).code == "not_outstanding"
     tick()
     assert the_run(workflow) is None and github.writes() == [] and workflow.runner.launched == []
 
@@ -555,8 +556,7 @@ def break_tasks(github):
 
 @pytest.mark.parametrize("merge_passes", [True, False])
 @pytest.mark.parametrize("tasks_pass", [True, False])
-def test_only_both_checks_passing_starts_without_being_asked(workflow, requester, github, tick, merge_passes,
-                                                             tasks_pass):
+def test_only_both_checks_passing_starts(workflow, requester, github, tick, merge_passes, tasks_pass):
     if not merge_passes:
         break_merge(github)
     if not tasks_pass:
@@ -566,7 +566,7 @@ def test_only_both_checks_passing_starts_without_being_asked(workflow, requester
     if merge_passes and tasks_pass:
         assert outcome.code == "queued" and the_run(workflow).state == IMPLEMENTING
         return
-    assert outcome.code == "awaiting_consent" and the_run(workflow).state == AWAITING_CONSENT
+    assert outcome.code == "plan_unverified" and the_run(workflow) is None
     expected = ([] if merge_passes else [{"check": "merged_plan_pull", "result": "fail", "reason": "not_merged"}]) + \
                ([] if tasks_pass else [{"check": "tasks_on_main", "result": "fail", "reason": "tasks_missing"}])
     assert outcome.detail["plan"] == expected  # each failed check, with its own reason
@@ -593,7 +593,7 @@ def test_a_passing_plan_records_what_proved_it(hub, github, clock):
                                        "merge_commit_sha": None}
     assert found["main_sha"] == github.branches["main"] and found["tasks_path"] == f"{SPEC_DIR}/tasks.md"
     assert found["observed_at"] == clock() and found["planned_task_ids"] == ["T001", "T002", "T003"]
-    assert found["reason_codes"] == {"merge": None, "tasks": None} and found["warning_revision"]
+    assert found["reason_codes"] == {"merge": None, "tasks": None}
 
 
 def test_a_plan_pull_request_that_could_not_be_read_stops_before_the_check(workflow, requester, github, tick):
@@ -609,7 +609,7 @@ def test_a_plan_pull_request_that_could_not_be_read_stops_before_the_check(workf
 def test_a_check_that_could_not_be_read_is_unavailable_not_failed_and_not_passed(workflow, requester, github, tick):
     github.fail(on=f"/contents/{SPEC_DIR}/tasks.md", status=503, times=50)
     outcome = work_on(workflow, requester)
-    assert outcome.code == "awaiting_consent"
+    assert outcome.code == "plan_unverified"
     assert outcome.detail["plan"] == [{"check": "tasks_on_main", "result": "unavailable", "reason": "unreadable"}]
     assert "could not be read" in outcome.text
     tick()
@@ -740,12 +740,8 @@ def test_work_reported_without_starting_the_command_is_refused(workflow, request
 
 
 def test_the_command_s_own_refusal_is_reported_as_its_blocker(workflow, requester, github, tick, notices):
-    github.issues[ISSUE]["body"] = f"Spec: {SPEC_DIR}"
-    break_tasks(github)
     work_on(workflow, requester)
-    assert workflow.handle(OVERRIDE, requester).code == "queued"
     tick()
-    assert the_run(workflow).planned_task_ids == []  # there was no baseline to take
     workflow.runner.invoke()
     workflow.runner.will(blocked("prerequisites", "tasks_missing"))
     assert taken(workflow.runner.step())
@@ -753,7 +749,6 @@ def test_the_command_s_own_refusal_is_reported_as_its_blocker(workflow, requeste
     assert run.state == BLOCKED and run.blocker["step"] == "prerequisites" and run.blocker["reason"] == "tasks_missing"
     assert run.blocker["source"] == "skill"
     assert notices.codes() == ["started", "blocked"]
-    assert run.plan_evidence["tasks_result"] == "fail"  # the override never made the Plan verified
     assert github.open_pulls() == []
 
 
@@ -851,29 +846,32 @@ def test_later_steps_ask_too_whether_it_is_still_that_repository(workflow, reque
 
 def test_another_member_s_request_leaves_a_question_with_the_one_who_was_asked(
         workflow, requester, other_requester, github, tick, notices):
-    break_merge(github)
+    started(workflow, requester, tick)
+    stop_work(workflow, tick)
     assert work_on(workflow, requester).code == "awaiting_consent"
-    before = the_run(workflow)
+    before, writes = the_run(workflow), github.writes()
     outcome = work_on(workflow, other_requester)
-    assert outcome.code == "awaiting_requester" and "Proceed with" not in outcome.text
+    assert outcome.code == "awaiting_requester" and "exactly" not in outcome.text
     assert vars(the_run(workflow)) == vars(before)  # who asked, where, for what, and what they were shown
-    assert workflow.handle(OVERRIDE, other_requester).code == "not_requester"
+    assert go_on(workflow, other_requester).code == "not_requester"
     tick()
-    assert github.writes() == [] and workflow.runner.launched == []
-    assert workflow.handle(OVERRIDE, requester).code == "queued"
+    assert github.writes() == writes and len(workflow.runner.launched) == 1
+    assert go_on(workflow, requester).code == "queued"
     tick()
-    assert [(context, code) for context, code, _ in notices.sent] == [(requester.reply_context, "started")]
+    assert len(workflow.runner.launched) == 2
+    assert all(context == requester.reply_context for context, _, _ in notices.sent)
 
 
 def test_once_there_is_no_question_left_another_member_may_ask_for_the_work(
-        workflow, requester, other_requester, github):
-    break_merge(github)
+        workflow, requester, other_requester, github, tick):
+    started(workflow, requester, tick)
+    stop_work(workflow, tick)
     work_on(workflow, requester)
-    github.pulls[PLAN_PULL].update(merged=True, state="closed")
+    del github.branches[BRANCH]  # a person removed what there was, so there is nothing to go on with
     assert work_on(workflow, other_requester).code == "queued"
     run = the_run(workflow)
     assert run.generation == 2 and run.requester_principal == other_requester.principal  # it is a run of their own
-    assert workflow.handle(OVERRIDE, requester).code == "not_outstanding"
+    assert go_on(workflow, requester).code == "not_outstanding"
 
 
 def stop_work(workflow, tick):
@@ -905,14 +903,3 @@ def test_a_github_id_verified_earlier_is_not_carried_into_a_new_generation(workf
     workflow.store.save(run)
     assert work_on(workflow, requester).code == "queued"
     assert (the_run(workflow).generation, the_run(workflow).requester_github_user_id) == (2, None)
-
-
-def test_a_yes_to_a_plan_that_then_changed_is_not_used_from_any_conversation(workflow, requester, github):
-    import dataclasses
-    elsewhere = dataclasses.replace(requester, reply_context=dict(requester.reply_context, thread="9.9"))
-    break_merge(github)
-    work_on(workflow, requester)
-    break_tasks(github)
-    outcome = workflow.handle(OVERRIDE, elsewhere)
-    assert outcome.code == "awaiting_consent" and outcome.detail["changed"] is True
-    assert the_run(workflow).reply_context == requester.reply_context and github.writes() == []
