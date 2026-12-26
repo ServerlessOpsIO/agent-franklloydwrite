@@ -87,15 +87,16 @@ secret. Two things use the app:
 
 - **Publishing a session's document** is on wherever both values are given.
 - **Implementing specs** (`sdd-implement`) also needs `SpecImplementationEnabled` set to
-  `true`. It is off by default, and `cfn-parameters.json` does not pass it, so the stacks CI
-  deploys have it off. Do not add it there. Once it is on, every full member of the
-  connected Slack workspace may ask for work in every repository the app is installed on.
-  What to look at before turning it on, or before updating a stack that has it on, is in the
+  `true`. The template's default is `false`, and `cfn-parameters.json` passes `true`, so
+  every stack CI deploys has it on: the one from `main` and one for each branch. Every full
+  member of the connected Slack workspace may ask for work in every repository the app is
+  installed on. Only the stack from `main` is connected to Slack. What to look at before
+  turning it on, or before updating a stack that has it on, is in the
   [operator's page](../../src/common/common/spec_implementation/README.md#before-turning-it-on-and-before-updating-a-stack-that-has-it-on).
 
 | To turn off | Do this | What stays on |
 | --- | --- | --- |
-| Spec implementation only | Set `SpecImplementationEnabled` to `false` | Publishing |
+| Spec implementation only | Set `SpecImplementationEnabled` to `false` in `cfn-parameters.json` | Publishing |
 | Both | Remove the client ID or the key. Either one missing is enough | Reading public repositories, which uses no credential |
 
 `SpecImplementationRepositories` and `SpecImplementationPrincipals` no longer exist. They

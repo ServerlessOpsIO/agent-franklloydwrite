@@ -1,4 +1,4 @@
-"""The workflow's infrastructure: off by default, and each part with only what it needs."""
+"""The workflow's infrastructure: off unless it is turned on, and each part with only what it needs."""
 
 import json
 from pathlib import Path
@@ -107,11 +107,12 @@ def test_the_one_pair_is_the_only_app_a_deployment_is_given(template):
         assert retired not in text, retired
 
 
-def test_ci_passes_the_shared_pair_from_where_it_did_and_turns_nothing_on():
+def test_ci_passes_the_shared_pair_from_where_it_did_and_turns_the_workflow_on():
     passed = (ROOT / "cfn-parameters.json").read_text()
     assert '"GitHubAppClientId": $vars.X_GITHUB_APP_CLIENT_ID,' in passed
     assert '"GitHubAppPrivateKey": $secrets.X_GITHUB_APP_PRIVATE_KEY_B64,' in passed
-    assert "SpecImplementation" not in passed and "SpecRunner" not in passed
+    assert '"SpecImplementationEnabled": "true",' in passed
+    assert passed.count("SpecImplementation") == 1 and "SpecRunner" not in passed
 
 
 def test_the_key_is_in_one_store_and_nowhere_else(template):

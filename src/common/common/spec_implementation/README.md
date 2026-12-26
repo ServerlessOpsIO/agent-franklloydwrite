@@ -43,7 +43,9 @@ request is ready for review. It never merges.
 What it must do is in [`specs/002-speckit-implementation`](../../../../specs/002-speckit-implementation/).
 This page is for whoever deploys and operates it.
 
-## It is off by default
+## Where it is on
+
+The template has it off by default. `cfn-parameters.json` turns it on for every stack CI deploys.
 
 Nothing of the workflow exists in a deployment until the first three of these stack parameters are set. Until
 then the agent passes such a request to the model like any other message, and the model is told
@@ -62,8 +64,9 @@ With any of the first three missing, none of the workflow's resources are create
 parameter overrides before deploying: CloudFormation refuses a parameter the template does not have. Nothing
 takes their place.
 
-`cfn-parameters.json` passes the two `GitHubApp` parameters and none of the others, so the stacks that CI
-deploys have the App and have the workflow off.
+`cfn-parameters.json` passes all but `SpecImplementationProtectedPaths`. Each branch's stack therefore has the
+workflow's resources too, and its own table, which is kept when that stack is deleted. Only the stack from
+`main` is connected to Slack, and only a request from Slack is taken up.
 
 ### Before turning it on, and before updating a stack that has it on
 
@@ -78,7 +81,8 @@ the same as soon as it is updated, whatever its two old lists said. So look at b
 3. **What must not be changed.** Set branch protection in those repositories, and
    `SpecImplementationProtectedPaths` for this deployment.
 
-Do not turn it on in a deployment until every scenario in spec 006's
+**The staging scenarios have not been run yet**, and the stacks CI deploys have it on all the same. Before
+relying on it, or turning it on in any other deployment, see that every scenario in spec 006's
 [`quickstart.md`](../../../../specs/006-agentcore-direct-implementation/quickstart.md) has passed on a staging
 stack. It needs a disposable repository and a Slack workspace or channel of its own. The results belong in
 [`validation.md`](../../../../specs/006-agentcore-direct-implementation/validation.md). If the sandbox cannot
@@ -285,7 +289,7 @@ A run **paused** on pending checks is resumed by the requester with the sentence
 
 ## Turning it off
 
-Set `SpecImplementationEnabled` to `false` and deploy. The agent stops routing requests for work, the
+Set `SpecImplementationEnabled` to `false` in `cfn-parameters.json` and deploy. The agent stops routing requests for work, the
 schedule, the rule for queued runs and their function are removed, and runs in progress are no longer looked at.
 Branches, pull requests and issue comments that exist stay as they are: nothing is cleaned up or merged
 by the workflow, and removing them is a person's job. Publishing documents goes on as before.

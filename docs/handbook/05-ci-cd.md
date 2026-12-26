@@ -28,7 +28,8 @@ It installs Python 3.14 first, because `sam build` also packages the Lambda func
 `src/handlers/`, each with what its own `requirements.txt` lists and the shared code in
 `src/common/`. The three for Slack exist in the `main` stack and no other. The fourth,
 `FollowSpecImplementation`, exists only where spec implementation is turned on, which is in
-no stack CI deploys.
+every stack CI deploys. The table that comes with it is kept when a branch's stack is deleted,
+so delete that by hand.
 
 ### `build_container`
 
