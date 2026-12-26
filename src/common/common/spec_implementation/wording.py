@@ -3,9 +3,6 @@
 Every sentence here is built from fixed words and from identifiers GitHub
 gave: a repository's name, a number, a branch, a link. Nothing a person wrote
 in an issue or a comment is repeated, and nothing GitHub said in an error.
-
-The confirmation is an exact phrase, shown whole so that it can be copied.
-Nothing else is taken as it.
 """
 
 from common.spec_implementation import COMMAND, TARGET_SKILL
@@ -23,10 +20,6 @@ def again(slug, issue_number):
 
 def target(slug, spec_dir):
     return f"{slug}:{spec_dir}"
-
-
-def resume_phrase(spec):
-    return f"Resume the existing implementation for {spec}"
 
 
 # --- the Plan checks -------------------------------------------------------------
@@ -76,6 +69,7 @@ SOURCES = {
     "related_issue": "its `Related Issue` line names the issue",
     "catalog": "its catalog entry names the issue",
     "pull_request": "a spec or plan pull request linked to the issue changed it",
+    "existing": "the existing implementation is of it",
 }
 
 
@@ -129,12 +123,13 @@ def plan_unverified(spec, spec_dir, issue_number, failures):
                       f"I have started nothing. {last}"])
 
 
+CHANGED = "What is there has changed since I asked, so I am asking again. "
+
+
 def awaiting_consent(spec, existing, changed):
     """Return what exists of stopped work, and then the question whether to go on with it."""
-    lines = ["What I found has changed since I asked, so I am asking again."] if changed else []
-    return "\n".join(lines + [
-        f"An implementation of `{spec}` already exists and has stopped: {_existing(existing)}.",
-        "Nothing has been changed. I will go on only if you say exactly:", f"- `{resume_phrase(spec)}`"])
+    return (f"{CHANGED if changed else ''}An implementation of `{spec}` already exists and has stopped: "
+            f"{_existing(existing)}. I have changed nothing. Do you want me to go on with it?")
 
 
 def queued(spec, branch_name, issue_number, resumed, on_issue=False):
@@ -164,10 +159,12 @@ def blocked(step, reason, existing):
     return f"I will not go on: it stopped at `{step}` (`{reason}`), with {what} as it is."
 
 
-def paused(spec, pull):
-    return (f"The pull request for `{spec}` is open ({pull}), and its required checks were still pending after six "
-            f"hours, so I stopped looking. It is not reported ready for review. To have me follow it again, say "
-            f"exactly: \"{resume_phrase(spec)}\"")
+def paused(spec, pull, theirs, changed):
+    """Return why a pull request is no longer followed, and ask the one who asked for the work about it."""
+    ask = ("Do you want me to follow it again?" if theirs else
+           "Only the person who asked for this implementation can have me follow it again.")
+    return (f"{CHANGED if changed else ''}The pull request for `{spec}` is open ({pull}), and its required checks were "
+            f"still pending after six hours, so I stopped looking. It is not reported ready for review. {ask}")
 
 
 def resumed(spec, pull):
@@ -176,17 +173,14 @@ def resumed(spec, pull):
 
 
 def not_outstanding():
-    return "Nothing is waiting for that confirmation."
+    return ("No question of mine about that is waiting for your answer. If you already said yes, I took that, and you "
+            "need not say it again. Only the person who asked for an implementation can say yes to going on with it.")
 
 
 def awaiting_requester(spec):
     """Return that a question about the same work is somebody else's to answer. Who they are is not said."""
     return (f"Someone else asked for `{spec}` before you, and I am waiting for their answer to a question about it. "
             "Only they can answer it. I have changed nothing.")
-
-
-def not_requester():
-    return "Only the person who asked for this implementation can confirm it."
 
 
 # --- told outside a reply --------------------------------------------------------
@@ -298,8 +292,8 @@ def notice(code, detail):
                 "when it is ready again.")
     if code == "checks_pending":
         return (f"The required checks of the pull request for `{spec}` ({detail.get('pull')}) have been pending "
-                f"for {detail.get('hours')} hours. I have stopped looking and have not reported it ready. To have "
-                f"me follow it again, say exactly: \"{resume_phrase(spec)}\"")
+                f"for {detail.get('hours')} hours. I have stopped looking and have not reported it ready. "
+                "Do you want me to follow it again?")
     if code == "check_unresolved":
         unreported = "" if detail.get("reported") else " I could not record that on the issue yet."
         return (f"The required check `{_one_line(detail.get('check'))}` still fails on the pull request for "

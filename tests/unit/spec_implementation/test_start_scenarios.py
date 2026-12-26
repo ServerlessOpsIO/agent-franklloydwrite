@@ -851,9 +851,9 @@ def test_another_member_s_request_leaves_a_question_with_the_one_who_was_asked(
     assert work_on(workflow, requester).code == "awaiting_consent"
     before, writes = the_run(workflow), github.writes()
     outcome = work_on(workflow, other_requester)
-    assert outcome.code == "awaiting_requester" and "exactly" not in outcome.text
+    assert outcome.code == "awaiting_requester" and "?" not in outcome.text
     assert vars(the_run(workflow)) == vars(before)  # who asked, where, for what, and what they were shown
-    assert go_on(workflow, other_requester).code == "not_requester"
+    assert go_on(workflow, other_requester).code == "not_outstanding"
     tick()
     assert github.writes() == writes and len(workflow.runner.launched) == 1
     assert go_on(workflow, requester).code == "queued"

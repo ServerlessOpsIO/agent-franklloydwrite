@@ -10,9 +10,8 @@ import pytest
 from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING, QUEUED
 from common.spec_implementation import journal as journals
 from common.spec_implementation import resolve
-from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, PLAN_PULL, REPO, REQUESTER, RESUME,
-                      SHORT_REQUEST, SKILL_PATH, SLUG, SPEC_DIR, SPEC_REQUEST, WORK_REQUEST, blocked, go_on, taken,
-                      work_on)
+from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, ISSUE_URL, ORG, PLAN_PULL, REPO, REQUESTER, SHORT_REQUEST,
+                      SKILL_PATH, SLUG, SPEC_DIR, SPEC_REQUEST, WORK_REQUEST, blocked, go_on, taken, waiting, work_on)
 
 
 def the_run(workflow):
@@ -290,7 +289,8 @@ def test_a_repeat_request_reports_what_exists_and_waits_for_permission(workflow,
     outcome = work_on(workflow, requester)
     assert outcome.code == "awaiting_consent"
     assert outcome.detail["existing"] == {"branch": BRANCH, "pulls": []}
-    assert f"`{BRANCH}`" in outcome.text and RESUME in outcome.text
+    assert f"`{BRANCH}`" in outcome.text and outcome.text.endswith("?") and "exactly" not in outcome.text
+    assert waiting(workflow, requester) == [(SLUG, ISSUE, SPEC_DIR, "stopped_work", requester.reply_context)]
     tick()
     assert github.writes() == before and len(workflow.runner.launched) == 1
     assert the_run(workflow).run_id == stopped.run_id  # the same run, still stopped
@@ -299,11 +299,14 @@ def test_a_repeat_request_reports_what_exists_and_waits_for_permission(workflow,
 def test_only_the_requester_can_say_yes_and_only_once(workflow, requester, other_requester, github, tick):
     interrupted(workflow, tick, requester)
     work_on(workflow, requester)
-    assert go_on(workflow, other_requester).code == "not_requester"
+    reads = len(github.calls)
+    assert go_on(workflow, other_requester).code == "not_outstanding" and len(github.calls) == reads
     tick()
     assert the_run(workflow).state == AWAITING_CONSENT and len(workflow.runner.launched) == 1
-    assert go_on(workflow, requester).code == "queued"
-    assert go_on(workflow, requester).code == "not_outstanding"
+    assert go_on(workflow, requester).code == "queued" and waiting(workflow, requester) == []
+    again = go_on(workflow, requester)
+    assert again.code == "not_outstanding" and "already said yes" in again.text
+    assert the_run(workflow).state == QUEUED
     github.fail(on="/tarball/", status=403)
     tick()
     assert the_run(workflow).state == BLOCKED
@@ -355,9 +358,59 @@ def test_progress_that_does_not_match_stops_with_an_explanation(workflow, reques
     outcome = go_on(workflow, requester)
     assert outcome.code == "blocked" and outcome.detail["step"] == "branch"
     assert outcome.detail["reason"] == "diverged" and f"`{BRANCH}`" in outcome.text
+    assert waiting(workflow, requester) == []  # nobody can say yes to that
     tick()
     assert github.writes() == before and len(workflow.runner.launched) == 1
     assert github.commits[github.branches[BRANCH]]["author"] == "someone-else"  # their work is as they left it
+
+
+def test_a_yes_for_what_then_changed_is_asked_for_again_from_any_conversation(workflow, requester, opened, github, tick):
+    import dataclasses
+    elsewhere = dataclasses.replace(requester, reply_context=dict(requester.reply_context, thread="9.9"))
+    [pull] = github.open_pulls()
+    run = the_run(workflow)
+    run.state = BLOCKED
+    workflow.store.save(run)
+    assert "/pull/" in work_on(workflow, requester).text
+    pull["state"] = "closed"  # a person closed it after the question was asked
+    launched = len(workflow.runner.launched)
+    outcome = go_on(workflow, elsewhere)
+    assert outcome.code == "awaiting_consent" and outcome.detail["changed"] is True
+    assert "has changed" in outcome.text and "/pull/" not in outcome.text and outcome.text.endswith("?")
+    tick()
+    run = the_run(workflow)
+    assert run.state == AWAITING_CONSENT and run.resume_decision is None and len(workflow.runner.launched) == launched
+    assert run.reply_context == requester.reply_context and len(waiting(workflow, requester)) == 1
+    assert go_on(workflow, requester).code == "queued"  # for what was shown the second time
+
+
+@pytest.mark.parametrize("values", [{"number": 12}, {"slug": f"{ORG}/another"}, {"slug": f"AnotherOrg/{REPO}"}])
+def test_a_yes_about_another_issue_is_for_nothing_that_waits(workflow, requester, github, tick, values):
+    interrupted(workflow, tick, requester)
+    work_on(workflow, requester)
+    reads = len(github.calls)
+    assert go_on(workflow, requester, **values).code == "not_outstanding" and len(github.calls) == reads
+    assert the_run(workflow).state == AWAITING_CONSENT
+
+
+def test_work_on_a_spec_the_issue_is_no_longer_tied_to_does_not_go_on(workflow, requester, github, tick):
+    interrupted(workflow, tick, requester)
+    work_on(workflow, requester)
+    github.issues[ISSUE]["body"] = github.issues[ISSUE]["body"].replace(SPEC_DIR, "specs/returns")
+    github.pulls[PLAN_PULL]["files"] = []
+    github.push("main", {f"{SPEC_DIR}/spec.md": "# Checkout\n", "specs/returns/spec.md": "# Returns\n"})
+    outcome = go_on(workflow, requester)
+    assert outcome.code == "unresolved" and outcome.detail["reason"] == "conflicting_specs"
+    assert SPEC_DIR in outcome.text and "specs/returns" in outcome.text
+    assert the_run(workflow).state == AWAITING_CONSENT and len(workflow.runner.launched) == 1
+
+
+def test_work_whose_spec_only_the_pull_requests_name_goes_on(workflow, requester, github, tick):
+    github.issues[ISSUE]["body"] = f"Plan: https://github.com/{SLUG}/pull/{PLAN_PULL}"
+    github.push("main", {f"{SPEC_DIR}/spec.md": "# Checkout\n"})
+    interrupted(workflow, tick, requester)
+    work_on(workflow, requester)
+    assert go_on(workflow, requester).code == "queued"
 
 
 def test_a_branch_the_workflow_did_not_make_is_never_written_to(workflow, requester, github, tick):

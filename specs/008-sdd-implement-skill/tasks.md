@@ -90,14 +90,14 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 ### Tests
 
-- [ ] T014 [P] [US5] In `tests/unit/spec_implementation/test_state.py`, cover the waiting record: written, listed for one person only, removed, and ignored and removed when its run no longer waits for that person.
-- [ ] T015 [P] [US5] In `tests/unit/spec_implementation/test_entry_contract.py`, `test_checks_contract.py`, and `test_start_scenarios.py` beside it, cover `resume` for both kinds of question: accepted; wrong person; nothing waiting; work changed, which asks again and is accepted after that; a paused pull request with a different head; a second yes, which starts nothing more and does not suggest that the first was lost; and stopped work that is no longer the workflow's own or has diverged, which is reported as today.
+- [X] T014 [P] [US5] In `tests/unit/spec_implementation/test_state.py`, cover the waiting record: written, listed for one person only, removed, and ignored and removed when its run no longer waits for that person.
+- [X] T015 [P] [US5] In `tests/unit/spec_implementation/test_entry_contract.py`, `test_checks_contract.py`, and `test_start_scenarios.py` beside it, cover `resume` for both kinds of question: accepted; wrong person; nothing waiting; work changed, which asks again and is accepted after that; a paused pull request with a different head; a second yes, which starts nothing more and does not suggest that the first was lost; and stopped work that is no longer the workflow's own or has diverged, which is reported as today.
 
 ### Implementation
 
-- [ ] T016 [US5] In `src/common/common/spec_implementation/state.py`, add the waiting record with `Waiting record.pk`, `Waiting record.sk`, `Waiting record.repository`, `Waiting record.issue_number`, `Waiting record.spec_dir`, `Waiting record.kind`, and `Waiting record.reply_context`, and methods to write, list for a principal, and remove it. All fields are defined in [data-model.md](data-model.md). Use only the table's existing keys and get, put, delete, and query.
-- [ ] T017 [US5] In `src/common/common/spec_implementation/start.py` and `src/common/common/spec_implementation/watch.py`, write the record when a run starts waiting, and remove it when the run stops waiting. In `resume`, make the checks in the [contract](contracts/skill-and-tools.md), using `Run.resume_decision`, `Run.duplicate_artifacts`, and `Run.watch.paused.head` from [data-model.md](data-model.md).
-- [ ] T018 [US5] In `src/common/common/spec_implementation/wording.py`, ask about resuming with no exact sentence, and say when nothing is waiting and when something has changed. Until T025, the text parser still accepts the old sentence.
+- [X] T016 [US5] In `src/common/common/spec_implementation/state.py`, add the waiting record with `Waiting record.pk`, `Waiting record.sk`, `Waiting record.repository`, `Waiting record.issue_number`, `Waiting record.spec_dir`, `Waiting record.kind`, and `Waiting record.reply_context`, and methods to write, list for a principal, and remove it. All fields are defined in [data-model.md](data-model.md). Use only the table's existing keys and get, put, delete, and query.
+- [X] T017 [US5] In `src/common/common/spec_implementation/start.py` and `src/common/common/spec_implementation/watch.py`, write the record when a run starts waiting, and remove it when the run stops waiting. In `resume`, make the checks in the [contract](contracts/skill-and-tools.md), using `Run.resume_decision`, `Run.duplicate_artifacts`, and `Run.watch.paused.head` from [data-model.md](data-model.md).
+- [X] T018 [US5] In `src/common/common/spec_implementation/wording.py`, ask about resuming with no exact sentence, and say when nothing is waiting and when something has changed. Until T025, the text parser still accepts the old sentence.
 
 **Checkpoint**: Workflow side of story 5 passes.
 

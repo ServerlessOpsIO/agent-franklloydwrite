@@ -914,11 +914,17 @@ def work_on(workflow, requester, number=ISSUE, slug=SLUG):
     return workflow.request(Request(owner, repo, issue_number=number), requester)
 
 
-def go_on(workflow, requester, slug=SLUG):
-    """Say yes to going on with the work that stopped."""
+def go_on(workflow, requester, number=ISSUE, slug=SLUG):
+    """Say yes to the question about the work on one issue that stopped."""
     from common.spec_implementation.resolve import Request
     owner, repo = slug.split("/")
-    return workflow.resume(Request(owner, repo, spec_dir=SPEC_DIR), requester)
+    return workflow.resume(Request(owner, repo, issue_number=number), requester)
+
+
+def waiting(workflow, requester):
+    """What is waiting for a person's answer: (repository, issue, spec, kind, where it was asked)."""
+    return [(item["repository"], item["issue_number"], item["spec_dir"], item["kind"], item["reply_context"])
+            for item, _ in workflow.store.waiting(requester.principal)]
 
 
 def restarted(workflow):
