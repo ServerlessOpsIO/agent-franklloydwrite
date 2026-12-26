@@ -18,6 +18,9 @@ metadata:
   - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/blob/main/specs/008-sdd-implement-skill/spec.md
     title: Specification
     icon: docs
+  - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/blob/main/specs/008-sdd-implement-skill/plan.md
+    title: Implementation plan
+    icon: docs
   - url: https://github.com/ServerlessOpsIO/agent-franklloydwrite/issues/37
     title: Spec tracking issue
     icon: github
