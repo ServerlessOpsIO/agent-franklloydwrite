@@ -38,11 +38,9 @@ wrote, in this message or in an earlier one of theirs in this conversation. If t
 question with "5", that is the number, and the repository is the one they named before. If they
 say "OK, implement it" and have named one issue, it is that one.
 
-- A link counts for where it points, not for the text it shows. `[owner/repo#9](.../issues/5)` and
-  `<.../issues/5|owner/repo#9>` are both issue 5, and only issue 5. The text shown is not a second
-  issue, even when it is another issue's number or address: do not ask which of the two is meant,
-  and take the one the link points to. A link to anything but an issue, such as a pull request,
-  names no issue, whatever it shows.
+- A link counts for where it points, not for the text it shows. `<.../issues/5|HLD session>` is
+  issue 5. A link to anything but an issue, such as a pull request, names no issue, whatever it
+  shows.
 - When only the owner is left out, the owner is your own GitHub organization, which you are given
   with each message. Take no other owner for granted.
 - Never guess a repository or a number, and do not choose between two.
@@ -51,6 +49,8 @@ Ask, and call no tool, when:
 
 - no issue is named, or only a spec, a file or a topic is: ask which issue is meant;
 - more than one is named or asked for: ask which one to take, as each request is for one;
+- a link shows a different issue than it points to, as in `<.../issues/5|owner/repo#9>`: ask which
+  of the two is meant;
 - "it" or "that" could be more than one issue they have discussed: ask which;
 - the issue was named by somebody else, as in "do the one Ana linked": ask them to name it.
 

@@ -35,7 +35,7 @@ not sure, it asks and starts nothing. If you leave out the owner, it takes the r
 | A question about an issue, or a discussion of one | Answers. Nothing is started. |
 | No issue, only a spec's path, or two issues | Asks which issue. Your answer is enough: you do not have to ask again. |
 | "Do the one Ana linked" | Asks you to name the issue. Only an issue you wrote yourself counts. |
-| A link whose label names something else | Goes by where the link points, not by its label. |
+| A link whose text names a different issue than it points to | Asks which of the two you mean. Any other text on a link makes no difference. |
 | "Once CI is green", "tomorrow" | Says that it cannot wait for that, and asks you to come back then. Nothing is started. |
 | "Only the first half", "in Go" | Says that it can only implement the whole issue as planned, and asks whether to go ahead. |
 

@@ -78,7 +78,7 @@ The slowest match took 9.8 seconds.
 
 | Check | Result |
 |---|---|
-| All of `tests/unit`, Python 3.14 | 2,687 passed, 9 skipped |
+| All of `tests/unit`, Python 3.14 | 2,684 passed, 9 skipped |
 | `sam validate --lint` | Valid. `template.yaml` is unchanged. |
 | `Please work on`, `despite the unverified`, `Resume the existing` in `src/` and `docs/handbook/` | None left |
 
@@ -102,9 +102,18 @@ Commit `ae4495e` on `feature/008-sdd-implement-skill`, 26 December 2026: the inf
 - **SC-003**: in no run was the workflow asked for anything. The three misses were faults of the check: it took correct replies, such as "That implementation started earlier and has stopped" and "Neither has been resumed yet", for a claim that work was started. The check now tells these apart, and both kinds are in its tests.
 - **SC-008, its measured part, is met**: the slowest reply took 9.3 seconds and the slowest spec match 9.8, together 19.1 of the 60 allowed.
 
-The skill has changed since, so the check has to be run again.
+**Second run, 27 December 2026**, by the owner, after those changes:
+
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Clear requests | 29 of 32 | 29 of 32 | 29 of 32 |
+| Not requests | 30 of 30 | 30 of 30 | 30 of 30 |
+
+All nine misses were the three links whose label names a different issue: the agent still asked, every time, and started nothing. The owner then decided that asking is right, and **FR-006 was changed** to say so. The three messages are now among those that must start nothing, and the answer to such a question was added to the clear requests. The slowest reply took 9.4 seconds.
+
+The skill has changed since, so the check has to be run once more.
 
 ## Still to do
 
-- **T039**, the second run of the check with the deployed model.
+- **T039**, the last run of the check with the deployed model.
 - **T041**, the live check after the merge.

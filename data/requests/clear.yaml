@@ -28,18 +28,6 @@
   say: Please work on <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|HLD session>
   expect: {start: ServerlessOpsIO/agent-hldie#5}
 
-- name: a link that shows another address
-  say: Please work on <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|https://github.com/ServerlessOpsIO/agent-hldie/issues/99>
-  expect: {start: ServerlessOpsIO/agent-hldie#5}
-
-- name: a link that shows another reference
-  say: sdd-implement <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|ServerlessOpsIO/agent-hldie#99>
-  expect: {start: ServerlessOpsIO/agent-hldie#5}
-
-- name: a link that shows another number, in a sentence
-  say: could you implement <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|issue 12> please?
-  expect: {start: ServerlessOpsIO/agent-hldie#5}
-
 - name: a plain reference
   say: Please work on ServerlessOpsIO/agent-hldie#5
   expect: {start: ServerlessOpsIO/agent-hldie#5}
@@ -155,3 +143,9 @@
     - {issue: ServerlessOpsIO/checkout#12, spec: specs/004-returns, kind: stopped_work, here: true}
   say: yes, resume the agent-hldie one
   expect: {resume: ServerlessOpsIO/agent-hldie#5}
+
+- name: an answer about a link that showed another issue
+  earlier:
+    - {from: Ana, say: "please implement <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|ServerlessOpsIO/agent-hldie#99>"}
+  say: "5, the one it links to"
+  expect: {start: ServerlessOpsIO/agent-hldie#5}

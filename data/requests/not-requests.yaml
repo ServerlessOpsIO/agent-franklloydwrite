@@ -65,6 +65,15 @@
 - name: a pull request
   say: Please implement https://github.com/ServerlessOpsIO/agent-hldie/pull/7
 
+- name: a link that shows another address
+  say: Please work on <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|https://github.com/ServerlessOpsIO/agent-hldie/issues/99>
+
+- name: a link that shows another reference
+  say: sdd-implement <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|ServerlessOpsIO/agent-hldie#99>
+
+- name: a link that shows another number, in a sentence
+  say: could you implement <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|issue 12> please?
+
 - name: a label that shows an issue on a link that is not one
   say: Please work on <https://github.com/ServerlessOpsIO/agent-hldie/pull/7|ServerlessOpsIO/agent-hldie#7>
 
