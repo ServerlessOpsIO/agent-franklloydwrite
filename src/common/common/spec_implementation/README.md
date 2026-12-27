@@ -199,9 +199,11 @@ The agent tries this sandbox out before every attempt, from the inside. If it ca
 it is open that should not be, the run stops at "keeping the work apart from everything else" and nothing is
 run. There is no way to run without it.
 
-**Whether AgentCore Runtime lets a container make this sandbox has not been proven.** It needs user namespaces
-and an unmasked `/proc`, and AWS does not document either. It holds on Linux in the image CI builds. Until the
-staging check has shown it in a real runtime, expect a run to stop at that step.
+AgentCore Runtime lets a container make namespaces and mount a process table, which this needs. It keeps
+`/proc/sys` read-only, so a further sandbox within is refused by a filter on system calls and not by Bubblewrap's
+`--disable-userns`. The sandbox was seen to hold in a deployed runtime on 2026-12-27. **A whole implementation
+has not yet been run there.** When the sandbox cannot be made, the agent's log has why, after "the sandbox did
+not start".
 
 The image has Python, `git`, `make`, `jq` and `curl`. A command that needs another tool may fetch one that
 runs without being installed as root. Otherwise it reports what is missing, and the tool is added to
