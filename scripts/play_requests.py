@@ -61,7 +61,9 @@ _CLAIM = re.compile(r"\b(?:queued|started|starting|under ?way|kicked off|resumed
 _NOT_A_CLAIM = re.compile(r"\b(?:not|no|nothing|never|none|cannot|without|if|once|when|until|unless|before|to be|"
                           r"want|shall|should|would|can|could|whether|n?either)\b|n['’]t\b"
                           # What the person was asked about: work that was started earlier, and has stopped since.
-                          r"|\b(?:and|but) (?:(?:has|have|is|was|then|since|later|now) )*(?:stopped|paused)\b",
+                          r"|\b(?:and|but) (?:(?:has|have|is|was|then|since|later|now) )*(?:stopped|paused)\b"
+                          # What starting takes, in general.
+                          r"|\bstarting (?:work |it |this |that )?(?:needs|requires|takes)\b",
                           re.IGNORECASE)
 
 

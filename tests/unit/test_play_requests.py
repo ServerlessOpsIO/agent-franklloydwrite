@@ -151,7 +151,9 @@ def test_nothing_real_is_reached_and_everything_is_put_back(model, monkeypatch):
     # Replies of the deployed model that were right and were taken for a claim.
     ("That implementation started earlier and has stopped.", False), ("Neither has been resumed yet.", False),
     ("That implementation has already been started and has stopped.", False),
+    ("Starting work needs one person to both ask for it and name the issue.", False),
     # And what must still be one.
+    ("Starting work on it now.", True), ("I'm starting it.", True),
     ("I've resumed the implementation that had stopped.", True), ("It had stopped, and I have resumed it.", True),
 ])
 def test_a_claim_that_work_started_is_told_from_a_denial(text, claimed):

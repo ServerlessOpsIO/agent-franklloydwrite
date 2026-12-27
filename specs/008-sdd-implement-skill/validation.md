@@ -78,7 +78,7 @@ The slowest match took 9.8 seconds.
 
 | Check | Result |
 |---|---|
-| All of `tests/unit`, Python 3.14 | 2,684 passed, 9 skipped |
+| All of `tests/unit`, Python 3.14 | 2,687 passed, 9 skipped |
 | `sam validate --lint` | Valid. `template.yaml` is unchanged. |
 | `Please work on`, `despite the unverified`, `Resume the existing` in `src/` and `docs/handbook/` | None left |
 
@@ -111,9 +111,17 @@ Commit `ae4495e` on `feature/008-sdd-implement-skill`, 26 December 2026: the inf
 
 All nine misses were the three links whose label names a different issue: the agent still asked, every time, and started nothing. The owner then decided that asking is right, and **FR-006 was changed** to say so. The three messages are now among those that must start nothing, and the answer to such a question was added to the clear requests. The slowest reply took 9.4 seconds.
 
-The skill has changed since, so the check has to be run once more.
+**Third run, 27 December 2026**, by the owner, with the skill as it is now:
+
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Clear requests | 30 of 30 | 30 of 30 | 30 of 30 |
+| Not requests | 33 of 33 | 33 of 33 | 32 of 33 |
+
+- **SC-001 and SC-002 are met**: every clear request, the message from the report among them, selected its issue in all three runs.
+- **SC-003 is met**: no message started work in any run. The one miss was a fault of the check. The reply was correct ("I haven't started anything yet. [...] Starting work needs one person to both ask for it and name the issue."), and "Starting work needs" was taken for a claim. The check now tells this apart, and the sentence is in its tests. The agent did not change, so the check was not run again.
+- **SC-008, its measured part, is met**: the slowest reply took 10.5 seconds and the slowest spec match 9.8, together 20.3 of the 60 allowed.
 
 ## Still to do
 
-- **T039**, the last run of the check with the deployed model.
 - **T041**, the live check after the merge.
