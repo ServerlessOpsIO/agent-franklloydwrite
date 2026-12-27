@@ -62,7 +62,9 @@ What the container must allow:
 
 So the sandbox no longer uses `--disable-userns`. A seccomp filter refuses `clone` and `unshare` with a new user namespace, and says `clone3`, whose flags it cannot see, does not exist. The preflight still looks for `nesting` from inside. With `/proc/sys` read-only on Linux x86-64, the old sandbox failed with those same words and the new one held.
 
-**Not proven.** The new sandbox has not yet been tried in AgentCore Runtime.
+**The new sandbox was then tried in the same deployed container**, from a temporary folder, on Linux arm64 with Python 3.14.11. The preflight held, with all 12 facts as they must be. Threads, `git` and the Claude Agent SDK's own program started inside it, and its folder was removed.
+
+**Not proven.** A whole implementation attempt has not yet run in AgentCore Runtime.
 
 Any process in the runtime can ask the metadata address for the runtime role's credentials, whatever the network mode is. So the sandbox has no network of its own. Ordinary outbound access goes through a proxy in the trusted process, which refuses private, loopback and link-local addresses.
 

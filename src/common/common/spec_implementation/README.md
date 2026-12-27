@@ -201,8 +201,9 @@ run. There is no way to run without it.
 
 AgentCore Runtime lets a container make namespaces and mount a process table, which this needs. It keeps
 `/proc/sys` read-only, so a further sandbox within is refused by a filter on system calls and not by Bubblewrap's
-`--disable-userns`. **The whole sandbox has not yet been seen to hold in a real runtime.** When it cannot be
-made, the agent's log has why, after "the sandbox did not start".
+`--disable-userns`. The sandbox was seen to hold in a deployed runtime on 2026-12-27. **A whole implementation
+has not yet been run there.** When the sandbox cannot be made, the agent's log has why, after "the sandbox did
+not start".
 
 The image has Python, `git`, `make`, `jq` and `curl`. A command that needs another tool may fetch one that
 runs without being installed as root. Otherwise it reports what is missing, and the tool is added to
