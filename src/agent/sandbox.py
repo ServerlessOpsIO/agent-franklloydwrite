@@ -14,7 +14,11 @@ to GitHub and has an AWS role. So they are started in a sandbox (Bubblewrap,
   could otherwise ask for the agent's AWS credentials, cannot be reached, and
   neither can the agent's own port. The ways out are two sockets in the
   attempt's folder, which the agent serves (`mediation`);
-- rights: no capabilities, no way to gain any, and no sandbox within;
+- rights: no capabilities, no way to gain any, and no sandbox within: in a user
+  namespace of its own a process would have them all again. The kernel is told
+  to refuse one by a filter on system calls (`_filter`). Bubblewrap's own way,
+  `--disable-userns`, writes to /proc/sys, which AgentCore Runtime mounts
+  read-only;
 - time: when the agent stops, or ends the attempt, everything started in the
   sandbox is gone with it.
 
@@ -24,17 +28,23 @@ them from inside. Where the sandbox cannot be started, or one of them is found,
 the work is stopped with the reason. There is no weaker way to run it.
 """
 
+import contextlib
 import json
+import logging
 import os
+import platform
 import secrets
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from common.spec_implementation import Blocked
+
+logger = logging.getLogger("agent")
 
 HERE = Path(__file__).parent
 BWRAP = "bwrap"
@@ -88,12 +98,63 @@ class Folder:
         return not self.path.exists()
 
 
-def command(folder, inside):
-    """Return the command that runs `inside` in a sandbox with an attempt's folder."""
+# --- no user namespace within ----------------------------------------------------------
+
+CLONE_NEWUSER = 0x10000000
+# For each kind of machine: how the kernel calls it, and its numbers for clone, unshare and clone3.
+_AARCH64, _X86_64 = (0xC00000B7, 220, 97, 435), (0xC000003E, 56, 272, 435)
+MACHINES = {"aarch64": _AARCH64, "arm64": _AARCH64, "x86_64": _X86_64}
+_LOAD, _EQUAL, _AT_LEAST, _ANY_BIT, _RETURN = 0x20, 0x15, 0x35, 0x45, 0x06  # of classic BPF
+_ALLOW, _KILL, _REFUSE, _UNKNOWN = 0x7FFF0000, 0x80000000, 0x00050000 | 1, 0x00050000 | 38  # EPERM and ENOSYS
+
+
+def _filter(machine):
+    """Return the seccomp filter, as the kernel takes it, that refuses a new user namespace and nothing else.
+
+    clone3 has its flags in memory, where a filter cannot look. It is said not
+    to exist, and the C library then uses clone. Calls made in the manner of
+    another machine have other numbers, so they are not let through at all.
+    """
+    kind, clone, unshare, clone3 = MACHINES[machine]
+    steps = [
+        (_LOAD, 0, 0, 4),                    # 0: the kind of machine
+        (_EQUAL, 0, 8, kind),                # 1: another: to 10
+        (_LOAD, 0, 0, 0),                    # 2: the call's number
+        (_AT_LEAST, 7, 0, 0x40000000),       # 3: x86-64's other numbers: to 11
+        (_EQUAL, 6, 0, clone3),              # 4: to 11
+        (_EQUAL, 1, 0, clone),               # 5: to 7
+        (_EQUAL, 0, 2, unshare),             # 6: anything else: to 9
+        (_LOAD, 0, 0, 16),                   # 7: its flags, the first argument's lower half
+        (_ANY_BIT, 3, 0, CLONE_NEWUSER),     # 8: to 12
+        (_RETURN, 0, 0, _ALLOW),             # 9
+        (_RETURN, 0, 0, _KILL),              # 10
+        (_RETURN, 0, 0, _UNKNOWN),           # 11
+        (_RETURN, 0, 0, _REFUSE),            # 12
+    ]
+    return b"".join(struct.pack("<HBBI", *step) for step in steps)
+
+
+@contextlib.contextmanager
+def _rules():
+    """Yield an open file Bubblewrap can read the filter from. It is closed before anything is run inside."""
+    machine = platform.machine()
+    if machine not in MACHINES:
+        raise OSError(f"no filter for {machine}")
+    reading, writing = os.pipe()
+    try:
+        with open(writing, "wb") as held:
+            held.write(_filter(machine))
+        yield reading
+    finally:
+        os.close(reading)
+
+
+def command(folder, inside, rules):
+    """Return the command that runs `inside` in a sandbox with an attempt's folder. rules is the filter's open file."""
     asked = [
         BWRAP,
         "--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try",
-        "--disable-userns", "--cap-drop", "ALL", "--die-with-parent", "--new-session",
+        "--seccomp", str(rules), "--cap-drop", "ALL", "--die-with-parent", "--new-session",
         "--clearenv",
         "--ro-bind", "/usr", "/usr",
         "--symlink", "usr/bin", "/bin", "--symlink", "usr/sbin", "/sbin",
@@ -120,9 +181,10 @@ def python(module, *arguments):
 
 def start(folder, inside):
     """Start `inside` in the sandbox. Return the process: it reads answers and writes questions."""
-    return subprocess.Popen(
-        command(folder, inside), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        env={}, cwd="/", close_fds=True, start_new_session=True)
+    with _rules() as rules:
+        return subprocess.Popen(
+            command(folder, inside, rules), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            env={}, cwd="/", close_fds=True, pass_fds=(rules,), start_new_session=True)
 
 
 # --- whether it holds -----------------------------------------------------------------
@@ -140,10 +202,18 @@ def _look(folder, other, port, name):
     facts = json.dumps({"other": str(other), "agent": str(HERE), "port": port, "socket": name,
                         "environment": sorted(ENVIRONMENT)})
     try:
-        done = subprocess.run(command(folder, python("probe", facts)), stdin=subprocess.DEVNULL, capture_output=True,
-                              env={"SYNTHETIC_MARKER": "not-a-secret"}, cwd="/", timeout=CHECK_SECONDS, check=False)
-        found = json.loads(done.stdout) if done.returncode == 0 else None
-    except (OSError, ValueError, subprocess.SubprocessError):
+        with _rules() as rules:
+            done = subprocess.run(command(folder, python("probe", facts), rules), stdin=subprocess.DEVNULL,
+                                  capture_output=True, env={"SYNTHETIC_MARKER": "not-a-secret"}, cwd="/",
+                                  pass_fds=(rules,), timeout=CHECK_SECONDS, check=False)
+        if done.returncode != 0:
+            # Bubblewrap's own words, which name an option or a path of this file. Nothing of a repository's ran.
+            said = [line for line in done.stderr.decode("utf-8", "replace").splitlines() if line.startswith("bwrap:")]
+            logger.warning("the sandbox did not start: %s", " ".join(said)[:300] or f"exit {done.returncode}")
+            return None
+        found = json.loads(done.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        logger.warning("the sandbox did not start: %s", type(error).__name__)
         return None
     return found if isinstance(found, dict) else None
 

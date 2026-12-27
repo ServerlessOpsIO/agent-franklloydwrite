@@ -42,7 +42,7 @@ A trusted parent process held synthetic markers in its environment, in a file, a
 | The agent's port on loopback, and its abstract socket | Refused |
 | Writing outside the workspace | `/usr` is read-only |
 | Capabilities, and gaining any | None, and none can be gained |
-| Making a further user namespace | Refused with `--disable-userns` |
+| Making a further user namespace | Refused with `--disable-userns`. Since 2026-12-27 by a system-call filter instead: see below |
 
 What the container must allow:
 
@@ -52,7 +52,17 @@ What the container must allow:
 | `/proc` not masked by the container runtime | Needed: with a masked `/proc` the kernel refuses the sandbox its own |
 | Privileged container, or added capabilities | Not needed |
 
-**Not proven.** AWS does not document whether AgentCore Runtime allows user namespaces or masks `/proc`. If either is missing, `bwrap` does not start, every attempt is stopped by the preflight, and direct implementation cannot be used there. Only the staging run can tell.
+**Looked at in AgentCore Runtime on 2026-12-27**, after the first live run stopped at `isolation` / `not_available`. AWS documents none of this.
+
+| In the deployed container, as the agent's user | Outcome |
+|---|---|
+| User, process and network namespaces | Can be made |
+| A process table of the sandbox's own | Can be mounted |
+| `/proc/sys` | Read-only, so `--disable-userns` fails: `bwrap: cannot open /proc/sys/user/max_user_namespaces: Read-only file system`. This alone stopped the run |
+
+So the sandbox no longer uses `--disable-userns`. A seccomp filter refuses `clone` and `unshare` with a new user namespace, and says `clone3`, whose flags it cannot see, does not exist. The preflight still looks for `nesting` from inside. With `/proc/sys` read-only on Linux x86-64, the old sandbox failed with those same words and the new one held.
+
+**Not proven.** The new sandbox has not yet been tried in AgentCore Runtime.
 
 Any process in the runtime can ask the metadata address for the runtime role's credentials, whatever the network mode is. So the sandbox has no network of its own. Ordinary outbound access goes through a proxy in the trusted process, which refuses private, loopback and link-local addresses.
 

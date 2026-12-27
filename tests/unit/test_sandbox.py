@@ -6,6 +6,7 @@ make namespaces, and is skipped where there is none, as on a Mac.
 
 import json
 import os
+import struct
 import subprocess
 import time
 
@@ -35,11 +36,13 @@ def pairs(asked, option, size=2):
 
 
 def test_nothing_is_shared_that_could_lead_back_to_the_agent(folder):
-    asked = sandbox.command(folder, ["true"])
-    for option in ("--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--disable-userns", "--clearenv",
+    asked = sandbox.command(folder, ["true"], 7)
+    for option in ("--unshare-user", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--clearenv",
                    "--die-with-parent", "--new-session"):
         assert option in asked, option
     assert pairs(asked, "--cap-drop", 1) == [("ALL",)] and "--cap-add" not in asked and "--share-net" not in asked
+    assert pairs(asked, "--seccomp", 1) == [("7",)]
+    assert "--disable-userns" not in asked  # it writes to /proc/sys, which is read-only in AgentCore Runtime
     # What may be written is the attempt's own, and no more.
     assert pairs(asked, "--bind") == [(str(folder / "tmp"), "/tmp"), (str(folder / "home"), sandbox.HOME),
                                       (str(folder / "work"), sandbox.WORK)]
@@ -53,7 +56,7 @@ def test_nothing_is_shared_that_could_lead_back_to_the_agent(folder):
 def test_the_environment_is_named_and_holds_nothing_of_the_agent_s(folder, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-the-real-key")
     monkeypatch.setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", "http://169.254.170.2/x")
-    asked = sandbox.command(folder, ["true"])
+    asked = sandbox.command(folder, ["true"], 7)
     assert dict(pairs(asked, "--setenv")) == sandbox.ENVIRONMENT
     assert "sk-the-real-key" not in " ".join(asked) and "AWS_" not in " ".join(asked)
     started = {}
@@ -115,6 +118,53 @@ def test_a_sandbox_that_does_not_start_or_does_not_answer_stops_the_work(install
     assert blocked.value.reason == "not_available"
 
 
+def test_why_it_did_not_start_is_logged_and_nothing_else_that_was_said(installed, monkeypatch, tmp_path, caplog):
+    said = b"something of the attempt's\nbwrap: cannot open /proc/sys/user/max_user_namespaces: Read-only file system\n"
+    monkeypatch.setattr(sandbox.subprocess, "run", lambda command, **_: subprocess.CompletedProcess(command, 1, b"", said))
+    monkeypatch.setattr(sandbox.logger, "propagate", True)
+    with pytest.raises(Blocked):
+        sandbox.check(tmp_path)
+    assert "bwrap: cannot open /proc/sys/user/max_user_namespaces" in caplog.text and "of the attempt's" not in caplog.text
+
+
+def _ruling(machine, kind, number, flags=0):
+    """What the filter answers to one system call, worked out as the kernel would."""
+    steps = list(struct.iter_unpack("<HBBI", sandbox._filter(machine)))
+    held, at = {0: number, 4: kind, 16: flags}, 0
+    while True:
+        code, yes, no, value = steps[at]
+        if code == 0x20:
+            loaded = held[value]
+        elif code == 0x06:
+            return value
+        else:
+            true = {0x15: loaded == value, 0x35: loaded >= value, 0x45: bool(loaded & value)}[code]
+            at += yes if true else no
+        at += 1
+
+
+@pytest.mark.parametrize("machine, kind, clone, unshare, clone3, other", [
+    ("aarch64", 0xC00000B7, 220, 97, 435, 0x40000028), ("x86_64", 0xC000003E, 56, 272, 435, 0x40000003)])
+def test_only_a_new_user_namespace_is_refused(machine, kind, clone, unshare, clone3, other):
+    allowed, refused, unknown, killed = 0x7FFF0000, 0x00050001, 0x00050026, 0x80000000
+    for number in (clone, unshare):
+        assert _ruling(machine, kind, number, 0x10000000) == refused
+        assert _ruling(machine, kind, number, 0x10000000 | 0x20000000 | 17) == refused
+        assert _ruling(machine, kind, number, 17) == allowed       # a program is started
+        assert _ruling(machine, kind, number, 0x003D0F00) == allowed  # and a thread
+    assert _ruling(machine, kind, clone3) == unknown
+    assert _ruling(machine, kind, 0, 0x10000000) == allowed        # the same bits, to a call that is neither
+    assert _ruling(machine, other, unshare, 0x10000000) == killed
+
+
+def test_a_machine_there_is_no_filter_for_stops_the_work(installed, monkeypatch, tmp_path):
+    monkeypatch.setattr(sandbox.platform, "machine", lambda: "riscv64")
+    monkeypatch.setattr(sandbox.subprocess, "run", lambda *_, **__: pytest.fail("nothing is started"))
+    with pytest.raises(Blocked) as blocked:
+        sandbox.check(tmp_path)
+    assert blocked.value.reason == "not_available"
+
+
 # --- the real thing -------------------------------------------------------------------
 
 
@@ -129,8 +179,8 @@ def test_each_thing_out_of_reach_would_be_seen_if_it_were_not(monkeypatch):
     command = sandbox.command
 
     def without(*options):
-        def made(folder, inside):
-            return [held for held in command(folder, inside) if held not in options]
+        def made(folder, inside, rules):
+            return [held for held in command(folder, inside, rules) if held not in options]
         return made
     monkeypatch.setattr(sandbox, "command", without("--unshare-net"))
     with pytest.raises(Blocked) as blocked:
@@ -140,13 +190,14 @@ def test_each_thing_out_of_reach_would_be_seen_if_it_were_not(monkeypatch):
     with pytest.raises(Blocked) as blocked:
         sandbox.check()
     assert blocked.value.reason == "open_environment"
-    monkeypatch.setattr(sandbox, "command", without("--disable-userns"))
-    with pytest.raises(Blocked) as blocked:
+    monkeypatch.setattr(sandbox, "command", command)
+    with monkeypatch.context() as patched, pytest.raises(Blocked) as blocked:
+        patched.setattr(sandbox, "_filter", lambda machine: struct.pack("<HBBI", 0x06, 0, 0, 0x7FFF0000))  # all is allowed
         sandbox.check()
     assert blocked.value.reason == "open_nesting"
 
-    def sharing(folder, inside):
-        asked = command(folder, inside)
+    def sharing(folder, inside, rules):
+        asked = command(folder, inside, rules)
         at = asked.index("--remount-ro")
         return asked[:at] + ["--ro-bind", str(sandbox.HERE), str(sandbox.HERE)] + asked[at:]
     monkeypatch.setattr(sandbox, "command", sharing)
@@ -169,5 +220,17 @@ def test_everything_started_inside_is_gone_with_the_sandbox():
                 break
             time.sleep(0.1)
         assert "sleep 4242" not in running
+    finally:
+        assert folder.remove()
+
+
+@real
+def test_threads_and_programs_still_start_inside():
+    folder = sandbox.Folder()
+    try:
+        process = sandbox.start(folder, [sandbox.sys.executable, "-c", (
+            "import subprocess, threading; t = threading.Thread(target=lambda: print('thread', flush=True)); "
+            "t.start(); t.join(); subprocess.run(['echo', 'program'], check=True)")])
+        assert process.communicate(timeout=30)[0] == b"thread\nprogram\n" and process.returncode == 0
     finally:
         assert folder.remove()
