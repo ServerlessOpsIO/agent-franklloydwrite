@@ -86,7 +86,7 @@ Nine were skipped at the baseline too. Four of these need the real sandbox, whic
 
 ## The branch's build and deployment (T040)
 
-Commit `ae4495e` on `feature/008-sdd-implement-skill`, 26 December 2026: the infrastructure build, the container build and the deployment of the branch's own stack all passed. That stack is not connected to Slack, so this shows that it builds and deploys, and not that a request works.
+Commit `5ffef96` (`ae4495e` before its message was rewritten) on `feature/008-sdd-implement-skill`, 26 December 2026: the infrastructure build, the container build and the deployment of the branch's own stack all passed. That stack is not connected to Slack, so this shows that it builds and deploys, and not that a request works.
 
 ## The check with the deployed model (T039)
 
