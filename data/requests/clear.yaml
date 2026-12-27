@@ -36,6 +36,10 @@
   say: sdd-implement <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|ServerlessOpsIO/agent-hldie#99>
   expect: {start: ServerlessOpsIO/agent-hldie#5}
 
+- name: a link that shows another number, in a sentence
+  say: could you implement <https://github.com/ServerlessOpsIO/agent-hldie/issues/5|issue 12> please?
+  expect: {start: ServerlessOpsIO/agent-hldie#5}
+
 - name: a plain reference
   say: Please work on ServerlessOpsIO/agent-hldie#5
   expect: {start: ServerlessOpsIO/agent-hldie#5}

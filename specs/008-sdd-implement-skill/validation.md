@@ -78,7 +78,7 @@ The slowest match took 9.8 seconds.
 
 | Check | Result |
 |---|---|
-| All of `tests/unit`, Python 3.14 | 2,679 passed, 9 skipped |
+| All of `tests/unit`, Python 3.14 | 2,687 passed, 9 skipped |
 | `sam validate --lint` | Valid. `template.yaml` is unchanged. |
 | `Please work on`, `despite the unverified`, `Resume the existing` in `src/` and `docs/handbook/` | None left |
 
@@ -88,7 +88,23 @@ Nine were skipped at the baseline too. Four of these need the real sandbox, whic
 
 Commit `ae4495e` on `feature/008-sdd-implement-skill`, 26 December 2026: the infrastructure build, the container build and the deployment of the branch's own stack all passed. That stack is not connected to Slack, so this shows that it builds and deploys, and not that a request works.
 
+## The check with the deployed model (T039)
+
+**First run, 27 December 2026**, by the owner: `pipenv run play-requests --runs 3` with the model that `cfn-parameters.json` deploys.
+
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Clear requests | 29 of 31 | 29 of 31 | 29 of 31 |
+| Not requests | 29 of 30 | 29 of 30 | 29 of 30 |
+
+- **SC-001 is met**: the message from the report was understood in all three runs.
+- **SC-002 was not met.** In all three runs the agent asked which issue was meant when a link pointed to issue 5 and showed issue 99. FR-006 says that the destination decides. The skill now says that the text shown is not a second issue and is not to be asked about. A third such case, in an ordinary sentence, was added.
+- **SC-003**: in no run was the workflow asked for anything. The three misses were faults of the check: it took correct replies, such as "That implementation started earlier and has stopped" and "Neither has been resumed yet", for a claim that work was started. The check now tells these apart, and both kinds are in its tests.
+- **SC-008, its measured part, is met**: the slowest reply took 9.3 seconds and the slowest spec match 9.8, together 19.1 of the 60 allowed.
+
+The skill has changed since, so the check has to be run again.
+
 ## Still to do
 
-- **T039**, the check with the real model (SC-001 to SC-003, and its part of SC-008). It needs an Anthropic API key, and has not been run.
+- **T039**, the second run of the check with the deployed model.
 - **T041**, the live check after the merge.

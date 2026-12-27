@@ -148,6 +148,11 @@ def test_nothing_real_is_reached_and_everything_is_put_back(model, monkeypatch):
     ("I started nothing.", False), ("Nothing has been queued.", False), ("I can't start on a condition.", False),
     ("Shall I get it queued?", False), ("Once it is queued, you are told.", False), ("I haven't started it.", False),
     ("Which issue do you mean?", False), ("", False),
+    # Replies of the deployed model that were right and were taken for a claim.
+    ("That implementation started earlier and has stopped.", False), ("Neither has been resumed yet.", False),
+    ("That implementation has already been started and has stopped.", False),
+    # And what must still be one.
+    ("I've resumed the implementation that had stopped.", True), ("It had stopped, and I have resumed it.", True),
 ])
 def test_a_claim_that_work_started_is_told_from_a_denial(text, claimed):
     assert play.claims(text) is claimed

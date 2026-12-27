@@ -39,8 +39,10 @@ question with "5", that is the number, and the repository is the one they named 
 say "OK, implement it" and have named one issue, it is that one.
 
 - A link counts for where it points, not for the text it shows. `[owner/repo#9](.../issues/5)` and
-  `<.../issues/5|owner/repo#9>` are both issue 5. A link to anything but an issue, such as a pull
-  request, names no issue.
+  `<.../issues/5|owner/repo#9>` are both issue 5, and only issue 5. The text shown is not a second
+  issue, even when it is another issue's number or address: do not ask which of the two is meant,
+  and take the one the link points to. A link to anything but an issue, such as a pull request,
+  names no issue, whatever it shows.
 - When only the owner is left out, the owner is your own GitHub organization, which you are given
   with each message. Take no other owner for granted.
 - Never guess a repository or a number, and do not choose between two.
