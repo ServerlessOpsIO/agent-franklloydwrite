@@ -12,7 +12,7 @@ import common.spec_implementation as si
 from common.spec_implementation import github as transport
 from common.spec_implementation import identity, wakeup
 from common.spec_implementation.notices import DELIVERED, UNDELIVERED, Outcome
-from conftest import ISSUE_REQUEST, OVERRIDE, RESUME, SLUG, the_run
+from conftest import ISSUE_REQUEST, RESUME, SLUG, work_on
 
 SECRET = b"a-wake-up-secret-of-at-least-32-bytes"
 SESSION = "spec-implementation-tick-0123456789abcdef"
@@ -142,7 +142,6 @@ def awake(workflow, monkeypatch, clock):
 
     def never(*_, **__):
         raise AssertionError("a wake-up is never read as a message")
-    monkeypatch.setattr(implementation, "route", never)
     monkeypatch.setattr(main, "_handle", never)
     from common.spec_implementation import dispatch
     dispatch.connect()
@@ -165,7 +164,7 @@ def call(payload, session=SESSION):
 
 
 def test_a_wake_up_takes_what_is_due_a_step_further_and_answers_with_counts(awake, envelope, requester):
-    assert awake.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(awake, requester).code == "queued"
     status, answer = call(envelope)
     assert status == 200 and set(answer) == {"kind", "counts", "requestId"} and answer["kind"] == "wakeup"
     assert answer["counts"] == {"due": 1, "advanced": 1, "deferred": 0, "waiting": 0, "blocked": 0, "skipped": 0,
@@ -199,7 +198,7 @@ def test_where_there_is_no_secret_nothing_passes(untouched, envelope, monkeypatc
 
 
 @pytest.mark.parametrize("more", [
-    {"prompt": ISSUE_REQUEST}, {"prompt": OVERRIDE}, {"prompt": RESUME}, {"target": f"{SLUG}:specs/a"},
+    {"prompt": ISSUE_REQUEST}, {"prompt": RESUME}, {"target": f"{SLUG}:specs/a"},
     {"result": {"status": "validated_complete"}}, {"actorId": "x"},
 ])
 def test_work_a_result_or_a_consent_cannot_come_with_a_wake_up(untouched, envelope, more):
@@ -208,7 +207,11 @@ def test_work_a_result_or_a_consent_cannot_come_with_a_wake_up(untouched, envelo
 
 def test_a_message_that_only_talks_of_a_wake_up_is_a_message(awake, envelope, monkeypatch):
     said = []
-    monkeypatch.setattr(implementation, "route", lambda payload, session: said.append(payload) or ("missing_issue", "x"))
+
+    async def handled(session_id, actor_id, payload, *_):
+        said.append(payload)
+        return "answer", "x", None
+    monkeypatch.setattr(main, "_handle", handled)
     status, answer = call({"prompt": json.dumps(envelope)})
     assert status == 200 and answer["kind"] == "answer" and len(said) == 1
     assert awake.runner.launched == []

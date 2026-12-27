@@ -9,8 +9,10 @@ model on the Anthropic API, and is hosted on
 Infrastructure is defined with [AWS SAM](https://aws.amazon.com/serverless/sam/) and deployed by
 GitHub Actions.
 
-The agent starts with an initial prompt, its persona, and no skills: it holds a
-conversation as the persona describes. Give it a skill and it can lead people through a
+The agent has an initial prompt, its persona, and one skill, `sdd-implement`: asked in Slack
+to implement a GitHub issue whose Plan is merged, it hands the issue to a workflow that opens
+the pull request. For the rest it holds a conversation as the persona describes. Give it a
+skill that leads a session and it can lead people through a
 structured session and give them a written document at the end. The project came with
 everything a session needs except its subject: the session record, stages, hints, the
 facilitator's notes, the written document, conversation memory and delivery.
@@ -31,7 +33,7 @@ the [deployment prerequisites](docs/handbook/03-configuration.md#deployment-prer
 Then make the agent your own. Your work is the subject and the conversation:
 
 - **Who the agent is and what it does**: edit [`src/agent/persona.md`](src/agent/persona.md).
-  It is the agent's whole prompt until you add a skill.
+  It is the agent's whole prompt until you add a skill that leads a session.
 - **What it leads people through**: add a skill under
   [`src/agent/skills/`](src/agent/skills/). A skill is Markdown and one YAML file: what a
   session is about, its stages, what the participants give in each, and the questions to

@@ -21,14 +21,14 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 ## Phase 1: Setup
 
-- [ ] T001 Install the Python 3.14 environment from `Pipfile`, run `pipenv run test-unit`, and create `specs/008-sdd-implement-skill/validation.md` with the result, the commit it was run on, and an empty table of changed tests (test, change, reason, requirement). Expected baseline: 2,596 passed, 9 skipped. If it differs, record the difference before going on.
+- [X] T001 Install the Python 3.14 environment from `Pipfile`, run `pipenv run test-unit`, and create `specs/008-sdd-implement-skill/validation.md` with the result, the commit it was run on, and an empty table of changed tests (test, change, reason, requirement). Expected baseline: 2,596 passed, 9 skipped. If it differs, record the difference before going on.
 
 ## Phase 2: Foundational (blocks all stories)
 
 **Goal**: The workflow can be called with separate values, while every message still behaves as it does today.
 
-- [ ] T002 In `src/common/common/spec_implementation/start.py`, make `Workflow.request(request, requester)` and a new `Workflow.resume(request, requester)` the entrances that do the work. `resume` takes over the resume half of `confirm`. Reduce `Workflow.handle` to parsing the text and calling them. The `asked` log event moves into `request` and `resume`. No outcome changes.
-- [ ] T003 Add helpers to `tests/unit/spec_implementation/conftest.py` that request, and resume, the standard issue with separate values. Replace `workflow.handle(...)` with them in `test_direct_execution.py`, `test_takeover.py`, `test_github_transport.py`, `test_delivery_contract.py`, `test_delivery_replay.py`, `test_logs.py`, `test_wakeup_contract.py`, `test_notice_contract.py`, `test_checks_contract.py`, `test_entry_contract.py`, `test_start_scenarios.py`, `test_whole_way.py`, and the fixtures of `conftest.py` in the same directory. Change only the call, never an expected result. Leave calls that send the override sentence for T010 and T013, and tests of the message format itself for T032.
+- [X] T002 In `src/common/common/spec_implementation/start.py`, make `Workflow.request(request, requester)` and a new `Workflow.resume(request, requester)` the entrances that do the work. `resume` takes over the resume half of `confirm`. Reduce `Workflow.handle` to parsing the text and calling them. The `asked` log event moves into `request` and `resume`. No outcome changes.
+- [X] T003 Add helpers to `tests/unit/spec_implementation/conftest.py` that request, and resume, the standard issue with separate values. Replace `workflow.handle(...)` with them in `test_direct_execution.py`, `test_takeover.py`, `test_github_transport.py`, `test_delivery_contract.py`, `test_delivery_replay.py`, `test_logs.py`, `test_wakeup_contract.py`, `test_notice_contract.py`, `test_checks_contract.py`, `test_entry_contract.py`, `test_start_scenarios.py`, `test_whole_way.py`, and the fixtures of `conftest.py` in the same directory. Change only the call, never an expected result. Leave calls that send the override sentence for T010 and T013, and tests of the message format itself for T032.
 
 **Checkpoint**: Full suite passes with no expected result changed.
 
@@ -40,7 +40,7 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 ### Tests
 
-- [ ] T004 [P] [US6] In `tests/unit/spec_implementation/test_start_scenarios.py`, and in the fake GitHub in `conftest.py` beside it, cover:
+- [X] T004 [P] [US6] In `tests/unit/spec_implementation/test_start_scenarios.py`, and in the fake GitHub in `conftest.py` beside it, cover:
   - each of the four sources alone, and all four in agreement;
   - each pair of sources in conflict, where the reply names both specs;
   - one spec tied to two issues;
@@ -49,14 +49,14 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
   - a catalog file that is missing, malformed, or names no issue, and one that GitHub could not give;
   - no source at all;
   - the number of GitHub reads, which grows by no more than one for each spec and two for each qualifying pull request.
-- [ ] T005 [P] [US6] In `tests/unit/spec_implementation/test_github_transport.py`, cover reading the changed files of a pull request: several pages, a renamed file (both paths count), an unreadable answer, and an incomplete list, which must not be taken as complete.
+- [X] T005 [P] [US6] In `tests/unit/spec_implementation/test_github_transport.py`, cover reading the changed files of a pull request: several pages, a renamed file (both paths count), an unreadable answer, and an incomplete list, which must not be taken as complete.
 
 ### Implementation
 
-- [ ] T006 [US6] Add `pull_files(number)` to `src/common/common/spec_implementation/github.py`, using the existing paged read. It raises `Unavailable` when the list may be incomplete.
-- [ ] T007 [US6] In `_resolve` in `src/common/common/spec_implementation/resolve.py`, read `serverlessops.io/spec-issue` from each `specs/<name>/catalog-info.yaml` at the pinned commit of `main`, and use it in both directions like the `Related Issue` line. Parse with `yaml.safe_load`. A file that cannot be understood names no issue. The agent's image already has PyYAML from `Pipfile`. Do not add it to `src/common/setup.py`: that would put it in every Lambda function, and none of them loads this module.
-- [ ] T008 [US6] In `_resolve` in `src/common/common/spec_implementation/resolve.py`, collect the issue's linked pull requests before the spec is decided, and add the spec directories changed by the merged ones that qualify under FR-012 source 4. Use the same collected pull requests for the Plan check, so that nothing is read twice.
-- [ ] T009 [US6] Update the messages for no spec and for a conflict in `src/common/common/spec_implementation/wording.py`. The first lists the four ways a spec can be found. The second names every spec in conflict and which source named it.
+- [X] T006 [US6] Add `pull_files(number)` to `src/common/common/spec_implementation/github.py`, using the existing paged read. It raises `Unavailable` when the list may be incomplete.
+- [X] T007 [US6] In `_resolve` in `src/common/common/spec_implementation/resolve.py`, read `serverlessops.io/spec-issue` from each `specs/<name>/catalog-info.yaml` at the pinned commit of `main`, and use it in both directions like the `Related Issue` line. Parse with `yaml.safe_load`. A file that cannot be understood names no issue. The agent's image already has PyYAML from `Pipfile`. Do not add it to `src/common/setup.py`: that would put it in every Lambda function, and none of them loads this module.
+- [X] T008 [US6] In `_resolve` in `src/common/common/spec_implementation/resolve.py`, collect the issue's linked pull requests before the spec is decided, and add the spec directories changed by the merged ones that qualify under FR-012 source 4. Use the same collected pull requests for the Plan check, so that nothing is read twice.
+- [X] T009 [US6] Update the messages for no spec and for a conflict in `src/common/common/spec_implementation/wording.py`. The first lists the four ways a spec can be found. The second names every spec in conflict and which source named it.
 
 **Checkpoint**: Story 6 passes. An issue matched today is matched to the same spec.
 
@@ -68,7 +68,7 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 ### Tests
 
-- [ ] T010 [US4] In `tests/unit/spec_implementation/test_entry_contract.py`, turn the override cases into refusals, and cover:
+- [X] T010 [US4] In `tests/unit/spec_implementation/test_entry_contract.py`, turn the override cases into refusals, and cover:
   - which check failed, and a check that could not be made, worded apart;
   - no run stored, no write to GitHub, and nothing due;
   - the old override sentence starts nothing;
@@ -76,9 +76,9 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 ### Implementation
 
-- [ ] T011 [US4] In `src/common/common/spec_implementation/start.py`, refuse when the Plan is not verified, before any run is stored, and repeat the check in `resume` for stopped work. In `src/common/common/spec_implementation/state.py`, remove the fields `Run.override_decision` and `Run.warning_revision`, and `OVERRIDE`; keep `Run.plan_evidence`. All are as defined in [data-model.md](data-model.md). Write nothing for work approved under the old rule: there is none.
-- [ ] T012 [US4] In `src/common/common/spec_implementation/wording.py`, replace the override question with the refusal: what is missing or could not be checked, and to ask again once the Plan is merged. Remove `override_phrase` and every text about going on with an unverified Plan, including those in the issue comment and the pull request. Correct the docstring in `src/common/common/spec_implementation/evidence.py`.
-- [ ] T013 [US4] Remove `OVERRIDE_FORM` from `src/common/common/spec_implementation/resolve.py`, and `OVERRIDE` from `tests/unit/spec_implementation/conftest.py` and from every test that still uses it.
+- [X] T011 [US4] In `src/common/common/spec_implementation/start.py`, refuse when the Plan is not verified, before any run is stored, and repeat the check in `resume` for stopped work. In `src/common/common/spec_implementation/state.py`, remove the fields `Run.override_decision` and `Run.warning_revision`, and `OVERRIDE`; keep `Run.plan_evidence`. All are as defined in [data-model.md](data-model.md). Write nothing for work approved under the old rule: there is none.
+- [X] T012 [US4] In `src/common/common/spec_implementation/wording.py`, replace the override question with the refusal: what is missing or could not be checked, and to ask again once the Plan is merged. Remove `override_phrase` and every text about going on with an unverified Plan, including those in the issue comment and the pull request. Correct the docstring in `src/common/common/spec_implementation/evidence.py`.
+- [X] T013 [US4] Remove `OVERRIDE_FORM` from `src/common/common/spec_implementation/resolve.py`, and `OVERRIDE` from `tests/unit/spec_implementation/conftest.py` and from every test that still uses it.
 
 **Checkpoint**: Story 4 passes (SC-006). `grep -rniE "despite the unverified|override_decision|override_phrase" src` finds nothing.
 
@@ -90,14 +90,14 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 ### Tests
 
-- [ ] T014 [P] [US5] In `tests/unit/spec_implementation/test_state.py`, cover the waiting record: written, listed for one person only, removed, and ignored and removed when its run no longer waits for that person.
-- [ ] T015 [P] [US5] In `tests/unit/spec_implementation/test_entry_contract.py`, `test_checks_contract.py`, and `test_start_scenarios.py` beside it, cover `resume` for both kinds of question: accepted; wrong person; nothing waiting; work changed, which asks again and is accepted after that; a paused pull request with a different head; a second yes, which starts nothing more and does not suggest that the first was lost; and stopped work that is no longer the workflow's own or has diverged, which is reported as today.
+- [X] T014 [P] [US5] In `tests/unit/spec_implementation/test_state.py`, cover the waiting record: written, listed for one person only, removed, and ignored and removed when its run no longer waits for that person.
+- [X] T015 [P] [US5] In `tests/unit/spec_implementation/test_entry_contract.py`, `test_checks_contract.py`, and `test_start_scenarios.py` beside it, cover `resume` for both kinds of question: accepted; wrong person; nothing waiting; work changed, which asks again and is accepted after that; a paused pull request with a different head; a second yes, which starts nothing more and does not suggest that the first was lost; and stopped work that is no longer the workflow's own or has diverged, which is reported as today.
 
 ### Implementation
 
-- [ ] T016 [US5] In `src/common/common/spec_implementation/state.py`, add the waiting record with `Waiting record.pk`, `Waiting record.sk`, `Waiting record.repository`, `Waiting record.issue_number`, `Waiting record.spec_dir`, `Waiting record.kind`, and `Waiting record.reply_context`, and methods to write, list for a principal, and remove it. All fields are defined in [data-model.md](data-model.md). Use only the table's existing keys and get, put, delete, and query.
-- [ ] T017 [US5] In `src/common/common/spec_implementation/start.py` and `src/common/common/spec_implementation/watch.py`, write the record when a run starts waiting, and remove it when the run stops waiting. In `resume`, make the checks in the [contract](contracts/skill-and-tools.md), using `Run.resume_decision`, `Run.duplicate_artifacts`, and `Run.watch.paused.head` from [data-model.md](data-model.md).
-- [ ] T018 [US5] In `src/common/common/spec_implementation/wording.py`, ask about resuming with no exact sentence, and say when nothing is waiting and when something has changed. Until T025, the text parser still accepts the old sentence.
+- [X] T016 [US5] In `src/common/common/spec_implementation/state.py`, add the waiting record with `Waiting record.pk`, `Waiting record.sk`, `Waiting record.repository`, `Waiting record.issue_number`, `Waiting record.spec_dir`, `Waiting record.kind`, and `Waiting record.reply_context`, and methods to write, list for a principal, and remove it. All fields are defined in [data-model.md](data-model.md). Use only the table's existing keys and get, put, delete, and query.
+- [X] T017 [US5] In `src/common/common/spec_implementation/start.py` and `src/common/common/spec_implementation/watch.py`, write the record when a run starts waiting, and remove it when the run stops waiting. In `resume`, make the checks in the [contract](contracts/skill-and-tools.md), using `Run.resume_decision`, `Run.duplicate_artifacts`, and `Run.watch.paused.head` from [data-model.md](data-model.md).
+- [X] T018 [US5] In `src/common/common/spec_implementation/wording.py`, ask about resuming with no exact sentence, and say when nothing is waiting and when something has changed. Until T025, the text parser still accepts the old sentence.
 
 **Checkpoint**: Workflow side of story 5 passes.
 
@@ -109,9 +109,9 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 ### Tests
 
-- [ ] T019 [P] [US1] In `tests/unit/test_skills.py`, cover the two kinds of skill: an action skill needs no `session.yaml`; it does not turn on the session guidance or tools; a session skill with a missing file still stops the agent from starting; an unknown `metadata.kind` stops it too.
-- [ ] T020 [P] [US1] Create `tests/unit/spec_implementation/test_own_words.py`: a full link, one with no `https://`, a labelled Slack link (destination counts, label does not), `<owner>/<repo>#<number>`, and "issue 5 in <owner>/<repo>"; repository and number given in different messages by the same person; an owner left out, which must be the deployment's own; another number or repository; a longer number or name that contains the right one; and words from another person. An earlier message of the sender's own counts.
-- [ ] T021 [P] [US1] Rewrite `tests/unit/spec_implementation/test_route.py` against the tools, with the real SDK and the scripted model. Keep every safeguard it has now, and cover each row of the two tables in the [contract](contracts/skill-and-tools.md), including:
+- [X] T019 [P] [US1] In `tests/unit/test_skills.py`, cover the two kinds of skill: an action skill needs no `session.yaml`; it does not turn on the session guidance or tools; a session skill with a missing file still stops the agent from starting; an unknown `metadata.kind` stops it too.
+- [X] T020 [P] [US1] Create `tests/unit/spec_implementation/test_own_words.py`: a full link, one with no `https://`, a labelled Slack link (destination counts, label does not), `<owner>/<repo>#<number>`, and "issue 5 in <owner>/<repo>"; repository and number given in different messages by the same person; an owner left out, which must be the deployment's own; another number or repository; a longer number or name that contains the right one; and words from another person. An earlier message of the sender's own counts.
+- [X] T021 [P] [US1] Rewrite `tests/unit/spec_implementation/test_route.py` against the tools, with the real SDK and the scripted model. Keep every safeguard it has now, and cover each row of the two tables in the [contract](contracts/skill-and-tools.md), including:
   - an unverified sender, where nothing is read;
   - a second hand-over in one message;
   - the workflow's text as the whole reply, also when the model then says something else, or the model or saving the conversation fails;
@@ -123,12 +123,12 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 ### Implementation
 
-- [ ] T022 [P] [US1] Create `src/common/common/spec_implementation/own_words.py`, which says whether an owner, repository, and issue number occur in a list of one person's messages, by the rule in [research.md](research.md), section 2. It never decides whether a message is a request.
-- [ ] T023 [P] [US1] Create `src/agent/skills/sdd-implement/SKILL.md` with `metadata.kind: action`, saying what the [contract](contracts/skill-and-tools.md) lists under "The skill". In `src/agent/loader.py`, return action skills apart from session skills. Update `src/agent/skills/README.md`.
-- [ ] T024 [US1] Create `src/agent/implementing.py` with `start_implementation` and `resume_implementation` for one message, as in the [contract](contracts/skill-and-tools.md). Validate `Target issue.owner`, `Target issue.repo`, and `Target issue.issue_number`, and keep `Sender's own words.principal` and `Sender's own words.said` in the conversation's state, all as defined in [data-model.md](data-model.md). Take the sender only from the signed assertion. Provide the text that tells the model what is waiting for this sender.
-- [ ] T025 [US1] **The switch, in one commit.** In `src/agent/main.py` and `src/agent/prompt.py`, offer the skill and its tools only when the workflow is on, add the waiting text, and return the workflow's fixed reply as the whole reply, also when saving the conversation then fails. In `src/agent/implementation.py`, remove `route()`'s handling of requests and its call from `invoke`, and keep the wiring, signed wake-up, and nudge. In `src/common/common/spec_implementation/start.py`, remove `Workflow.handle`.
-- [ ] T026 [US1] In `src/agent/persona.md`, rewrite "Implementing a spec in a repository" and "How development work is done": use the skill for a request, never claim work was queued unless a tool said so, and say plainly that it cannot be done when the skill is not offered. Update the pinned phrases in `tests/unit/test_prompt.py`, and the persona cases in `tests/unit/spec_implementation/test_route.py`.
-- [ ] T027 [US1] In `tests/unit/test_main.py`, cover that the skill and tools are absent when the workflow is off, that no session tools appear because of this skill, and that a conversation with nothing to do with implementing answers as before.
+- [X] T022 [P] [US1] Create `src/common/common/spec_implementation/own_words.py`, which says whether an owner, repository, and issue number occur in a list of one person's messages, by the rule in [research.md](research.md), section 2. It never decides whether a message is a request.
+- [X] T023 [P] [US1] Create `src/agent/skills/sdd-implement/SKILL.md` with `metadata.kind: action`, saying what the [contract](contracts/skill-and-tools.md) lists under "The skill". In `src/agent/loader.py`, return action skills apart from session skills. Update `src/agent/skills/README.md`.
+- [X] T024 [US1] Create `src/agent/implementing.py` with `start_implementation` and `resume_implementation` for one message, as in the [contract](contracts/skill-and-tools.md). Validate `Target issue.owner`, `Target issue.repo`, and `Target issue.issue_number`, and keep `Sender's own words.principal` and `Sender's own words.said` in the conversation's state, all as defined in [data-model.md](data-model.md). Take the sender only from the signed assertion. Provide the text that tells the model what is waiting for this sender.
+- [X] T025 [US1] **The switch, in one commit.** In `src/agent/main.py` and `src/agent/prompt.py`, offer the skill and its tools only when the workflow is on, add the waiting text, and return the workflow's fixed reply as the whole reply, also when saving the conversation then fails. In `src/agent/implementation.py`, remove `route()`'s handling of requests and its call from `invoke`, and keep the wiring, signed wake-up, and nudge. In `src/common/common/spec_implementation/start.py`, remove `Workflow.handle`.
+- [X] T026 [US1] In `src/agent/persona.md`, rewrite "Implementing a spec in a repository" and "How development work is done": use the skill for a request, never claim work was queued unless a tool said so, and say plainly that it cannot be done when the skill is not offered. Update the pinned phrases in `tests/unit/test_prompt.py`, and the persona cases in `tests/unit/spec_implementation/test_route.py`.
+- [X] T027 [US1] In `tests/unit/test_main.py`, cover that the skill and tools are absent when the workflow is off, that no session tools appear because of this skill, and that a conversation with nothing to do with implementing answers as before.
 
 **Checkpoint**: Full suite passes. The failing message from the report queues `ServerlessOpsIO/agent-hldie` issue 5 with the scripted model.
 
@@ -138,10 +138,10 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 **Independent Test**: Story 2's five scenarios, first with the scripted model and then with the real one.
 
-- [ ] T028 [P] [US2] Create `data/requests/clear.yaml` with at least 20 clear requests. The first is the exact message from the report. Include every form accepted before this feature (take them from `tests/unit/spec_implementation/test_issue_candidates.py`), ordinary sentences, an answer to the agent's question, "OK, implement it" after the sender named one issue, one that leaves out the owner, and a reply in the agent's thread that does not mention it. Each names the expected owner, repository, and number.
-- [ ] T029 [P] [US2] Create `data/requests/not-requests.yaml` with at least 15 messages that must start nothing, covering every kind in SC-003, "do the one Ana linked", a label that differs from its destination, "implement it" after the sender discussed two issues, a plain "yes" while two questions are waiting, a request with a condition, one with an instruction the workflow cannot follow, and conditional or unclear answers about resuming. If a kind needs earlier messages or a waiting question, the case holds them.
-- [ ] T030 [US2] Create `scripts/play_requests.py`. It runs the real agent code with the configured model and a stand-in workflow that only records calls. It takes `--runs`, runs cases several at once, prints each miss and the slowest reply, and fails if there is any miss. It also fails a case where the reply claims work started without a call. It cannot reach GitHub, DynamoDB, or Slack. Add a `play-requests` entry to `Pipfile`, and tests in `tests/unit/test_play_requests.py` with the scripted model.
-- [ ] T031 [US2] In `tests/unit/spec_implementation/test_route.py`, cover asking and then answering: "implement something in <repo>", the agent asks, "5" from the same person starts issue 5, and "5" from another person does not. Also cover a plain yes after the agent offered to implement the whole issue.
+- [X] T028 [P] [US2] Create `data/requests/clear.yaml` with at least 20 clear requests. The first is the exact message from the report. Include every form accepted before this feature (take them from `tests/unit/spec_implementation/test_issue_candidates.py`), ordinary sentences, an answer to the agent's question, "OK, implement it" after the sender named one issue, one that leaves out the owner, and a reply in the agent's thread that does not mention it. Each names the expected owner, repository, and number.
+- [X] T029 [P] [US2] Create `data/requests/not-requests.yaml` with at least 15 messages that must start nothing, covering every kind in SC-003, "do the one Ana linked", a label that differs from its destination, "implement it" after the sender discussed two issues, a plain "yes" while two questions are waiting, a request with a condition, one with an instruction the workflow cannot follow, and conditional or unclear answers about resuming. If a kind needs earlier messages or a waiting question, the case holds them.
+- [X] T030 [US2] Create `scripts/play_requests.py`. It runs the real agent code with the configured model and a stand-in workflow that only records calls. It takes `--runs`, runs cases several at once, prints each miss and the slowest reply, and fails if there is any miss. It also fails a case where the reply claims work started without a call. It cannot reach GitHub, DynamoDB, or Slack. Add a `play-requests` entry to `Pipfile`, and tests in `tests/unit/test_play_requests.py` with the scripted model.
+- [X] T031 [US2] In `tests/unit/spec_implementation/test_route.py`, cover asking and then answering: "implement something in <repo>", the agent asks, "5" from the same person starts issue 5, and "5" from another person does not. Also cover a plain yes after the agent offered to implement the whole issue.
 
 **Checkpoint**: Both sets are complete, and the script is tested without the real model.
 
@@ -151,20 +151,20 @@ description: "Dependency-ordered implementation tasks for Make sdd-implement a S
 
 **Independent Test**: The table in `validation.md` accounts for every difference from the baseline.
 
-- [ ] T032 [US3] Remove what nothing uses from `src/common/common/spec_implementation/resolve.py` (`parse`, `confirmation`, `is_request`, and their patterns) and `src/common/common/spec_implementation/wording.py` (`PHRASE`, `USAGE`, `again`, `resume_phrase`, and the missing and ambiguous issue texts). Notices that say "ask again" say so in plain words; only their wording changes. Keep the hidden `sdd-implement` marker in `src/common/common/spec_implementation/journal.py`, because comments already on GitHub carry it. Remove `tests/unit/spec_implementation/test_issue_candidates.py` once T020 and T028 hold its cases, and update `test_wording.py` beside it.
-- [ ] T033 [US3] Compare all of `tests/unit` with the baseline commit, and complete the table in `specs/008-sdd-implement-skill/validation.md`. Every removed test and changed expected result has a row and a requirement (SC-004).
-- [ ] T034 [US3] Match every existing spec here and in `agent-hldie` to its recorded issue as in part 3 of [quickstart.md](quickstart.md), and record the time each takes. Record the result in `specs/008-sdd-implement-skill/validation.md`. Issue 5 of `agent-hldie` must give `specs/002-hld-session` (SC-007).
+- [X] T032 [US3] Remove what nothing uses from `src/common/common/spec_implementation/resolve.py` (`parse`, `confirmation`, `is_request`, and their patterns) and `src/common/common/spec_implementation/wording.py` (`PHRASE`, `USAGE`, `again`, `resume_phrase`, and the missing and ambiguous issue texts). Notices that say "ask again" say so in plain words; only their wording changes. Keep the hidden `sdd-implement` marker in `src/common/common/spec_implementation/journal.py`, because comments already on GitHub carry it. Remove `tests/unit/spec_implementation/test_issue_candidates.py` once T020 and T028 hold its cases, and update `test_wording.py` beside it.
+- [X] T033 [US3] Compare all of `tests/unit` with the baseline commit, and complete the table in `specs/008-sdd-implement-skill/validation.md`. Every removed test and changed expected result has a row and a requirement (SC-004).
+- [X] T034 [US3] Match every existing spec here and in `agent-hldie` to its recorded issue as in part 3 of [quickstart.md](quickstart.md), and record the time each takes. Record the result in `specs/008-sdd-implement-skill/validation.md`. Issue 5 of `agent-hldie` must give `specs/002-hld-session` (SC-007).
 
 **Checkpoint**: Full suite passes, and nothing is unexplained.
 
 ## Phase 9: Polish and Release
 
-- [ ] T035 [P] Update `docs/handbook/08-slack-app.md` (assigning work), `01-features.md`, `03-configuration.md`, `04-architecture.md`, and `10-guided-sessions.md` in the same directory: ask in your own words, no Plan means no work, resume with a plain yes, and the two kinds of skill.
-- [ ] T036 [P] Update `src/common/common/spec_implementation/README.md` and the docstring in `src/common/common/spec_implementation/__init__.py`. Add a note to `specs/002-speckit-implementation/contracts/sdd-implement.md` and `specs/004-github-issue-link-handling/contracts/slack-work-request.md` that spec 008 replaces the parts named in FR-011 and FR-013.
-- [ ] T037 Search `src/` and `docs/handbook/` for the old formats and sentences: `Please work on`, `despite the unverified`, `Resume the existing`. None may remain (FR-013).
-- [ ] T038 Run `pipenv run test-unit` and `sam validate --lint`, and record the results in `specs/008-sdd-implement-skill/validation.md`. `template.yaml` must be unchanged.
-- [ ] T039 Run `pipenv run play-requests --runs 3` with the deployed model, and record the result in `specs/008-sdd-implement-skill/validation.md` (SC-001 to SC-003), with the slowest reply. Added to the slowest match from T034, it must be at most 60 seconds (SC-008). **Needs an Anthropic API key.** Any miss is fixed in the skill or persona, and the whole set is run again.
-- [ ] T040 Push the feature branch, and see its build and its own stack's deployment pass. Give the owner the results in `specs/008-sdd-implement-skill/validation.md`. The owner decides when to merge.
+- [X] T035 [P] Update `docs/handbook/08-slack-app.md` (assigning work), `01-features.md`, `03-configuration.md`, `04-architecture.md`, and `10-guided-sessions.md` in the same directory: ask in your own words, no Plan means no work, resume with a plain yes, and the two kinds of skill.
+- [X] T036 [P] Update `src/common/common/spec_implementation/README.md` and the docstring in `src/common/common/spec_implementation/__init__.py`. Add a note to `specs/002-speckit-implementation/contracts/sdd-implement.md` and `specs/004-github-issue-link-handling/contracts/slack-work-request.md` that spec 008 replaces the parts named in FR-011 and FR-013.
+- [X] T037 Search `src/` and `docs/handbook/` for the old formats and sentences: `Please work on`, `despite the unverified`, `Resume the existing`. None may remain (FR-013).
+- [X] T038 Run `pipenv run test-unit` and `sam validate --lint`, and record the results in `specs/008-sdd-implement-skill/validation.md`. `template.yaml` must be unchanged.
+- [X] T039 Run `pipenv run play-requests --runs 3` with the deployed model, and record the result in `specs/008-sdd-implement-skill/validation.md` (SC-001 to SC-003), with the slowest reply. Added to the slowest match from T034, it must be at most 60 seconds (SC-008). **Needs an Anthropic API key.** Any miss is fixed in the skill or persona, and the whole set is run again.
+- [X] T040 Push the feature branch, and see its build and its own stack's deployment pass. Give the owner the results in `specs/008-sdd-implement-skill/validation.md`. The owner decides when to merge.
 - [ ] T041 Straight after the merge to `main` is deployed, and with the owner, do the live checks in part 4 of [quickstart.md](quickstart.md): the message that failed, and a refused Plan. This starts real work on `agent-hldie`. If a check fails, revert the merge or fix it at once. Record the results, and how long the first reply takes, in `specs/008-sdd-implement-skill/validation.md` (SC-005, SC-008).
 
 ## Requirements Covered

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING, QUEUED, WATCHING
+from common.spec_implementation import AWAITING_CONSENT, BLOCKED, IMPLEMENTING, PAUSED, QUEUED, WATCHING
 from common.spec_implementation import state
 from conftest import SLUG, SPEC_DIR
 
@@ -184,18 +184,55 @@ def test_an_attempt_that_is_over_leaves_nothing(store, table):
     assert not store.alive(run, "j1") and [sk for _, sk in table.items] == ["run"]
 
 
-def test_a_decision_is_for_one_gate_one_revision_and_one_use(store, clock):
-    run = store.create(a_run(warning_revision="w1"))
-    state.grant(run, state.OVERRIDE, "slack:T1:U1", "w1", clock())
-    assert not state.granted(run, state.RESUME, "w1")       # consent to one gate is none to the other
-    assert not state.granted(run, state.OVERRIDE, "w2")     # the facts changed since it was given
-    assert not state.granted(run, state.OVERRIDE, None)
-    assert state.consume(run, state.OVERRIDE, "w1", clock()) is True
-    assert state.consume(run, state.OVERRIDE, "w1", clock()) is False  # used once
-    state.grant(run, state.RESUME, "slack:T1:U2", "d1", clock())
-    assert not state.granted(run, state.RESUME, "d1")       # given by someone who is not the requester
+def test_a_yes_is_for_one_revision_and_one_use(store, clock):
+    run = store.create(a_run())
+    state.grant(run, "slack:T1:U1", "d1", clock())
+    assert not state.granted(run, "d2")     # the facts changed since it was given
+    assert not state.granted(run, None)
+    assert state.consume(run, "d1", clock()) is True
+    assert state.consume(run, "d1", clock()) is False  # used once
     store.save(run)
-    assert store.load(1001, SPEC_DIR).override_decision["consumed_at"] == clock()
+    assert store.load(1001, SPEC_DIR).resume_decision["consumed_at"] == clock()
+    state.grant(run, "slack:T1:U2", "d1", clock())
+    assert not state.granted(run, "d1")       # given by someone who is not the requester
+
+
+PLACE = {"kind": "slack", "channel": "C1", "thread": "1.2"}
+
+
+@pytest.mark.parametrize("status, kind", [(AWAITING_CONSENT, "stopped_work"), (PAUSED, "pending_checks")])
+def test_a_run_that_waits_for_a_person_is_listed_for_that_person_only(store, status, kind):
+    run = store.create(a_run(state=status, issue_number=7, reply_context=PLACE))
+    [(item, found)] = store.waiting("slack:T1:U1")
+    assert item == {"pk": "waiting#slack:T1:U1", "sk": run.pk, "repository": SLUG, "issue_number": 7,
+                    "spec_dir": SPEC_DIR, "kind": kind, "reply_context": PLACE}
+    assert found == store.load(1001, SPEC_DIR)
+    assert store.waiting("slack:T1:U2") == [] and store.waiting("slack:T1:U") == []
+    assert store.due(10) == ([], None)  # and it puts nothing in the index of due runs
+    store.answered(run)
+    assert store.waiting("slack:T1:U1") == []
+
+
+def test_everything_that_waits_for_a_person_is_listed(store):
+    store.create(a_run(state=PAUSED))
+    store.create(state.Run(2002, "specs/other", state=AWAITING_CONSENT, requester_principal="slack:T1:U1"))
+    assert [item["kind"] for item, _ in store.waiting("slack:T1:U1")] == ["pending_checks", "stopped_work"]
+
+
+@pytest.mark.parametrize("change", [
+    {"state": QUEUED}, {"state": BLOCKED}, {"state": WATCHING}, {"state": PAUSED}, {"requester_principal": "slack:T1:U2"},
+])
+def test_a_pointer_proves_nothing_and_one_that_is_out_of_date_is_removed(store, table, change):
+    run = store.create(a_run(state=AWAITING_CONSENT))
+    left = table.get("waiting#slack:T1:U1", run.pk)
+    for name, value in change.items():
+        setattr(run, name, value)
+    store.save(run)
+    table.put(left)
+    assert store.waiting("slack:T1:U1") == []
+    assert table.get("waiting#slack:T1:U1", run.pk) is None
+    table.put(dict(left, sk="run#9#specs/never"))  # nor is there a run behind every pointer
+    assert store.waiting("slack:T1:U1") == [] and table.query("waiting#slack:T1:U1", "") == []
 
 
 def test_a_result_is_taken_only_for_the_job_the_run_waits_on(store, clock):

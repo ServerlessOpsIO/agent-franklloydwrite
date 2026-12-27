@@ -64,6 +64,7 @@ PERMISSIONS = {
 }
 
 PAGE = 100
+MAX_PULL_FILES = 3000  # GitHub lists this many files of a pull request and no more.
 MAX_PAGES = 50  # A walk longer than this is not finished, and is reported as such.
 WORKFLOWS = ".github/workflows/"
 ANOTHER = "another_repository"  # what GitHub has under a name is not the repository that was meant
@@ -352,6 +353,22 @@ class GitHub:
 
     def pull(self, number):
         return self._read(f"/pulls/{int(number)}")
+
+    def pull_files(self, number):
+        """Return the paths a pull request changed. For a renamed file, both what it was and what it is.
+
+        All of them or none: raises Unavailable when there may be more than GitHub lists.
+        """
+        listed = self._walk(f"/pulls/{int(number)}/files")
+        if len(listed) >= MAX_PULL_FILES:
+            raise Unavailable("incomplete")
+        paths = set()
+        for changed in listed:
+            if not isinstance(changed, dict) or not isinstance(changed.get("filename"), str) \
+                    or not isinstance(changed.get("previous_filename", ""), str):
+                raise Unavailable("unreadable")
+            paths.update(changed[name] for name in ("filename", "previous_filename") if changed.get(name))
+        return sorted(paths)
 
     def open_pulls(self, branch):
         head = urllib.parse.quote(f"{self.slug.partition('/')[0]}:{branch}", safe="")

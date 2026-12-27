@@ -1,12 +1,11 @@
 """From a request to the target repository's command being started.
 
-A request comes in a conversation, from a caller whose identity was verified
-before it got here. `Workflow.handle` reads it and answers at once. It only
-reads GitHub and writes the run's record: nothing is written to GitHub while
-a person waits. What it can answer:
+A request comes in a conversation, for one issue given by its repository and
+number, from a caller whose identity was verified before it got here.
+`Workflow.request` answers it at once, and `Workflow.resume` answers a yes to
+a question it asked. They only read GitHub and write the run's record: nothing
+is written to GitHub while a person waits. What a request can be answered:
 
-- the request names no GitHub issue, or more than one: it is asked for one,
-  and nothing is fetched. A spec named in the request is not a target;
 - the issue cannot be opened: said so, without saying whether it exists or
   whether the app is installed there, which is all that decides where the
   workflow works, and
@@ -14,16 +13,16 @@ a person waits. What it can answer:
   for now. It is tried once, before anything else is read, and nothing is
   read after it;
 - the spec, its issue or the issue's type cannot be established: said so, with
-  the reason, and no invitation to go on regardless. The same when the app is
-  denied something it must read, before or after the issue opened: that is not
-  an unfinished Plan, and nobody can wave it through;
+  the reason. The same when the app is denied something it must read, before
+  or after the issue opened: that is not an unfinished Plan;
 - a question about the same work waits for somebody else: said so. It stays
   theirs, as it was asked, and only they can answer it;
-- something stands in the way that the requester may wave through: an
-  unfinished Plan phase, or an implementation of their own that already exists
-  and stopped. Each is named with its reason and the exact words that answer
-  it. The two are separate questions with separate answers, each for what was
-  shown and used once;
+- the spec's Plan is not verified as merged to `main`: refused, with the check
+  that failed or could not be made. Nothing is stored, and nothing anybody
+  says gets past it;
+- an implementation of their own already exists and stopped: they are asked
+  whether to go on with it. The answer is for what they were shown, and is
+  used once;
 - existing work that is not this workflow's, or that changed under it: said
   so. No words make that go on;
 - otherwise the run is queued. That is a place in the queue, and not a start.
@@ -55,8 +54,7 @@ from common.spec_implementation import journal as journals
 from common.spec_implementation.github import Unavailable, required
 from common.spec_implementation.notices import UNCERTAIN, UNDELIVERED
 from common.spec_implementation.notices import Outcome as Sent
-from common.spec_implementation.state import (ATTEMPT_SECONDS, OVERRIDE, RESUME, Conflict, Run, consume, grant,
-                                              granted)
+from common.spec_implementation.state import ATTEMPT_SECONDS, RESUME, Conflict, Run, consume, grant
 
 # The steps of a start, in order, as the journal names them and as they are reported.
 STEPS = (((branches.ACTION, branches.STEP), "branch"), ((journals.COMMENT, journals.START), "start_comment"))
@@ -64,7 +62,7 @@ STEPS = (((branches.ACTION, branches.STEP), "branch"), ((journals.COMMENT, journ
 
 @dataclass
 class Outcome:
-    """What a request or a confirmation came to: one fixed word, what to say, and the facts behind it."""
+    """What a request or a yes came to: one fixed word, what to say, and the facts behind it."""
 
     code: str
     text: str
@@ -134,7 +132,7 @@ class Workflow:
         try:
             return self.notify(to or run.reply_context, code, dict(
                 detail, spec=wording.target(run.repository, run.spec_dir), branch=(run.branch or {}).get("name"),
-                again=wording.again(run.repository, run.issue_number)))
+                issue=run.issue_number))
         except Exception:
             return Sent(UNCERTAIN, "failed")  # its text may quote the message
 
@@ -147,27 +145,17 @@ class Workflow:
 
     # --- a message in a conversation --------------------------------------------
 
-    def handle(self, text, requester):
-        """Answer a message that is for the workflow. Return None for any other message."""
-        kind, answer = "request", None
-        if resolve.is_request(text):
-            # How many issues the message names is settled first, from the message alone: before
-            # any repository is looked at.
-            try:
-                request = resolve.parse(text)
-            except resolve.Ambiguous:
-                answer = Outcome("ambiguous_issue", wording.ambiguous_issue())
-            except resolve.Invalid:
-                answer = Outcome("missing_issue", wording.missing_issue())
-            else:
-                answer = self.request(request, requester)
-        else:
-            found = resolve.confirmation(text)
-            if found is None:
-                return None
-            kind, request = found
-            answer = self.confirm(kind, request, requester)
-        # What was asked and who asked are not logged: only what it came to.
+    def request(self, request, requester):
+        """Answer a request for new work on the one issue it names."""
+        return self._logged("request", self._request(request, requester))
+
+    def resume(self, request, requester):
+        """Answer a yes to the question whether to go on with work that stopped."""
+        return self._logged(RESUME, self._resume(request, requester))
+
+    @staticmethod
+    def _logged(kind, answer):
+        """Log what a request or an answer came to, and nothing of what was asked or by whom."""
         logs.outcome("asked", kind=kind, code=answer.code)
         return answer
 
@@ -202,6 +190,7 @@ class Workflow:
                            "source": "workflow", "at": self.clock()}
             try:
                 self.store.save(run)
+                self.store.answered(run)
             except Conflict:
                 pass
         return Outcome("blocked", wording.blocked(step, held, existing), {
@@ -210,7 +199,7 @@ class Workflow:
 
     @staticmethod
     def _asked_by(run, requester):
-        """Put who asks, and where to answer them, on a run's record. Only a request does this: a confirmation
+        """Put who asks, and where to answer them, on a run's record. Only a request does this: a yes
         changes neither.
 
         Who they are in Slack says nothing about who they are on GitHub. An ID
@@ -231,34 +220,40 @@ class Workflow:
         run.main_sha = target.spec.main_sha
         run.planned_task_ids = list(evidence["planned_task_ids"])
         run.plan_evidence = evidence
-        run.warning_revision = evidence["warning_revision"]
         run.duplicate_artifacts = {"branch": found["branch"], "head": found["head"],
                                    "pulls": [pull["number"] for pull in found["pulls"]],
                                    "revision": found["revision"]}
 
-    def _answer(self, run, evidence, found, name, needed, changed=False, resumed=False):
-        """Answer for a run whose record is written: waiting for consent, or queued."""
+    @staticmethod
+    def _ask(run, found, changed=False):
+        """Ask whether to go on with the stopped work of a run whose record is written."""
+        spec, existing = wording.target(run.repository, run.spec_dir), branches.summary(found)
+        return Outcome("awaiting_consent", wording.awaiting_consent(spec, existing, changed),
+                       {"spec": spec, "existing": existing, "changed": changed})
+
+    @staticmethod
+    def _queued(run, name, resumed=False):
+        """Answer for a run that is queued and whose record is written."""
         spec = wording.target(run.repository, run.spec_dir)
-        if needed:
-            return Outcome("awaiting_consent", wording.awaiting_consent(
-                spec, run.spec_dir, run.issue_number, evidences.failures(evidence), branches.summary(found),
-                needed, changed), {
-                    "spec": spec, "plan": evidences.failures(evidence), "existing": branches.summary(found),
-                    "needed": list(needed), "changed": changed})
-        verified = evidences.verified(evidence)
-        detail = {"spec": spec, "branch": name, "issue": run.issue_number, "plan_verified": verified}
+        detail = {"spec": spec, "branch": name, "issue": run.issue_number}
         if resumed:
             detail["resumed"] = True
-        return Outcome("queued", wording.queued(spec, name, run.issue_number, verified, resumed,
+        return Outcome("queued", wording.queued(spec, name, run.issue_number, resumed,
                                                 journals.START in run.milestones), detail)
+
+    @staticmethod
+    def _unplanned(target, evidence):
+        """Refuse work whose Plan is not verified. There is no way around it, and nothing is stored."""
+        spec, failures = wording.target(target.spec.repository_slug, target.spec.spec_dir), evidences.failures(evidence)
+        return Outcome("plan_unverified", wording.plan_unverified(
+            spec, target.spec.spec_dir, target.issue.issue_number, failures), {"spec": spec, "plan": failures})
 
     @staticmethod
     def _not_opened(request, temporary=False):
         return Outcome("issue_not_opened", wording.issue_not_opened(request.slug, request.issue_number, temporary),
                        {"issue": request.issue_number, "temporary": temporary})
 
-    def request(self, request, requester):
-        """Answer a request for new work on the one issue it names."""
+    def _request(self, request, requester):
         hub = self.hub(request.slug)
         # The issue itself, once, before anything else is read. If it does not open, nothing is.
         opening = hub.open_issue(request.issue_number)
@@ -275,35 +270,37 @@ class Workflow:
         spec = wording.target(target.spec.repository_slug, target.spec.spec_dir)
         run = self.store.load(target.spec.repository_id, target.spec.spec_dir)
         if run is not None and run.state == PAUSED:
-            # It waits for one sentence from the person who asked, and asking again is not that sentence.
-            return Outcome("paused", wording.paused(spec, (run.pr or {}).get("url")),
-                           {"spec": spec, "state": run.state, "pull": (run.pr or {}).get("url")})
+            # It waits for a yes from the person who asked for the work, and asking for it again is not that.
+            return self._ask_to_follow(run, requester)
         if run is not None and run.state in ACTIVE:
             return Outcome("in_progress", wording.in_progress(spec, run.state), {"spec": spec, "state": run.state})
 
         held, step = branches.ownership(run, found, self.store.intents(run) if run else [], hub.bot)
         if held in (branches.NOT_OWNED, branches.DIVERGED):
             return self._stopped_by_existing(run, hub, held, step, found)
+        if not evidences.verified(evidence):
+            return self._unplanned(target, evidence)
 
-        needed = ([] if evidences.verified(evidence) else [OVERRIDE]) + ([RESUME] if held == branches.OWNED else [])
-        if needed and run is not None and run.state == AWAITING_CONSENT \
+        stopped = held == branches.OWNED
+        if stopped and run is not None and run.state == AWAITING_CONSENT \
                 and run.requester_principal != requester.principal:
             # Somebody else was asked about this work. It stays their question: who asked, where, and what was shown.
             return Outcome("awaiting_requester", wording.awaiting_requester(spec), {"spec": spec, "state": run.state})
         old = run
-        if held != branches.OWNED:
+        if not stopped:
             # Nothing of an earlier run is left on GitHub: this is a new run of the target.
             run = Run(repository_id=target.spec.repository_id, spec_dir=target.spec.spec_dir)
         self._asked_by(run, requester)
         self._fill(run, target, evidence, found)
         # A new request is a new question. An earlier yes does not answer it.
-        run.override_decision = run.resume_decision = None
-        run.state, run.due_at = (AWAITING_CONSENT, None) if needed else (QUEUED, self.clock())
+        run.resume_decision = None
+        run.state, run.due_at = (AWAITING_CONSENT, None) if stopped else (QUEUED, self.clock())
         try:
             if run is old:
                 self.store.save(run)
             elif old is not None:
                 self.store.replace(old, run)
+                self.store.answered(old)
             else:
                 self.store.create(run)
         except Conflict:
@@ -311,76 +308,76 @@ class Workflow:
             now = self.store.load(target.spec.repository_id, target.spec.spec_dir)
             state = now.state if now else QUEUED
             return Outcome("in_progress", wording.in_progress(spec, state), {"spec": spec, "state": state})
-        return self._answer(run, evidence, found, name, needed)
+        return self._ask(run, found) if stopped else self._queued(run, name)
 
-    def confirm(self, kind, request, requester):
-        """Answer one of the two confirmations, for the target it names."""
+    def _resume(self, request, requester):
+        run = next((run for item, run in self.store.waiting(requester.principal)
+                    if item["repository"].lower() == request.slug.lower()
+                    and request.issue_number == item["issue_number"]), None)
+        if run is None:
+            return Outcome("not_outstanding", wording.not_outstanding())
         hub = self.hub(request.slug)
         try:
             about = hub.about()
+            if about["id"] != run.repository_id:
+                return Outcome("not_outstanding", wording.not_outstanding())  # another repository has the name now
+            if run.state == PAUSED:
+                return self._resume_following(run, hub, requester)
         except Unavailable as unavailable:
             return self._unresolved(resolve.unread(unavailable), request)
-        run = self.store.load(about["id"], request.spec_dir)
-        if run is not None and run.state == PAUSED and kind == RESUME:
-            return self._resume_following(run, requester)
-        if run is None or run.state != AWAITING_CONSENT or kind not in self._asked(run):
-            return Outcome("not_outstanding", wording.not_outstanding())
-        if requester.principal != run.requester_principal:
-            return Outcome("not_requester", wording.not_requester())
-
-        # What was shown when the question was asked, against what is there now.
-        shown = {OVERRIDE: run.warning_revision, RESUME: (run.duplicate_artifacts or {}).get("revision")}
-        was_resume = RESUME in self._asked(run)
+        # The spec is looked for again as for a request, and has to be the one the work is on.
+        request = resolve.Request(request.owner, request.repo, run.issue_number, run.spec_dir)
         try:
             target, evidence, found, name = self._look(hub, request)
         except resolve.Unresolved as unresolved:
             return self._unresolved(unresolved, request)
         held, step = branches.ownership(run, found, self.store.intents(run), hub.bot)
-        if held in (branches.NOT_OWNED, branches.DIVERGED) or (was_resume and held != branches.OWNED):
+        if held != branches.OWNED:
             return self._stopped_by_existing(run, hub, held if held != branches.NONE else branches.DIVERGED,
                                              step or branches.STEP, found)
-        now = {OVERRIDE: evidence["warning_revision"], RESUME: found["revision"]}
-        needed = ([] if evidences.verified(evidence) else [OVERRIDE]) + ([RESUME] if held == branches.OWNED else [])
-        changed = kind in needed and shown[kind] != now[kind]
 
+        # What was shown when the question was asked, against what is there now.
+        changed = found["revision"] != (run.duplicate_artifacts or {}).get("revision")
+        if not changed and not evidences.verified(evidence):
+            return self._unplanned(target, evidence)
         self._fill(run, target, evidence, found)
-        if kind in needed and not changed:
-            grant(run, kind, requester.principal, now[kind], self.clock())
-        outstanding = [gate for gate in needed if not granted(run, gate, now[gate])]
-        if not outstanding:
-            for gate in needed:
-                consume(run, gate, now[gate], self.clock())
+        if not changed:
+            grant(run, requester.principal, found["revision"], self.clock())
+            consume(run, found["revision"], self.clock())
             run.state, run.due_at, run.blocker = QUEUED, self.clock(), None
         try:
             self.store.save(run)
         except Conflict:
             return Outcome("not_outstanding", wording.not_outstanding())
-        return self._answer(run, evidence, found, name, outstanding, changed=changed,
-                            resumed=not outstanding and RESUME in needed)
+        if changed:
+            return self._ask(run, found, changed=True)
+        self.store.answered(run)
+        return self._queued(run, name, resumed=True)
 
-    def _resume_following(self, run, requester):
-        """Go on following a pull request whose checks were pending too long, when the one who asked says so."""
-        from common.spec_implementation import watch
-        if requester.principal != run.requester_principal:
-            return Outcome("not_requester", wording.not_requester())
+    @staticmethod
+    def _ask_to_follow(run, requester, changed=False):
+        """Ask whether to follow a paused pull request again, or say that somebody else is to answer that."""
         spec, pull = wording.target(run.repository, run.spec_dir), (run.pr or {}).get("url")
+        return Outcome("paused", wording.paused(spec, pull, requester.principal == run.requester_principal, changed),
+                       {"spec": spec, "state": run.state, "pull": pull, "changed": changed})
+
+    def _resume_following(self, run, hub, requester):
+        """Go on following a pull request whose checks were pending too long. Raises Unavailable."""
+        from common.spec_implementation import watch
+        pull = hub.settled(hub.pull(run.pr["number"])) or {}
+        head = (pull.get("head") or {}).get("sha")
+        changed = head != (run.watch.get("paused") or {}).get("head")
         try:
+            if changed:
+                run.watch["paused"] = {"head": head, "at": self.clock()}
+                self.store.save(run)
+                return self._ask_to_follow(run, requester, changed=True)
             watch.resume(self, run)
         except Conflict:
             return Outcome("not_outstanding", wording.not_outstanding())
-        return Outcome("resumed", wording.resumed(spec, pull), {"spec": spec, "pull": pull})
-
-    @staticmethod
-    def _asked(run):
-        """Return which confirmations a waiting run asked for and has not been given."""
-        evidence, existing = run.plan_evidence, run.duplicate_artifacts or {}
-        asked = []
-        if evidence and not evidences.verified(evidence) and not granted(run, OVERRIDE, run.warning_revision):
-            asked.append(OVERRIDE)
-        owns = bool(run.branch) or bool(existing.get("head") or existing.get("pulls"))
-        if owns and not granted(run, RESUME, existing.get("revision")):
-            asked.append(RESUME)
-        return asked
+        self.store.answered(run)
+        spec, url = wording.target(run.repository, run.spec_dir), run.pr["url"]
+        return Outcome("resumed", wording.resumed(spec, url), {"spec": spec, "pull": url})
 
     # --- stopping -------------------------------------------------------------
 
@@ -462,11 +459,9 @@ def _start(workflow, run, hub, name):
     start was confirmed before there was such a message is not given one.
     """
     if journals.START not in run.milestones:
-        failures = [] if evidences.verified(run.plan_evidence) else evidences.failures(run.plan_evidence)
         try:
             with required("start_comment"):
-                workflow.journal.started(run, hub,
-                                         wording.start_comment(run.spec_dir, name, failures, run.issue_number))
+                workflow.journal.started(run, hub, wording.start_comment(run.spec_dir, name))
         except journals.ReportingFailed as failed:
             raise Blocked("start_comment", failed.reason, **failed.detail) from None
         notices.record(run, notices.STARTED, journals.START, None, workflow.clock(), issue=run.issue_number)

@@ -1024,7 +1024,7 @@ def test_a_members_request_reaches_the_agent_signed_with_nothing_said_of_a_githu
 
 
 @pytest.mark.parametrize('membership', [False, SlackUnavailable('ratelimited')])
-@pytest.mark.parametrize('written', [WORK_REQUEST, f'<@{BOT}> Proceed with ExampleOrg/shop:specs/x despite the unverified Plan'])
+@pytest.mark.parametrize('written', [WORK_REQUEST, f'<@{BOT}> yes, resume it'])
 def test_a_request_from_anyone_not_known_to_be_a_full_member_never_reaches_the_agent(
     mock_fn, mock_event, mock_context, slack, agent, membership, written
 ):

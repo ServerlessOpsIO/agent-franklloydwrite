@@ -182,7 +182,8 @@ class FakeGitHub:
         del self.comments[comment_id]
 
     def add_pull(self, number, head, base="main", merged=False, state=None, user="a-person",
-                 head_repo_id=None, reviewers=()):
+                 head_repo_id=None, reviewers=(), files=()):
+        """files are the paths it changed; a renamed one is a pair, (what it was, what it is)."""
         state = state or ("closed" if merged else "open")
         self.issues[number] = {"id": 5000 + number, "number": number, "body": "", "state": state,
                                "type": None, "pull": True}
@@ -190,7 +191,7 @@ class FakeGitHub:
                               "state": state, "merged": merged, "user": user,
                               "head_repo_id": head_repo_id or self.repo_id,
                               "reviewers": [dict(person) for person in reviewers],
-                              "title": "", "body": "", "merge_sha": None}
+                              "title": "", "body": "", "merge_sha": None, "files": list(files)}
         return self.pulls[number]
 
     def link(self, issue, pull):
@@ -408,6 +409,14 @@ class FakeGitHub:
         if (found := match(r"/pulls/(\d+)")) and get:
             pull = self.pulls.get(int(found.group(1)))
             return (200, self._pull_json(pull)) if pull else self._error(404, "Not Found")
+        if (found := match(r"/pulls/(\d+)/files")) and get:
+            pull = self.pulls.get(int(found.group(1)))
+            if not pull:
+                return self._error(404, "Not Found")
+            changed = [{"filename": path, "status": "modified"} if isinstance(path, str) else
+                       {"filename": path[1], "previous_filename": path[0], "status": "renamed"}
+                       for path in pull["files"]]
+            return 200, self._page(changed, query)
         if (found := match(r"/pulls/(\d+)/comments")) and get:
             number = int(found.group(1))
             listed = [c for c in self.comments.values() if c["number"] == number and c["kind"] == "review"]
@@ -802,7 +811,8 @@ def planned(hub):
     }, message="plan")
     hub.add_issue(ISSUE, body=f"Build the checkout.\n\nSpec: {SPEC_DIR}\n\n"
                               f"Plan: https://github.com/{hub.org}/{hub.name}/pull/{PLAN_PULL}\n")
-    hub.add_pull(PLAN_PULL, head=f"plan/{SPEC}", merged=True)
+    hub.add_pull(PLAN_PULL, head=f"plan/{SPEC}", merged=True,
+                 files=[f"{SPEC_DIR}/plan.md", f"{SPEC_DIR}/tasks.md", "mkdocs.yml"])
     hub.allow(REQUESTER, "read")
     hub.allow(WRITER, "write")
     return hub
@@ -874,7 +884,7 @@ def other_requester():
 @pytest.fixture
 def begun(workflow, requester, tick):
     """A run whose runner has started the repository's command and published nothing yet."""
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "queued"
+    assert work_on(workflow, requester).code == "queued"
     tick()
     assert taken(workflow.runner.invoke())
     return workflow.runner
@@ -895,6 +905,26 @@ def look(tick, clock):
         clock.advance(seconds)
         return tick()
     return later
+
+
+def work_on(workflow, requester, number=ISSUE, slug=SLUG):
+    """Ask for the work on one issue, as the workflow is asked: with the values, and no message to read."""
+    from common.spec_implementation.resolve import Request
+    owner, repo = slug.split("/")
+    return workflow.request(Request(owner, repo, issue_number=number), requester)
+
+
+def go_on(workflow, requester, number=ISSUE, slug=SLUG):
+    """Say yes to the question about the work on one issue that stopped."""
+    from common.spec_implementation.resolve import Request
+    owner, repo = slug.split("/")
+    return workflow.resume(Request(owner, repo, issue_number=number), requester)
+
+
+def waiting(workflow, requester):
+    """What is waiting for a person's answer: (repository, issue, spec, kind, where it was asked)."""
+    return [(item["repository"], item["issue_number"], item["spec_dir"], item["kind"], item["reply_context"])
+            for item, _ in workflow.store.waiting(requester.principal)]
 
 
 def restarted(workflow):
@@ -967,8 +997,4 @@ def second_group(**more):
 ISSUE_URL = f"https://github.com/{SLUG}/issues/{ISSUE}"
 ISSUE_REQUEST = f"sdd-implement {ISSUE_URL}"
 WORK_REQUEST = f"Please work on {ISSUE_URL}"
-SHORT_REQUEST = f"Please work on {SLUG}#{ISSUE}"
-# How a spec was once asked for by name. It assigns nothing now (spec 004), and is kept to prove it.
-SPEC_REQUEST = f"sdd-implement {SLUG}:{SPEC_DIR}"
-OVERRIDE = f"Proceed with {SLUG}:{SPEC_DIR} despite the unverified Plan"
-RESUME = f"Resume the existing implementation for {SLUG}:{SPEC_DIR}"
+RESUME = "yes, resume it"

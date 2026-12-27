@@ -3,34 +3,13 @@
 Every sentence here is built from fixed words and from identifiers GitHub
 gave: a repository's name, a number, a branch, a link. Nothing a person wrote
 in an issue or a comment is repeated, and nothing GitHub said in an error.
-
-The two confirmations are exact phrases, shown whole so that they can be
-copied. Nothing else is taken as either of them.
 """
 
 from common.spec_implementation import COMMAND, TARGET_SKILL
 
-PHRASE = "Please work on"
-# The ways to ask for new work. An issue is the only thing that can be asked for.
-USAGE = (f"`{PHRASE} https://github.com/<owner>/<repo>/issues/<number>` or "
-         f"`{PHRASE} <owner>/<repo>#<number>`")
-
-
-def again(slug, issue_number):
-    """Return the words that ask for a run's work again."""
-    return f"{PHRASE} {slug}#{issue_number}"
-
 
 def target(slug, spec_dir):
     return f"{slug}:{spec_dir}"
-
-
-def override_phrase(spec):
-    return f"Proceed with {spec} despite the unverified Plan"
-
-
-def resume_phrase(spec):
-    return f"Resume the existing implementation for {spec}"
 
 
 # --- the Plan checks -------------------------------------------------------------
@@ -49,7 +28,6 @@ def plan_reasons(failures, spec_dir, issue_number):
         ("merged_plan_pull", "wrong_head"):
             f"The linked pull request is not from the branch `plan/{basename}`.",
         ("merged_plan_pull", "wrong_base"): "The linked pull request was not made against `main`.",
-        ("merged_plan_pull", "unreadable"): "The pull request for the Plan could not be read from GitHub just now.",
         ("tasks_on_main", "tasks_missing"): f"{tasks} is not on `main`.",
         ("tasks_on_main", "unreadable"): f"{tasks} could not be read from GitHub just now.",
     }
@@ -60,39 +38,42 @@ def plan_reasons(failures, spec_dir, issue_number):
 # --- replies in the conversation -------------------------------------------------
 
 
-def missing_issue():
-    return (f"I need one GitHub issue to work on, as its link or as `<owner>/<repo>#<number>`. Ask with {USAGE}. "
-            "Nothing was read or changed.")
-
-
-def ambiguous_issue():
-    return ("That names more than one GitHub issue, and I take on one at a time. Ask again and name only the one "
-            "you mean. Nothing was read or changed.")
-
-
 def issue_not_opened(slug, issue_number, temporary):
     """Return that the one issue asked for did not open. Nothing is said about whether it exists."""
     advice = " GitHub reports that it is unavailable for now, so try again in a little while." if temporary else ""
     return f"I could not open issue #{issue_number} in `{slug}`, so I have started nothing.{advice}"
 
 
+SOURCES = {
+    "issue": "the issue names it",
+    "related_issue": "its `Related Issue` line names the issue",
+    "catalog": "its catalog entry names the issue",
+    "pull_request": "a spec or plan pull request linked to the issue changed it",
+    "existing": "the existing implementation is of it",
+}
+
+
 def unresolved(reason, detail, slug):
     """Return why the spec, the issue or its type could not be established."""
     issue, spec = detail.get("issue"), detail.get("spec")
     numbers = ", ".join(f"#{number}" for number in detail.get("issues") or [])
-    names = ", ".join(f"`{name if '/' in name else 'specs/' + name}`" for name in detail.get("specs") or [])
+    sources = detail.get("sources") or {}
+    names = ", ".join(f"`specs/{name}` ({' and '.join(SOURCES[source] for source in sources[name])})"
+                      for name in detail.get("specs") or [])
     said = {
         "unavailable": "GitHub could not be read just now, so I could not establish the spec and its issue. "
                        "Try again in a little while.",
         "denied": f"GitHub does not give me the access to `{slug}` that this needs, so I could not establish the spec "
-                  "and its issue. Whoever looks after my GitHub App there can put that right, and no confirmation "
-                  "stands in for it.",
+                  "and its issue. Whoever looks after my GitHub App there can put that right.",
         "no_main": f"`{slug}` has no `main` branch.",
         "not_an_issue": f"#{issue} in `{slug}` is not an issue.",
         "issue_not_found": f"There is no issue #{issue} in `{slug}`.",
-        "no_spec_reference": f"Issue #{issue} names no spec directory, and no spec on `main` names it. "
-                             f"Add `Spec: specs/<spec_name>` to the issue, or `Related Issue: #{issue}` to the "
-                             "spec's `spec.md`.",
+        "no_spec_reference": f"I found no spec for issue #{issue}. Any one of these ties them together: "
+                             "`Spec: specs/<spec_name>` on the issue or in a comment on it, "
+                             f"`Related Issue: #{issue}` in the spec's `spec.md` on `main`, "
+                             "the annotation `serverlessops.io/spec-issue` in the spec's `catalog-info.yaml` on `main`, "
+                             "or a pull request linked to the issue and merged to `main` from one of the repository's "
+                             "`spec/` or `plan/` branches.",
         "conflicting_specs": f"Issue #{issue} is tied to more than one spec: {names}. It must be tied to one.",
         "spec_not_found": f"`{spec}` has no `spec.md` on `main` of `{slug}`.",
         "no_related_issue": f"No issue names `{spec}`, and its `spec.md` names none. Add `Related Issue: "
@@ -110,36 +91,36 @@ def _existing(existing):
     return " and ".join(parts)
 
 
-def awaiting_consent(spec, spec_dir, issue_number, failures, existing, needed, changed):
-    """Return what is outstanding, each with its reason first and then the exact words that answer it."""
-    lines = []
-    if changed:
-        lines.append("What I found has changed since I asked, so I am asking again.")
-    if "override" in needed:
-        lines.append(f"The Plan phase for `{spec}` appears unfinished:")
-        lines += [f"- {reason}" for reason in plan_reasons(failures, spec_dir, issue_number)]
-    if "resume" in needed:
-        lines.append(f"An implementation of `{spec}` already exists and has stopped: {_existing(existing)}.")
-    lines.append("Nothing has been changed. I will go on only if you say exactly:")
-    if "override" in needed:
-        lines.append(f"- `{override_phrase(spec)}`")
-    if "resume" in needed:
-        lines.append(f"- `{resume_phrase(spec)}`")
-    if len(needed) > 1:
-        lines.append("Both are needed, each in a message of its own.")
-    return "\n".join(lines)
+def plan_unverified(spec, spec_dir, issue_number, failures):
+    """Return the refusal of work without a verified Plan: which check failed, or could not be made."""
+    if any(failure["result"] == "fail" for failure in failures):
+        first = f"I will not implement `{spec}`, because its Plan is not verified as merged to `main`:"
+        last = "Ask me again once the Plan is merged."
+    else:
+        first = f"I will not implement `{spec}` for now, because I could not check whether its Plan is merged to `main`:"
+        last = "Ask me again in a little while."
+    return "\n".join([first, *(f"- {reason}" for reason in plan_reasons(failures, spec_dir, issue_number)),
+                      f"I have started nothing. {last}"])
 
 
-def queued(spec, branch_name, issue_number, plan_verified, resumed, on_issue=False):
+CHANGED = "What is there has changed since I asked, so I am asking again. "
+
+
+def awaiting_consent(spec, existing, changed):
+    """Return what exists of stopped work, and then the question whether to go on with it."""
+    return (f"{CHANGED if changed else ''}An implementation of `{spec}` already exists and has stopped: "
+            f"{_existing(existing)}. I have changed nothing. Do you want me to go on with it?")
+
+
+def queued(spec, branch_name, issue_number, resumed, on_issue=False):
     """Return that the work has a place in the queue. on_issue: whether the issue has its start already."""
     first = (f"The existing implementation of `{spec}` is queued to go on, on the branch `{branch_name}`."
              if resumed else
              f"The implementation of `{spec}` is queued, on the branch `{branch_name}`, for issue #{issue_number}.")
-    plan = "" if plan_verified else " Its Plan phase is unverified; you told me to proceed."
     then = ("I will report on the issue as the work goes on." if on_issue else
             f"That is not on the issue yet. I will record it on #{issue_number} first and then say so here, before any "
             "work is done.")
-    return f"{first}{plan} {then}"
+    return f"{first} {then}"
 
 
 def in_progress(spec, state):
@@ -158,10 +139,12 @@ def blocked(step, reason, existing):
     return f"I will not go on: it stopped at `{step}` (`{reason}`), with {what} as it is."
 
 
-def paused(spec, pull):
-    return (f"The pull request for `{spec}` is open ({pull}), and its required checks were still pending after six "
-            f"hours, so I stopped looking. It is not reported ready for review. To have me follow it again, say "
-            f"exactly: \"{resume_phrase(spec)}\"")
+def paused(spec, pull, theirs, changed):
+    """Return why a pull request is no longer followed, and ask the one who asked for the work about it."""
+    ask = ("Do you want me to follow it again?" if theirs else
+           "Only the person who asked for this implementation can have me follow it again.")
+    return (f"{CHANGED if changed else ''}The pull request for `{spec}` is open ({pull}), and its required checks were "
+            f"still pending after six hours, so I stopped looking. It is not reported ready for review. {ask}")
 
 
 def resumed(spec, pull):
@@ -170,17 +153,14 @@ def resumed(spec, pull):
 
 
 def not_outstanding():
-    return "Nothing is waiting for that confirmation."
+    return ("No question of mine about that is waiting for your answer. If you already said yes, I took that, and you "
+            "need not say it again. Only the person who asked for an implementation can say yes to going on with it.")
 
 
 def awaiting_requester(spec):
     """Return that a question about the same work is somebody else's to answer. Who they are is not said."""
     return (f"Someone else asked for `{spec}` before you, and I am waiting for their answer to a question about it. "
             "Only they can answer it. I have changed nothing.")
-
-
-def not_requester():
-    return "Only the person who asked for this implementation can confirm it."
 
 
 # --- told outside a reply --------------------------------------------------------
@@ -264,6 +244,10 @@ def _confirmed(names):
         " Nothing had been written before that."
 
 
+def _the_issue(detail):
+    return f"issue #{detail['issue']}" if detail.get("issue") else "the issue"
+
+
 def notice(code, detail):
     """Return the text of something the requester is told where they asked."""
     spec, branch_name = detail.get("spec"), detail.get("branch")
@@ -275,7 +259,7 @@ def notice(code, detail):
         source = " The repository's command reported it." if detail.get("source") == "skill" else ""
         return (f"The implementation of `{spec}` has stopped at {STEPS.get(step, f'`{step}`')}: "
                 f"{_why(reason)}.{source}{_confirmed(detail.get('confirmed') or [])} "
-                f"To go on after it is put right, ask again with `{detail.get('again') or PHRASE + ' <issue>'}`.")
+                f"To go on after it is put right, ask me for {_the_issue(detail)} again.")
     if code == "pr_opened":
         unreported = "" if detail.get("reported") else " I could not record that on the issue yet; I will try again."
         return (f"A pull request is open for `{spec}`: {detail.get('pull')}. I am following its required checks, "
@@ -292,8 +276,8 @@ def notice(code, detail):
                 "when it is ready again.")
     if code == "checks_pending":
         return (f"The required checks of the pull request for `{spec}` ({detail.get('pull')}) have been pending "
-                f"for {detail.get('hours')} hours. I have stopped looking and have not reported it ready. To have "
-                f"me follow it again, say exactly: \"{resume_phrase(spec)}\"")
+                f"for {detail.get('hours')} hours. I have stopped looking and have not reported it ready. "
+                "Do you want me to follow it again?")
     if code == "check_unresolved":
         unreported = "" if detail.get("reported") else " I could not record that on the issue yet."
         return (f"The required check `{_one_line(detail.get('check'))}` still fails on the pull request for "
@@ -317,16 +301,13 @@ def notice(code, detail):
 # --- on the issue ----------------------------------------------------------------
 
 
-def start_comment(spec_dir, branch_name, failures, issue_number):
+def start_comment(spec_dir, branch_name):
     """Return the issue comment that records the start, before the command is started."""
-    lines = [f"Implementation of `{spec_dir}` is starting on the branch `{branch_name}`.",
-             "",
-             f"The repository's `{TARGET_SKILL}` does the work. Each finished task group is pushed as one "
-             "commit, and a pull request is opened when all of it is pushed. Nothing is merged."]
-    if failures:
-        lines += ["", "The Plan phase is unverified, and the person who asked chose to proceed:"]
-        lines += [f"- {reason}" for reason in plan_reasons(failures, spec_dir, issue_number)]
-    return "\n".join(lines)
+    return "\n".join([
+        f"Implementation of `{spec_dir}` is starting on the branch `{branch_name}`.",
+        "",
+        f"The repository's `{TARGET_SKILL}` does the work. Each finished task group is pushed as one "
+        "commit, and a pull request is opened when all of it is pushed. Nothing is merged."])
 
 
 def pr_opened_comment(spec_dir, branch_name, url, commits):
@@ -368,11 +349,8 @@ def readiness_pending_comment(spec_dir, url, detail):
         "until the required checks have passed for that commit. I will say here when they have."])
 
 
-def blocker_comment(spec_dir, branch_name, url, detail, asking=None):
-    """Return the issue comment that says what stands in the way of readiness.
-
-    asking is the words that ask for the work again.
-    """
+def blocker_comment(spec_dir, branch_name, url, detail):
+    """Return the issue comment that says what stands in the way of readiness."""
     reason, head = detail.get("reason"), _short(detail.get("head"))
     if reason == "unresolved":
         check = _names([detail.get("check")])
@@ -387,7 +365,7 @@ def blocker_comment(spec_dir, branch_name, url, detail, asking=None):
             f"I cannot read the required checks of `main`, or their results at {head}, for the pull request for "
             f"`{spec_dir}`: {url}", "",
             "So I do not know whether it is ready for review, and I have not reported it ready. I have stopped "
-            f"following it. When that is put right, ask again with `{asking or PHRASE + ' <issue>'}`."])
+            "following it. When that is put right, ask me for this issue again."])
     return "\n".join([
         f"The branch `{branch_name}` or the pull request for `{spec_dir}` is no longer as this workflow left it at "
         f"{head}: {url}", "",
@@ -405,8 +383,7 @@ def milestone_comment(kind, run, detail=None):
     if kind == "readiness_pending":
         return readiness_pending_comment(run.spec_dir, run.pr["url"], detail)
     if kind == "blocker":
-        return blocker_comment(run.spec_dir, run.branch["name"], run.pr["url"], detail,
-                               again(run.repository, run.issue_number))
+        return blocker_comment(run.spec_dir, run.branch["name"], run.pr["url"], detail)
     raise ValueError(kind)
 
 
@@ -455,12 +432,9 @@ def pull_body(run):
         reference = held.get("correction_reference") or {}
         what = ", ".join(held.get("task_ids") or []) or ", ".join(f"{kind} {value}" for kind, value in reference.items())
         lines.append(f"| `{held['created_sha'][:7]}` | {what}{' (follow-up)' if held.get('follow_up') else ''} |")
-    evidence = run.plan_evidence or {}
     lines += ["",
               f"The repository's `{TARGET_SKILL}` did the work on `{run.branch['name']}`, one commit for each task "
               "group."]
-    if not (evidence.get("merge_result") == "pass" and evidence.get("tasks_result") == "pass"):
-        lines.append("The Plan phase was unverified when this began, and the person who asked chose to proceed.")
     lines += ["",
               f"Opened by the `{COMMAND}` workflow, which follows the required checks and does not merge.",
               "",

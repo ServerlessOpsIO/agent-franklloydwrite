@@ -8,8 +8,8 @@ import pytest
 
 from common.spec_implementation import BLOCKED, IMPLEMENTING, WATCHING
 from common.spec_implementation import journal as journals
-from conftest import (BOT, BRANCH, ISSUE, ISSUE_REQUEST, RESUME, SKILL_PATH, SLUG, SPEC_DIR, TASKS_MD, blocked,
-                      checkpoint, complete, first_group, marked, second_group, send, taken)
+from conftest import (BOT, BRANCH, ISSUE, SKILL_PATH, SLUG, SPEC_DIR, TASKS_MD, blocked, checkpoint, complete,
+                      first_group, go_on, marked, second_group, send, taken, work_on)
 
 REFS = f"/repos/{SLUG}/git/refs"
 PULLS = f"/repos/{SLUG}/pulls"
@@ -342,7 +342,7 @@ def without_a_token(workflow):
 ])
 def test_a_start_that_is_denied_something_stops_there_and_is_said_to_nobody_to_have_begun(
         workflow, requester, github, tick, look, notices, on, status, step, confirmed):
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     without_a_token(workflow)
     github.fail(on, status=status)
     tick()
@@ -359,7 +359,7 @@ def test_a_start_that_is_denied_something_stops_there_and_is_said_to_nobody_to_h
 @pytest.mark.parametrize("on", ["/installation", "/access_tokens", f"/contents/{SKILL_PATH}", "/tarball/"])
 def test_a_start_that_meets_a_passing_failure_is_put_off_and_then_goes_on(workflow, requester, github, tick, look, on,
                                                                          notices):
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     without_a_token(workflow)
     github.fail(on, status=503)
     tick()
@@ -405,8 +405,8 @@ def test_access_that_is_lost_stops_the_work_with_no_other_token_and_given_back_i
     assert len(github.token_requests) == asked and len(github.history(BRANCH)) == 1
 
     github.gone = False
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "awaiting_consent"
-    assert workflow.handle(RESUME, requester).code == "queued"
+    assert work_on(workflow, requester).code == "awaiting_consent"
+    assert go_on(workflow, requester).code == "queued"
     tick()
     begun.invoke()
     assert taken(send(begun, two(), complete())[-1])
@@ -421,15 +421,15 @@ def test_a_push_whose_answer_was_lost_is_settled_where_it_was_made_once_access_i
     [answer] = send(begun, one())
     assert answer["blocker"]["step"] == "push" and stopped_at(workflow) == ("push", "denied")
     assert the_run(workflow).publishing is not None and the_run(workflow).commits == []  # it is not known, and not said
-    workflow.handle(ISSUE_REQUEST, requester)
-    assert workflow.handle(RESUME, requester).code == "queued"
+    work_on(workflow, requester)
+    assert go_on(workflow, requester).code == "queued"
     tick()
     assert len(github.history(BRANCH)) == 1 and [c["task_ids"] for c in the_run(workflow).commits] == [["T001"]]
 
 
 def test_a_command_that_is_not_seen_because_access_was_just_lost_is_not_called_missing(
         workflow, requester, github, tick, monkeypatch):
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     send_on = github.send
 
     def losing(method, url, headers, body, timeout):

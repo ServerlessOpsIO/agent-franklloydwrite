@@ -10,8 +10,8 @@ import pytest
 from common.spec_implementation import BLOCKED, IMPLEMENTING, READY, WATCHING, delivery, watch
 from common.spec_implementation import journal as journals
 from common.spec_implementation.state import ATTEMPT_SECONDS, LEASE_SECONDS
-from conftest import (BRANCH, ISSUE_REQUEST, RESUME, complete, correction, first_group, head_of, marks,
-                      second_group, send, taken, the_run)
+from conftest import (BRANCH, complete, correction, first_group, go_on, head_of, marks, second_group, send, taken,
+                      the_run, work_on)
 
 GONE = max(ATTEMPT_SECONDS, LEASE_SECONDS) + 1
 
@@ -59,7 +59,7 @@ def test_an_attempt_that_is_gone_is_noticed_within_minutes_and_not_started_again
 
 
 def test_one_that_is_gone_before_it_started_the_command_is_said_to_be(workflow, requester, tick, look):
-    workflow.handle(ISSUE_REQUEST, requester)
+    work_on(workflow, requester)
     tick()
     workflow.runner.dead = True
     look(GONE)
@@ -76,10 +76,10 @@ def test_what_was_published_stays_and_an_explicit_resume_goes_on_from_there(
     assert [commit["task_ids"] for commit in the_run(workflow).commits] == [["T001"]]
 
     # Asking again is answered with a question, and only its answer goes on.
-    assert workflow.handle(ISSUE_REQUEST, requester).code == "awaiting_consent"
+    assert work_on(workflow, requester).code == "awaiting_consent"
     tick()
     assert len(begun.launched) == 1
-    assert workflow.handle(RESUME, requester).code == "queued"
+    assert go_on(workflow, requester).code == "queued"
     tick()
     assert len(begun.launched) == 2 and taken(begun.invoke())
     assert begun.job()["checkout_sha"] == published

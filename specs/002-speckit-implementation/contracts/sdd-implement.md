@@ -1,5 +1,7 @@
 # Contract: `sdd-implement`
 
+> **Partly replaced.** [Spec 008](../../008-sdd-implement-skill/contracts/skill-and-tools.md) replaces the request forms and both exact confirmation sentences below. A request is made in ordinary words, a plain yes resumes existing work, and work without a verified Plan is refused with no override. The rest still holds.
+
 ## Entry and confirmation
 
 Use the existing authenticated conversation transport. These are canonical request forms for validation, not new Slack slash commands or HTTP endpoints:

@@ -23,6 +23,10 @@ attempt has a lease of its own, in a record beside the run's: it is renewed
 for as long as the attempt lives, and once it has lapsed the attempt is taken
 for dead. Renewing it does not touch the run's record.
 
+A run that waits for its requester's answer has a pointer to it, kept under
+the person, so that what waits for somebody can be found. It proves nothing:
+the run is read each time, and it decides.
+
 The table behind it is small: get, put with a condition, delete, query by key
 prefix, and the runs that are due. DynamoTable is the real one.
 """
@@ -33,7 +37,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from common.spec_implementation import AWAITING_CONSENT, SCHEDULED, notices
+from common.spec_implementation import AWAITING_CONSENT, PAUSED, SCHEDULED, notices
 
 RUN = "run"
 INTENT = "intent#"
@@ -45,8 +49,11 @@ BACKOFF_FIRST = 60
 BACKOFF_MOST = 60 * 60
 DISPATCHER = ("dispatcher", "cursor")
 
-OVERRIDE = "override"
 RESUME = "resume"
+
+WAITING = "waiting#"
+# What a run in each of these states waits for its requester to answer.
+KINDS = {AWAITING_CONSENT: "stopped_work", PAUSED: "pending_checks"}
 
 
 class Conflict(Exception):
@@ -90,10 +97,8 @@ class Run:
     main_sha: Optional[str] = None       # the commit of main everything was read at
     planned_task_ids: List[str] = field(default_factory=list)
 
-    # --- the two gates, each with its own decision ---
+    # --- what was found of the Plan, and of earlier work, and the yes to going on with it ---
     plan_evidence: Optional[Dict[str, Any]] = None
-    warning_revision: Optional[str] = None      # which warning the requester was shown
-    override_decision: Optional[Dict[str, Any]] = None
     duplicate_artifacts: Optional[Dict[str, Any]] = None  # the branch and pull requests found, and their revision
     resume_decision: Optional[Dict[str, Any]] = None
 
@@ -148,32 +153,29 @@ def new_run_id():
 
 # --- consent ------------------------------------------------------------------
 #
-# A decision is for one thing the requester was shown: the Plan warning with a
-# given revision, or the existing branch and pull requests with a given
-# revision. It is used once. It is no use for the other gate, for another
-# target, or after what was shown has changed.
+# A yes is for the one thing the requester was shown: the existing branch and
+# pull requests with a given revision. It is used once. It is no use for
+# another target, or after what was shown has changed.
 
 
-def grant(run, kind, principal, revision, now):
-    """Record that the requester said yes to what `revision` names."""
-    assert kind in (OVERRIDE, RESUME)
-    setattr(run, f"{kind}_decision", {
-        "revision": revision, "principal": principal, "granted_at": now, "consumed_at": None})
+def grant(run, principal, revision, now):
+    """Record that the requester said yes to going on with what `revision` names."""
+    run.resume_decision = {"revision": revision, "principal": principal, "granted_at": now, "consumed_at": None}
 
 
-def granted(run, kind, revision):
-    """Say whether there is an unused decision for exactly this revision."""
-    decision = getattr(run, f"{kind}_decision")
+def granted(run, revision):
+    """Say whether there is an unused yes for exactly this revision."""
+    decision = run.resume_decision
     return bool(decision and revision is not None and decision.get("revision") == revision
                 and decision.get("consumed_at") is None
                 and decision.get("principal") == run.requester_principal)
 
 
-def consume(run, kind, revision, now):
-    """Use the decision up. Return whether there was one to use."""
-    if not granted(run, kind, revision):
+def consume(run, revision, now):
+    """Use the yes up. Return whether there was one to use."""
+    if not granted(run, revision):
         return False
-    getattr(run, f"{kind}_decision")["consumed_at"] = now
+    run.resume_decision["consumed_at"] = now
     return True
 
 
@@ -204,6 +206,11 @@ class Store:
         if run.state not in SCHEDULED:
             # Only work that goes on by itself is in the index of due runs, and a notice that is still owed.
             run.due_at = notices.outstanding(run)
+        if run.state in KINDS:
+            # First, so that there is no run that waits and cannot be found. One too many does no harm.
+            self.table.put({"pk": WAITING + run.requester_principal, "sk": run.pk, "repository": run.repository,
+                            "issue_number": run.issue_number, "spec_dir": run.spec_dir, "kind": KINDS[run.state],
+                            "reply_context": run.reply_context})
         self.table.put(run.to_item(), expect=expect)
 
     def create(self, run):
@@ -231,6 +238,22 @@ class Store:
             run.version = read
             raise
         return run
+
+    def waiting(self, principal):
+        """Return (pointer, run) for each run that waits for this person. A pointer to any other is removed."""
+        found = []
+        for item in self.table.query(WAITING + principal, f"{RUN}#"):
+            held = self.table.get(item["sk"], RUN)
+            run = Run.from_item(held) if held else None
+            if run and run.requester_principal == principal and KINDS.get(run.state) == item["kind"]:
+                found.append((item, run))
+            else:
+                self.table.delete(item["pk"], item["sk"])
+        return found
+
+    def answered(self, run):
+        """Forget that a run waited for its requester: it does not any more."""
+        self.table.delete(WAITING + run.requester_principal, run.pk)
 
     def due(self, limit, cursor=None):
         """Return (runs whose time has come, where to go on from or None), at most MAX_DUE of them."""
