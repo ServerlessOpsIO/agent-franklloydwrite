@@ -25,6 +25,10 @@
 - Q: What if a new request depends on a condition, such as "once CI is green"? → A: Nothing starts. The agent says it cannot wait for conditions, and to ask again when it is ready.
 - Q: What if the repository's owner is left out? → A: `ServerlessOpsIO`, the agent's own organization, is assumed.
 
+### Session 2026-12-27
+
+- Q: Does a mention of a spec's directory in another issue make that spec belong to two issues? → A: Not when the spec's own files on `main` record its issue: then only those records count. When they record none, a mention counts, as before. Found when issue #10, a research note that mentions `specs/002-speckit-implementation`, blocked issue #7.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Ask for work in my own words (Priority: P1)
@@ -165,7 +169,7 @@ As a requester, I want the agent to find the issue's spec from the records our p
   3. the spec's catalog entry on `main` records the issue;
   4. merged pull requests linked to the issue, from the repository's own `spec/` or `plan/` branches, changed that spec directory.
 
-  If the sources point to more than one spec, including when one of those pull requests changed more than one spec directory, the workflow MUST stop and name the specs in conflict. It MUST also stop when a spec is tied to more than one issue. For issues other than the one asked for, only sources 1 to 3 are checked. Other linked pull requests, such as implementations and fixes, MUST NOT be used, because they may properly touch several specs. If no source names a spec, or a source cannot be read, the workflow MUST stop and say so. A catalog entry that was read but cannot be understood, or that records no issue, counts as naming no issue and does not stop the request.
+  If the sources point to more than one spec, including when one of those pull requests changed more than one spec directory, the workflow MUST stop and name the specs in conflict. It MUST also stop when the spec is tied to an issue other than the one asked for. If the spec's own files on `main` (sources 2 and 3) record an issue, only those records decide this, and a mention in another issue does not count. If they record none, any other issue that names the spec directory (source 1) counts. The pull requests of other issues are not checked. Other linked pull requests, such as implementations and fixes, MUST NOT be used, because they may properly touch several specs. If no source names a spec, or a source cannot be read, the workflow MUST stop and say so. A catalog entry that was read but cannot be understood, or that records no issue, counts as naming no issue and does not stop the request.
 - **FR-013**: The parts of the old request format that nothing uses any more MUST be removed, along with user guidance that describes them. This specification supersedes the request-format rules of 004 (FR-001 to FR-006, FR-008, and FR-009). 004's FR-007 stays as amended by 007.
 - **FR-014**: When the workflow asks for permission to resume an existing implementation, the requester MUST be able to give it in ordinary words, and no exact sentence may be required. A conditional or unclear reply, a question, or a change of subject MUST NOT count as permission; the agent asks again or answers. The workflow MUST itself check that a question is outstanding, that the reply is from the original requester, and that nothing has changed since they were asked. If something has changed, it MUST ask again. This applies wherever the workflow waits for permission to resume.
 

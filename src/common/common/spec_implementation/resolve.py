@@ -17,9 +17,11 @@ all of them are always looked at:
   Other pull requests may properly touch several specs and are not used.
 
 One is enough. Two that disagree are a conflict, and the workflow stops: it
-never picks one. A spec that more than one issue is tied to is a conflict
-too, for which the pull requests of other issues are not looked at. A number
-or a name that is only mentioned, a similar title, and a link to another
+never picks one. A spec that is tied to another issue is a conflict too. For
+that, what the spec's own files on `main` record decides, and another issue
+that names the spec counts only when they record none: the files are reviewed,
+and anyone may mention a spec. The pull requests of other issues are not
+looked at. A number or a name that is only mentioned, a similar title, and a link to another
 repository establish nothing.
 
 Finding what refers to a spec means reading every issue and every issue
@@ -266,9 +268,9 @@ def _resolve(hub, request):
             catalogued[name] = catalog_issue(hub.settled(hub.file(f"{SPECS}/{name}/catalog-info.yaml", main_sha)))
 
     def issues_of(name):
-        """The issues a spec is tied to. The pull requests of every issue are not looked at for this."""
-        return {n for n, referred in names_by_issue.items() if name in referred} \
-            | declared.get(name, set()) | catalogued.get(name, set())
+        """The issues a spec is tied to: those its own files record, or else those that name it."""
+        return declared.get(name, set()) | catalogued.get(name, set()) \
+            or {n for n, referred in names_by_issue.items() if name in referred}
 
     # Which issue is meant.
     if request.issue_number is not None:

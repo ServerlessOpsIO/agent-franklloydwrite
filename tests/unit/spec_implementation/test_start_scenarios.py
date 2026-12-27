@@ -278,16 +278,16 @@ def test_what_is_only_mentioned_in_passing_establishes_nothing(hub, github):
 
 
 @pytest.mark.parametrize("text", SIDES, ids=["by issue", "by spec"])
-def test_references_that_disagree_are_a_conflict(hub, github, text):
+def test_references_that_disagree_are_a_conflict_when_the_spec_records_no_issue(hub, github, text):
+    github.push("main", {SPEC_MD: "# Checkout flow\n"})
     github.add_issue(12, body=f"Also about {SPEC_DIR}.")
     assert unresolved(hub, text) == "conflicting_issues"
 
 
-@pytest.mark.parametrize("text", SIDES, ids=["by issue", "by spec"])
-def test_a_spec_that_names_another_issue_is_a_conflict(hub, github, text):
+def test_a_spec_that_names_another_issue_is_a_conflict(hub, github):
     github.add_issue(12, body="Something else.")
     github.push("main", {SPEC_MD: "# Checkout flow\n\n**Related Issue**: #12\n"})
-    assert unresolved(hub, text) == "conflicting_issues"
+    assert unresolved(hub, BY_ISSUE) == "conflicting_issues"
 
 
 @pytest.mark.parametrize("text", SIDES, ids=["by issue", "by spec"])
@@ -359,6 +359,7 @@ def test_a_label_is_not_a_type(hub, github):
 
 
 def test_an_unresolved_target_stops(workflow, requester, github, tick):
+    github.push("main", {SPEC_MD: "# Checkout flow\n"})
     github.add_issue(12, body=f"Also about {SPEC_DIR}.")
     outcome = work_on(workflow, requester)
     assert outcome.code == "unresolved" and outcome.detail["reason"] == "conflicting_issues"
@@ -450,6 +451,47 @@ def test_a_spec_that_belongs_to_another_issue_too_stops_the_request(hub, github,
     with pytest.raises(resolve.Unresolved) as failed:
         resolved(hub, BY_ISSUE)
     assert failed.value.reason == "conflicting_issues" and failed.value.detail["issues"] == [ISSUE, 12]
+
+
+# What the spec's own files on main record about its issue, in one of the two places or in both.
+RECORDS = {
+    "related_issue": lambda hub, number: hub.push("main", {SPEC_MD: f"# A spec\n\nRelated Issue: #{number}\n"}),
+    "catalog": lambda hub, number: hub.push("main", {f"{SPEC_DIR}/catalog-info.yaml": catalog(number)}),
+}
+
+
+@pytest.mark.parametrize("where", ["in its text", "in a comment"])
+@pytest.mark.parametrize("record", RECORDS)
+def test_a_mention_in_another_issue_does_not_count_when_the_spec_records_its_own(hub, github, record, where):
+    unnamed(github)
+    RECORDS[record](github, ISSUE)
+    github.add_issue(12, body=f"Spec: {SPEC_DIR}" if where == "in its text" else "Research.")
+    if where == "in a comment":
+        github.add_comment(12, f"As in {SPEC_DIR}.")
+    for side in SIDES:
+        target = resolved(hub, side)
+        assert (target.spec.spec_dir, target.issue.issue_number) == (SPEC_DIR, ISSUE)
+
+
+@pytest.mark.parametrize("record", RECORDS)
+def test_an_issue_that_only_mentions_a_spec_of_another_issue_is_refused(workflow, requester, github, tick, record):
+    unnamed(github)
+    on_the_issue(github)
+    github.add_issue(12, body="The issue the spec is for.")
+    RECORDS[record](github, 12)
+    outcome = work_on(workflow, requester)
+    assert outcome.code == "unresolved" and outcome.detail["reason"] == "conflicting_issues"
+    assert outcome.detail["issues"] == [ISSUE, 12]
+    tick()
+    assert the_run(workflow) is None and github.writes() == [] and workflow.runner.launched == []
+
+
+def test_a_spec_whose_own_files_record_two_issues_is_a_conflict_for_both(hub, github):
+    github.add_issue(12, body="Another issue.")
+    RECORDS["related_issue"](github, ISSUE)
+    RECORDS["catalog"](github, 12)
+    for number in (ISSUE, 12):
+        assert unresolved(hub, resolve.Request(ORG, REPO, issue_number=number)) == "conflicting_issues"
 
 
 def test_the_pull_requests_of_another_issue_are_not_looked_at(hub, github):

@@ -46,35 +46,39 @@ Every test that was removed, and every expected result that was changed. A test 
 | `test_issue_candidates.py` | Removed, all 21 tests. What names an issue is now in `test_own_words.py` (89 cases, among them the same presentations, addresses that are something else, labels, and longer names and numbers) and every accepted form is in `data/requests/clear.yaml`. | It tested the text parser, which is gone. Three things it refused now count when the person wrote them: an address with no `https://` or with `http://`, `issue 42 in <owner>/<repo>`, and a left-out owner, which is this deployment's own. | FR-002, FR-006, FR-013 |
 | `test_route.py`: the tests of its own names that are no longer there, such as `test_each_way_of_writing_an_issue_…`, `test_what_is_acted_on_is_what_the_sender_wrote_…`, `test_an_assertion_for_another_conversation_…` | Part of the rewrite above. The same cases are in `test_a_caller_who_cannot_be_verified_…`, `test_an_issue_the_sender_did_not_name_…`, `test_what_others_wrote_never_supplies_the_issue`, `test_what_slack_attached_…`, `test_with_the_workflow_off_…` and `test_a_message_the_model_calls_no_tool_for_…`. | As above. | FR-001, FR-007 |
 | `test_entry_contract.py`: `test_a_refused_step_stops_the_start_and_is_reported_with_what_was_confirmed`; `test_wording.py`: `test_a_stop_names_the_step_the_reason_and_how_to_go_on_…` | The notice says "ask me for issue #7 again" instead of giving a sentence to type. When it is sent and what it reports are the same. | No sentence has to be typed any more. | FR-013 |
+| `test_start_scenarios.py`: `test_references_that_disagree_are_a_conflict` (now `…_when_the_spec_records_no_issue`), `test_an_unresolved_target_stops` | The spec in the test no longer records an issue. The same conflict is expected. With a recorded issue the request goes ahead, which `test_a_mention_in_another_issue_does_not_count_…` checks. | When a spec's own files record its issue, a mention in another issue no longer counts. | FR-012 |
+| `test_start_scenarios.py`: `test_a_spec_that_names_another_issue_is_a_conflict` | Only a request by the issue is tried, with the same result. The case that began from the spec is gone: it now finds the recorded issue. No request can begin from a spec any more. | As above. | FR-012 |
 
-**How this was checked (T033).** Every test function in `tests/unit` was compared by a script with the one at `4544ff0`. There were 1,448 and there are 1,482. Each one that is gone, or whose body differs, has a row above, except about 75 that differ only in how they make their request: `workflow.handle("<text>", requester)` became a call with an owner, a repository and a number. The script replaced that call and found nothing else changed in them.
+**How this was checked (T033).** Every test function in `tests/unit` was compared by a script with the one at `4544ff0`. There were 1,448 and there are 1,482. Three more were added on 27 December for FR-012. Each one that is gone, or whose body differs, has a row above, except about 75 that differ only in how they make their request: `workflow.handle("<text>", requester)` became a call with an owner, a repository and a number. The script replaced that call and found nothing else changed in them.
 
 ## The existing specs and their issues (T034, SC-007)
 
-`resolve.resolve` was run for every spec on `main` in both repositories, on 26 December 2026, with requests that can only read. The time is for one look at one issue.
+`resolve.resolve` was run for every spec on `main` in both repositories, on 27 December 2026, with requests that can only read. The time is for one look at one issue.
 
 | Repository | Issue | Spec found | Seconds | Reads |
 |---|---|---|---|---|
-| `agent-franklloydwrite` | #3 | `specs/001-delegated-dev-persona` | 8.6 | 27 |
-| `agent-franklloydwrite` | #7 | **none: a conflict of issues #7 and #10** | 8.8 | 27 |
-| `agent-franklloydwrite` | #12 | `specs/003-rename-franklloydwrite` | 9.3 | 27 |
-| `agent-franklloydwrite` | #17 | `specs/004-github-issue-link-handling` | 8.8 | 27 |
-| `agent-franklloydwrite` | #22 | `specs/005-single-github-app` | 8.9 | 27 |
-| `agent-franklloydwrite` | #26 | `specs/006-agentcore-direct-implementation` | 9.3 | 29 |
-| `agent-franklloydwrite` | #32 | `specs/007-use-github-app-access` | 8.6 | 27 |
-| `agent-franklloydwrite` | #37 | `specs/008-sdd-implement-skill` | 7.4 | 25 |
-| `agent-hldie` | #1 | `specs/001-hld-facilitator-persona` | 5.9 | 15 |
-| `agent-hldie` | #5 | `specs/002-hld-session` | 5.5 | 14 |
+| `agent-franklloydwrite` | #3 | `specs/001-delegated-dev-persona` | 8.3 | 27 |
+| `agent-franklloydwrite` | #7 | `specs/002-speckit-implementation` | 8.1 | 27 |
+| `agent-franklloydwrite` | #12 | `specs/003-rename-franklloydwrite` | 8.0 | 27 |
+| `agent-franklloydwrite` | #17 | `specs/004-github-issue-link-handling` | 8.0 | 27 |
+| `agent-franklloydwrite` | #22 | `specs/005-single-github-app` | 7.6 | 27 |
+| `agent-franklloydwrite` | #26 | `specs/006-agentcore-direct-implementation` | 9.8 | 29 |
+| `agent-franklloydwrite` | #32 | `specs/007-use-github-app-access` | 8.5 | 27 |
+| `agent-franklloydwrite` | #37 | `specs/008-sdd-implement-skill` | 7.9 | 26 |
+| `agent-hldie` | #1 | `specs/001-hld-facilitator-persona` | 5.6 | 15 |
+| `agent-hldie` | #5 | `specs/002-hld-session` | 5.9 | 14 |
 
-**SC-007 is not met: eight of the nine earlier specs match, and one does not.** Issue #10 is an open research note whose text mentions `specs/002-speckit-implementation`. By source 1 of FR-012 an issue that names a spec's directory is tied to it, so the spec has two issues and the workflow stops. The rule is the same on `main` today and was not made by this feature. FR-012 and SC-007 disagree here, and that is for the owner to decide.
+**SC-007 is met.** The nine earlier specs and this one match their own recorded issue, with no conflict and no edit to any issue or spec.
 
-The slowest match took 9.3 seconds.
+A first run, on 26 December, did not match #7: research issue #10 mentions `specs/002-speckit-implementation`, and any mention counted as a tie. The owner decided on 27 December that a mention does not count when the spec's own files record its issue, and FR-012 says so now.
+
+The slowest match took 9.8 seconds.
 
 ## Automated checks at the end (T037, T038)
 
 | Check | Result |
 |---|---|
-| All of `tests/unit`, Python 3.14 | 2,673 passed, 9 skipped |
+| All of `tests/unit`, Python 3.14 | 2,679 passed, 9 skipped |
 | `sam validate --lint` | Valid. `template.yaml` is unchanged. |
 | `Please work on`, `despite the unverified`, `Resume the existing` in `src/` and `docs/handbook/` | None left |
 
@@ -87,5 +91,4 @@ Commit `ae4495e` on `feature/008-sdd-implement-skill`, 26 December 2026: the inf
 ## Still to do
 
 - **T039**, the check with the real model (SC-001 to SC-003, and its part of SC-008). It needs an Anthropic API key, and has not been run.
-- **T034**, the decision about SC-007 above.
 - **T041**, the live check after the merge.

@@ -40,8 +40,10 @@ Exactly one spec must belong to the issue. Any one of these ties them together, 
 - a pull request linked to the issue, and merged from a `spec/` or `plan/` branch of the repository, changed
   the spec's directory.
 
-If they point to more than one spec, or the spec is tied to more than one issue, the workflow stops and names
-them. An issue that only mentions another spec's directory counts as tied to it.
+If they point to more than one spec, or the spec is tied to another issue, the workflow stops and names them.
+When the spec's own `spec.md` or `catalog-info.yaml` on `main` records an issue, that record decides which issue
+the spec is tied to, and a mention of the spec in another issue does not count. When they record none, any other
+issue that names the spec's directory does. So record the issue in one of these files.
 
 The Plan must be merged: the issue links the merged pull request from `plan/<name>`, and the spec's `tasks.md`
 is on `main`. **There is no way past this.** The agent refuses, says which check did not pass or could not be
