@@ -14,6 +14,7 @@
 
 - Q: How should it be decided that a commit which corrects a failing check, or applies a review comment, relates to a task and so carries a `Tasks:` line? → A: The agent that makes the change names the task ids. They are accepted only if every one is a task id of the spec's `tasks.md` that was already published in an earlier commit. An invalid id is treated like an invalid first line.
 - Q: When the agent fails twice to give a valid first line, what exactly stops for each kind of commit? → A: Each form uses its existing failure path. A task or follow-up commit stops the implementation as blocked, to be resumed by asking again. A check correction counts as the one automatic correction having failed, so the check is reported unresolved and the pull request is not ready. A review-comment change fails that one request with nothing changed, and the pull request is still followed.
+- Q: What should be checked automatically about the agent's own words in the first line and the longer message, beyond the format rules, before a commit is published? → A: Nothing more. FR-007 is an instruction to the agent and is judged by a reviewer's sample only.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -110,7 +111,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - **FR-004**: The type MUST be chosen from what the commit changes. The spec's type, and which of the four forms the commit is, MUST NOT decide it.
 - **FR-005**: The description MUST say what the commit changes. It MUST NOT be the fixed wording used before this feature ("Implement … of …", "Follow up … of …", "Correct … for the check …", "Apply review comment … to …"), and it MUST NOT be only a list of task ids.
 - **FR-006**: The first line MUST be a single line of at most 72 characters.
-- **FR-007**: The agent that makes the change MUST write the first line, because only it knows what the commit contains. It MUST write it in its own words about the change, and MUST NOT copy text from a review comment, an issue, or a check's output into it.
+- **FR-007**: The agent that makes the change MUST write the first line, because only it knows what the commit contains. It MUST write it in its own words about the change, and MUST NOT copy text from a review comment, an issue, or a check's output into it. This requirement is an instruction to the agent. Nothing checks it automatically before a commit is published: it is judged by a reviewer reading a sample. The automatic check of FR-008 covers the format rules only.
 - **FR-008**: Before a commit is published, its first line MUST be checked against FR-001, FR-003, FR-005, and FR-006.
 - **FR-009**: When the first line is missing or fails that check, the commit MUST NOT be published with it, and the agent MUST be asked again for a first line. When the first line is missing or fails the check again, the work MUST stop in the way each form of commit already stops, and no new stopped state is added:
   - A commit that implements or follows up tasks MUST stop the implementation as blocked. It is resumed by asking for the issue again.
@@ -172,4 +173,4 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - agent-sidd removes the leading number and the " - " after it, and nothing else, as read in its `src/common/common/workspace/catalog.py`. FR-016 follows that.
 - Only the commits and the pull request of a spec's implementation are in scope. The commit and pull request the agent makes when it publishes a session's document, such as a high-level design, are unchanged.
 - Whether a type fits a commit's content is a judgement. It is checked by a reviewer reading a sample (SC-005), and not by an automated check.
-- Until now every word of a commit message was fixed wording or an identifier from GitHub. After this feature the first line and the longer message are the agent's own words. FR-007 and FR-013 keep other people's text out of them.
+- Until now every word of a commit message was fixed wording or an identifier from GitHub. After this feature the first line and the longer message are the agent's own words. FR-007 and FR-013 keep other people's text out of them. FR-007 is not checked automatically. An @mention, an issue reference, a link, or an issue-closing keyword in the agent's words is not rejected before publishing.
