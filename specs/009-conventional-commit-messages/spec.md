@@ -154,7 +154,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - The 72-character limit on the first line is the common convention. The description did not give one.
 - A first line that is missing or invalid is asked for again, and the work stops if it fails again (FR-009). A catalog entry whose type or title cannot be read stops the work and is reported, because it has to be resolved first (FR-014). Both were decided by the user after the first draft.
 - The issue number is no longer in the pull request's name, because the requested format has no place for it. The pull request still refers to the issue in its description.
-- The spec's catalog entry is read from `main`, where the spec's other records are read.
+- The spec's catalog entry is read from `main`, where the spec's other records are read, and not from the implementation branch. The user decided this after the first draft.
 - Every spec the agent implements has a catalog entry with the type annotation and a numbered title, as the description states. FR-014 covers a spec where that is not so.
 - agent-sidd removes the leading number and the " - " after it, and nothing else, as read in its `src/common/common/workspace/catalog.py`. FR-016 follows that.
 - Only the commits and the pull request of a spec's implementation are in scope. The commit and pull request the agent makes when it publishes a session's document, such as a high-level design, are unchanged.
