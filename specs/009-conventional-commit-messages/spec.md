@@ -13,6 +13,7 @@
 ### Session 2026-12-28
 
 - Q: How should it be decided that a commit which corrects a failing check, or applies a review comment, relates to a task and so carries a `Tasks:` line? → A: The agent that makes the change names the task ids. They are accepted only if every one is a task id of the spec's `tasks.md` that was already published in an earlier commit. An invalid id is treated like an invalid first line.
+- Q: When the agent fails twice to give a valid first line, what exactly stops for each kind of commit? → A: Each form uses its existing failure path. A task or follow-up commit stops the implementation as blocked, to be resumed by asking again. A check correction counts as the one automatic correction having failed, so the check is reported unresolved and the pull request is not ready. A review-comment change fails that one request with nothing changed, and the pull request is still followed.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -84,7 +85,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 
 ### Edge Cases
 
-- The agent gives no first line, or one that is not a conventional commit: an unknown type, no colon and space, an empty description, or more than one line. The commit is never published with that line. The agent is asked again for a first line. If that fails again, the work stops (FR-009).
+- The agent gives no first line, or one that is not a conventional commit: an unknown type, no colon and space, an empty description, or more than one line. The commit is never published with that line. The agent is asked again for a first line. If that fails again, the work stops in the way that form of commit already stops: the implementation is blocked, the one automatic correction has failed, or the one review request has failed (FR-009).
 - The agent gives a description that only repeats the old wording, such as "implement T004 of specs/002-hld-session". That is treated as an invalid first line.
 - The first line is longer than 72 characters. It is treated as an invalid first line and is not cut short in the middle of a word.
 - One commit carries more than one kind of change, such as a feature with its tests. The type is that of the main change, and the commit is still one commit.
@@ -111,7 +112,12 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - **FR-006**: The first line MUST be a single line of at most 72 characters.
 - **FR-007**: The agent that makes the change MUST write the first line, because only it knows what the commit contains. It MUST write it in its own words about the change, and MUST NOT copy text from a review comment, an issue, or a check's output into it.
 - **FR-008**: Before a commit is published, its first line MUST be checked against FR-001, FR-003, FR-005, and FR-006.
-- **FR-009**: When the first line is missing or fails that check, the commit MUST NOT be published with it, and the agent MUST be asked again for a first line. When the first line is missing or fails the check again, the work MUST stop. No fixed first line is put in its place.
+- **FR-009**: When the first line is missing or fails that check, the commit MUST NOT be published with it, and the agent MUST be asked again for a first line. When the first line is missing or fails the check again, the work MUST stop in the way each form of commit already stops, and no new stopped state is added:
+  - A commit that implements or follows up tasks MUST stop the implementation as blocked. It is resumed by asking for the issue again.
+  - A correction for a required check MUST count as the one automatic correction having failed. The check is reported unresolved and the pull request is not ready for review.
+  - A change for a review comment MUST fail that one request with nothing changed. The pull request is still followed.
+
+  No fixed first line is put in its place.
 
 **The lines after the first**
 
