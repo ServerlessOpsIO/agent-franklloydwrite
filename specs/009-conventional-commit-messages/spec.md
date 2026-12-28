@@ -52,11 +52,11 @@ As a reviewer, I want the agent's pull request to be named after the spec's type
 
 **Why this priority**: Today the name is "Implement specs/008-sdd-implement-skill (#37)", which shows a directory and not what the work is. It is worth less than the commit messages because there is one pull request for many commits.
 
-**Independent Test**: Have the agent open a pull request for a spec whose catalog entry has the type `feature` and the title "008 - Make sdd-implement a skill". Confirm that the pull request is named `feature: Make sdd-implement a skill`.
+**Independent Test**: Have the agent open a pull request for a spec whose catalog entry has the type `feature` and the title "008 - Make sdd-implement a skill", for issue #37. Confirm that the pull request is named `feature: Make sdd-implement a skill (#37)`.
 
 **Acceptance Scenarios**:
 
-1. **Given** a spec whose catalog entry has the type `feature` and the title "008 - Make sdd-implement a skill", **when** the agent opens its pull request, **then** the pull request is named `feature: Make sdd-implement a skill`.
+1. **Given** a spec whose catalog entry has the type `feature` and the title "008 - Make sdd-implement a skill", **when** the agent opens its pull request for issue #37, **then** the pull request is named `feature: Make sdd-implement a skill (#37)`.
 2. **Given** a spec whose catalog entry has the type `bug`, **when** the agent opens its pull request, **then** the name begins with `bug: `. The type is used as it is written and is not turned into a conventional commit type.
 3. **Given** the agent opens a pull request, **when** its description is read, **then** the description is the same as before this feature, including its `Refs #<issue number>` line.
 
@@ -115,7 +115,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 
 **The pull request's name**
 
-- **FR-014**: The pull request the agent opens for a spec MUST be named `<spec_type>: <short_description>`. When the spec's type or title cannot be read from its catalog entry, the work MUST stop and the problem MUST be reported, because it has to be resolved first. The pull request MUST NOT be opened under the name used before this feature.
+- **FR-014**: The pull request the agent opens for a spec MUST be named `<spec_type>: <short_description> (#<issue number>)`. The issue number stays on the end of the name, as it was before this feature. When the spec's type or title cannot be read from its catalog entry, the work MUST stop and the problem MUST be reported, because it has to be resolved first. The pull request MUST NOT be opened under the name used before this feature.
 - **FR-015**: `<spec_type>` MUST be the value of the annotation `serverlessops.io/spec-type` in the spec's `catalog-info.yaml`, as it is written there. It MUST NOT be changed into a conventional commit type.
 - **FR-016**: `<short_description>` MUST be `metadata.title` from the same file with its number removed: the leading number and the " - " that follows it are taken away, and the rest is used as written. This MUST give the same result as agent-sidd gives when it reads the title. A title with no leading number is used whole.
 - **FR-017**: The pull request's description MUST NOT change.
@@ -142,8 +142,8 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - **SC-003**: 100% of those commits end with `Spec: <spec directory>` and `Refs #<issue number>`, and 100% of the commits that are for tasks have `Tasks: <task ids>` as the line before them.
 - **SC-004**: For one commit of each of the four forms, everything after the first line and the optional longer message is identical, character for character, to what the commit carried before this feature.
 - **SC-005**: In the first full implementation the agent publishes after this feature, a reviewer who reads each commit's changes agrees with its type for at least 90% of the commits.
-- **SC-006**: For each of the eight specs already in this repository, the pull request name worked out from its catalog entry is `<spec_type>: <title without number>`. For 008 it is `feature: Make sdd-implement a skill`, and for 004 it begins with `bug: `.
-- **SC-007**: The pull request name is the same as the name agent-sidd gives from the same title, for all eight of those specs.
+- **SC-006**: For each of the eight specs already in this repository, the pull request name worked out from its catalog entry and its issue is `<spec_type>: <title without number> (#<issue number>)`. For 008 it is `feature: Make sdd-implement a skill (#37)`, and for 004 it begins with `bug: `.
+- **SC-007**: The short description in the pull request name is the same as the title agent-sidd reads from the same catalog entry, for all eight of those specs.
 - **SC-008**: Every existing automated check of publishing passes with its expected result unchanged, except checks of the wording of the first line and of the pull request's name. Each check that is changed is listed with its reason.
 
 ## Assumptions
@@ -153,7 +153,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - "The lines after the first line are all kept" includes the `Check:` and `Review-Comment:` lines of the two forms that have no tasks, as well as the `Tasks:`, `Spec:`, and `Refs #` lines named in the acceptance criteria.
 - The 72-character limit on the first line is the common convention. The description did not give one.
 - A first line that is missing or invalid is asked for again, and the work stops if it fails again (FR-009). A catalog entry whose type or title cannot be read stops the work and is reported, because it has to be resolved first (FR-014). Both were decided by the user after the first draft.
-- The issue number is no longer in the pull request's name, because the requested format has no place for it. The pull request still refers to the issue in its description.
+- The issue number stays on the end of the pull request's name, as `(#<issue number>)`. The user decided this after the first draft. The pull request also still refers to the issue in its description.
 - The spec's catalog entry is read from `main`, where the spec's other records are read, and not from the implementation branch. The user decided this after the first draft.
 - Every spec the agent implements has a catalog entry with the type annotation and a numbered title, as the description states. FR-014 covers a spec where that is not so.
 - agent-sidd removes the leading number and the " - " after it, and nothing else, as read in its `src/common/common/workspace/catalog.py`. FR-016 follows that.
