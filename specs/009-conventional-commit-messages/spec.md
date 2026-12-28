@@ -40,8 +40,8 @@ As the owner of this agent, I want every line after the first to stay as it is t
 **Acceptance Scenarios**:
 
 1. **Given** a commit that implements or follows up tasks, **when** it is read, **then** its last three lines are `Tasks: <task ids>`, `Spec: <spec directory>`, and `Refs #<issue number>`, in that order.
-2. **Given** a commit that corrects for a check, **when** it is read, **then** its last two lines are `Spec: <spec directory>` and `Refs #<issue number>`, with the line `Check: <check name>` before them, as today, and no `Tasks:` line.
-3. **Given** a commit that applies a review comment, **when** it is read, **then** its last two lines are `Spec: <spec directory>` and `Refs #<issue number>`, with the line `Review-Comment: <comment>` before them, as today, and no `Tasks:` line.
+2. **Given** a commit that corrects for a check, **when** it is read, **then** its last two lines are `Spec: <spec directory>` and `Refs #<issue number>`, with the line `Check: <check name>` before them, as today. When the correction relates to a task, a `Tasks: <task ids>` line comes between the `Check:` line and the `Spec:` line. When it relates to no task, there is no `Tasks:` line.
+3. **Given** a commit that applies a review comment, **when** it is read, **then** its last two lines are `Spec: <spec directory>` and `Refs #<issue number>`, with the line `Review-Comment: <comment>` before them, as today. When the change relates to a task, a `Tasks: <task ids>` line comes between the `Review-Comment:` line and the `Spec:` line. When it relates to no task, there is no `Tasks:` line.
 4. **Given** any commit the agent publishes for a spec, **when** it is read, **then** a blank line separates the first line from what follows.
 
 ---
@@ -108,8 +108,8 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 
 **The lines after the first**
 
-- **FR-010**: Every line that followed the first line before this feature MUST be kept, with the same wording and in the same order. For a commit that implements or follows up tasks these are `Tasks: <task ids>`, `Spec: <spec directory>`, and `Refs #<issue number>`. For a correction, `Check: <check name>` takes the place of the `Tasks:` line. For a review comment, `Review-Comment: <comment>` takes its place.
-- **FR-011**: The last two lines of every such commit MUST be `Spec: <spec directory>` and `Refs #<issue number>`. When the commit is for tasks, the line before them MUST be `Tasks: <task ids>` and MUST list every task of the commit.
+- **FR-010**: Every line that followed the first line before this feature MUST be kept, with the same wording and in the same order. For a commit that implements or follows up tasks these are `Tasks: <task ids>`, `Spec: <spec directory>`, and `Refs #<issue number>`. A correction keeps its `Check: <check name>` line, and a review comment keeps its `Review-Comment: <comment>` line. When a correction or a review-comment commit relates to a task, it MUST also carry a `Tasks: <task ids>` line, placed after the `Check:` or `Review-Comment:` line and before the `Spec:` line. This line is new: before this feature those two forms had none.
+- **FR-011**: The last two lines of every such commit MUST be `Spec: <spec directory>` and `Refs #<issue number>`. When the commit relates to a task, whichever of the four forms it is, the line before them MUST be `Tasks: <task ids>` and MUST list every task the commit relates to.
 - **FR-012**: The agent MAY add a longer message that explains what the code does or why the change was made. When it does, the message MUST be placed between the first line and the kept lines, separated from each by one blank line. When it does not, exactly one blank line MUST separate the first line from the kept lines.
 - **FR-013**: A longer message MUST NOT contain a line that begins as one of the kept lines does (`Tasks:`, `Check:`, `Review-Comment:`, `Spec:`, or `Refs #`). A longer message that does MUST be left out, and the commit published without it. FR-007's rule about the agent's own words applies to the longer message too.
 
@@ -139,8 +139,8 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 
 - **SC-001**: 100% of the commits the agent publishes for a spec after this feature have a first line that is a conventional commit with one of the eleven types in FR-003, checked for at least one commit of each of the four forms.
 - **SC-002**: Zero commits published after this feature have a first line that starts with "Implement", "Follow up", "Correct", or "Apply review comment" in the old wording.
-- **SC-003**: 100% of those commits end with `Spec: <spec directory>` and `Refs #<issue number>`, and 100% of the commits that are for tasks have `Tasks: <task ids>` as the line before them.
-- **SC-004**: For one commit of each of the four forms, everything after the first line and the optional longer message is identical, character for character, to what the commit carried before this feature.
+- **SC-003**: 100% of those commits end with `Spec: <spec directory>` and `Refs #<issue number>`, and 100% of the commits that relate to a task, corrections and review-comment commits included, have `Tasks: <task ids>` as the line before them.
+- **SC-004**: For one commit of each of the four forms, everything after the first line and the optional longer message is identical, character for character, to what the commit carried before this feature, except for the `Tasks:` line that a correction or a review-comment commit now carries when it relates to a task.
 - **SC-005**: In the first full implementation the agent publishes after this feature, a reviewer who reads each commit's changes agrees with its type for at least 90% of the commits.
 - **SC-006**: For each of the eight specs already in this repository, the pull request name worked out from its catalog entry and its issue is `<spec_type>: <title without number> (#<issue number>)`. For 008 it is `feature: Make sdd-implement a skill (#37)`, and for 004 it begins with `bug: `.
 - **SC-007**: The short description in the pull request name is the same as the title agent-sidd reads from the same catalog entry, for all eight of those specs.
@@ -150,7 +150,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 
 - "Conventional commit" means the Conventional Commits 1.0.0 form. The eleven types in FR-003 are the widely used set. A scope and the `!` mark are allowed and not required. A `BREAKING CHANGE:` footer is not used, because the last lines of the message are fixed.
 - "Conventional commits does not apply to the PR title" means the pull request's name is not required to be a conventional commit. It uses the spec's type, such as `feature` or `bug`, and not a commit type such as `feat` or `fix`. "PR name" and "PR title" are the same thing.
-- "The lines after the first line are all kept" includes the `Check:` and `Review-Comment:` lines of the two forms that have no tasks, as well as the `Tasks:`, `Spec:`, and `Refs #` lines named in the acceptance criteria.
+- "The lines after the first line are all kept" includes the `Check:` and `Review-Comment:` lines of the correction and review-comment commits, as well as the `Tasks:`, `Spec:`, and `Refs #` lines named in the acceptance criteria. The user decided after the first draft that those two forms also carry a `Tasks:` line when the commit relates to a task. How a correction or a review-comment commit is known to relate to a task is not yet decided.
 - The 72-character limit on the first line is the common convention. The description did not give one.
 - A first line that is missing or invalid is asked for again, and the work stops if it fails again (FR-009). A catalog entry whose type or title cannot be read stops the work and is reported, because it has to be resolved first (FR-014). Both were decided by the user after the first draft.
 - The issue number stays on the end of the pull request's name, as `(#<issue number>)`. The user decided this after the first draft. The pull request also still refers to the issue in its description.
