@@ -8,6 +8,12 @@
 
 **Input**: User description: "As an agent I use conventional commits." agent-franklloydwrite's commit messages have a first line such as "Implement T004 of specs/002-hld-session", followed by "Tasks: T004", "Spec: specs/002-hld-session" and "Refs #5". The first line is not a conventional commit. The first line is to become a conventional commit whose type and description come from the commit's content, the lines after it are kept, an optional longer message may be added between them, and the pull request is named `<spec_type>: <short_description>` from the spec's `catalog-info.yaml`.
 
+## Clarifications
+
+### Session 2026-12-28
+
+- Q: How should it be decided that a commit which corrects a failing check, or applies a review comment, relates to a task and so carries a `Tasks:` line? → A: The agent that makes the change names the task ids. They are accepted only if every one is a task id of the spec's `tasks.md` that was already published in an earlier commit. An invalid id is treated like an invalid first line.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Read what a commit does from its first line (Priority: P1)
@@ -86,6 +92,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - A longer message contains a line that looks like one of the kept lines, such as a line starting with `Tasks:` or `Refs #`. The longer message is left out, so that the kept lines are never doubtful.
 - The first line or the longer message would repeat text that a person wrote in a review comment or that a check printed. It is in the agent's own words about the change. The comment and the check stay identified on their kept lines only.
 - The spec's catalog entry cannot be read, has no type, or has no title. The work stops and the problem is reported. It has to be resolved first. No pull request is opened under another name (FR-014).
+- A correction or a review-comment commit names a task id that is not in the spec's `tasks.md`, or one that no earlier commit published. The id is not accepted. The agent is asked again, and the work stops if it fails again (FR-010).
 - The spec's title has no number in front. The whole title is used as the short description.
 - The spec's title contains a second " - " after the number, such as "010 - Slack - retry". Only the number and the first separator are removed.
 - Work that began before this feature is resumed. Its commits already published keep their messages, and new commits use the new form. A pull request that is already open keeps its name.
@@ -108,7 +115,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 
 **The lines after the first**
 
-- **FR-010**: Every line that followed the first line before this feature MUST be kept, with the same wording and in the same order. For a commit that implements or follows up tasks these are `Tasks: <task ids>`, `Spec: <spec directory>`, and `Refs #<issue number>`. A correction keeps its `Check: <check name>` line, and a review comment keeps its `Review-Comment: <comment>` line. When a correction or a review-comment commit relates to a task, it MUST also carry a `Tasks: <task ids>` line, placed after the `Check:` or `Review-Comment:` line and before the `Spec:` line. This line is new: before this feature those two forms had none.
+- **FR-010**: Every line that followed the first line before this feature MUST be kept, with the same wording and in the same order. For a commit that implements or follows up tasks these are `Tasks: <task ids>`, `Spec: <spec directory>`, and `Refs #<issue number>`. A correction keeps its `Check: <check name>` line, and a review comment keeps its `Review-Comment: <comment>` line. When a correction or a review-comment commit relates to a task, it MUST also carry a `Tasks: <task ids>` line, placed after the `Check:` or `Review-Comment:` line and before the `Spec:` line. This line is new: before this feature those two forms had none. The agent that makes the change MUST name the task ids the commit relates to, or name none. The ids MUST be accepted only when every one is a task id of the spec's `tasks.md` that was already published in an earlier commit. When an id fails that check, the agent MUST be asked again, and the work MUST stop when it fails again, as FR-009 says of the first line.
 - **FR-011**: The last two lines of every such commit MUST be `Spec: <spec directory>` and `Refs #<issue number>`. When the commit relates to a task, whichever of the four forms it is, the line before them MUST be `Tasks: <task ids>` and MUST list every task the commit relates to.
 - **FR-012**: The agent MAY add a longer message that explains what the code does or why the change was made. When it does, the message MUST be placed between the first line and the kept lines, separated from each by one blank line. When it does not, exactly one blank line MUST separate the first line from the kept lines.
 - **FR-013**: A longer message MUST NOT contain a line that begins as one of the kept lines does (`Tasks:`, `Check:`, `Review-Comment:`, `Spec:`, or `Refs #`). A longer message that does MUST be left out, and the commit published without it. FR-007's rule about the agent's own words applies to the longer message too.
@@ -150,7 +157,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 
 - "Conventional commit" means the Conventional Commits 1.0.0 form. The eleven types in FR-003 are the widely used set. A scope and the `!` mark are allowed and not required. A `BREAKING CHANGE:` footer is not used, because the last lines of the message are fixed.
 - "Conventional commits does not apply to the PR title" means the pull request's name is not required to be a conventional commit. It uses the spec's type, such as `feature` or `bug`, and not a commit type such as `feat` or `fix`. "PR name" and "PR title" are the same thing.
-- "The lines after the first line are all kept" includes the `Check:` and `Review-Comment:` lines of the correction and review-comment commits, as well as the `Tasks:`, `Spec:`, and `Refs #` lines named in the acceptance criteria. The user decided after the first draft that those two forms also carry a `Tasks:` line when the commit relates to a task. How a correction or a review-comment commit is known to relate to a task is not yet decided.
+- "The lines after the first line are all kept" includes the `Check:` and `Review-Comment:` lines of the correction and review-comment commits, as well as the `Tasks:`, `Spec:`, and `Refs #` lines named in the acceptance criteria. The user decided after the first draft that those two forms also carry a `Tasks:` line when the commit relates to a task. The agent that makes the change names the tasks, and they are checked against the tasks already published (FR-010).
 - The 72-character limit on the first line is the common convention. The description did not give one.
 - A first line that is missing or invalid is asked for again, and the work stops if it fails again (FR-009). A catalog entry whose type or title cannot be read stops the work and is reported, because it has to be resolved first (FR-014). Both were decided by the user after the first draft.
 - The issue number stays on the end of the pull request's name, as `(#<issue number>)`. The user decided this after the first draft. The pull request also still refers to the issue in its description.
