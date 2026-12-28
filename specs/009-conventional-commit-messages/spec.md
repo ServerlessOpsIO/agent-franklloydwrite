@@ -16,6 +16,7 @@
 - Q: When the agent fails twice to give a valid first line, what exactly stops for each kind of commit? → A: Each form uses its existing failure path. A task or follow-up commit stops the implementation as blocked, to be resumed by asking again. A check correction counts as the one automatic correction having failed, so the check is reported unresolved and the pull request is not ready. A review-comment change fails that one request with nothing changed, and the pull request is still followed.
 - Q: What should be checked automatically about the agent's own words in the first line and the longer message, beyond the format rules, before a commit is published? → A: Nothing more. FR-007 is an instruction to the agent and is judged by a reviewer's sample only.
 - Q: In the pull request description's table of commits, what should the "For" column show for a correction or review-comment commit that now also relates to tasks? → A: The check or the review comment, exactly as before this feature. The tasks appear only in the commit message.
+- Q: Is a first line valid when it gives a real description and also mentions a task id, such as `feat: add the session record store (T004)`? → A: Invalid. Any task id (T followed by digits) in the first line fails the check and the line is asked for again. Task ids belong only on the `Tasks:` line.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -91,7 +92,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - The agent gives a description that only repeats the old wording, such as "implement T004 of specs/002-hld-session". That is treated as an invalid first line.
 - The first line is longer than 72 characters. It is treated as an invalid first line and is not cut short in the middle of a word.
 - One commit carries more than one kind of change, such as a feature with its tests. The type is that of the main change, and the commit is still one commit.
-- A commit covers many tasks. The first line describes the change and does not list task ids. All of them are on the `Tasks:` line, as today.
+- A commit covers many tasks. The first line describes the change and contains no task id. A first line such as `feat: add the session record store (T004)` is invalid and is asked for again (FR-005, FR-009). All of them are on the `Tasks:` line, as today.
 - A longer message contains a line that looks like one of the kept lines, such as a line starting with `Tasks:` or `Refs #`. The longer message is left out, so that the kept lines are never doubtful.
 - The first line or the longer message would repeat text that a person wrote in a review comment or that a check printed. It is in the agent's own words about the change. The comment and the check stay identified on their kept lines only.
 - The spec's catalog entry cannot be read, has no type, or has no title. The work stops and the problem is reported. It has to be resolved first. No pull request is opened under another name (FR-014).
@@ -110,7 +111,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - **FR-002**: FR-001 MUST apply to all four forms of commit: one that implements tasks, one that follows up tasks, one that corrects for a required check, and one that applies a review comment.
 - **FR-003**: The type MUST be one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, and `revert`.
 - **FR-004**: The type MUST be chosen from what the commit changes. The spec's type, and which of the four forms the commit is, MUST NOT decide it.
-- **FR-005**: The description MUST say what the commit changes. It MUST NOT be the fixed wording used before this feature ("Implement … of …", "Follow up … of …", "Correct … for the check …", "Apply review comment … to …"), and it MUST NOT be only a list of task ids.
+- **FR-005**: The description MUST say what the commit changes. It MUST NOT be the fixed wording used before this feature ("Implement … of …", "Follow up … of …", "Correct … for the check …", "Apply review comment … to …"), and it MUST NOT contain a task id (a `T` followed by digits) anywhere in the first line, also when the rest of the description says what the commit changes. Task ids belong only on the `Tasks:` line.
 - **FR-006**: The first line MUST be a single line of at most 72 characters.
 - **FR-007**: The agent that makes the change MUST write the first line, because only it knows what the commit contains. It MUST write it in its own words about the change, and MUST NOT copy text from a review comment, an issue, or a check's output into it. This requirement is an instruction to the agent. Nothing checks it automatically before a commit is published: it is judged by a reviewer reading a sample. The automatic check of FR-008 covers the format rules only.
 - **FR-008**: Before a commit is published, its first line MUST be checked against FR-001, FR-003, FR-005, and FR-006.
