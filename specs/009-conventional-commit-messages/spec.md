@@ -78,14 +78,14 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 
 ### Edge Cases
 
-- The agent gives no first line, or one that is not a conventional commit: an unknown type, no colon and space, an empty description, or more than one line. The commit is never published with that line. A fixed first line that is a conventional commit is used in its place, so the work does not stop over a message (FR-009).
+- The agent gives no first line, or one that is not a conventional commit: an unknown type, no colon and space, an empty description, or more than one line. The commit is never published with that line. The agent is asked again for a first line. If that fails again, the work stops (FR-009).
 - The agent gives a description that only repeats the old wording, such as "implement T004 of specs/002-hld-session". That is treated as an invalid first line.
 - The first line is longer than 72 characters. It is treated as an invalid first line and is not cut short in the middle of a word.
 - One commit carries more than one kind of change, such as a feature with its tests. The type is that of the main change, and the commit is still one commit.
 - A commit covers many tasks. The first line describes the change and does not list task ids. All of them are on the `Tasks:` line, as today.
 - A longer message contains a line that looks like one of the kept lines, such as a line starting with `Tasks:` or `Refs #`. The longer message is left out, so that the kept lines are never doubtful.
 - The first line or the longer message would repeat text that a person wrote in a review comment or that a check printed. It is in the agent's own words about the change. The comment and the check stay identified on their kept lines only.
-- The spec's catalog entry cannot be read, has no type, or has no title. The pull request is still opened, under the name it would have had before this feature (FR-014).
+- The spec's catalog entry cannot be read, has no type, or has no title. The work stops and the problem is reported. It has to be resolved first. No pull request is opened under another name (FR-014).
 - The spec's title has no number in front. The whole title is used as the short description.
 - The spec's title contains a second " - " after the number, such as "010 - Slack - retry". Only the number and the first separator are removed.
 - Work that began before this feature is resumed. Its commits already published keep their messages, and new commits use the new form. A pull request that is already open keeps its name.
@@ -104,7 +104,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - **FR-006**: The first line MUST be a single line of at most 72 characters.
 - **FR-007**: The agent that makes the change MUST write the first line, because only it knows what the commit contains. It MUST write it in its own words about the change, and MUST NOT copy text from a review comment, an issue, or a check's output into it.
 - **FR-008**: Before a commit is published, its first line MUST be checked against FR-001, FR-003, FR-005, and FR-006.
-- **FR-009**: When the first line is missing or fails that check, the commit MUST still be published, with a fixed first line that satisfies FR-001, FR-003, and FR-006 and names what the commit is for: its tasks, its check, or its review comment. That line has the type `chore`. This is the only case in which the first line may fail FR-004 and FR-005.
+- **FR-009**: When the first line is missing or fails that check, the commit MUST NOT be published with it, and the agent MUST be asked again for a first line. When the first line is missing or fails the check again, the work MUST stop. No fixed first line is put in its place.
 
 **The lines after the first**
 
@@ -115,7 +115,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 
 **The pull request's name**
 
-- **FR-014**: The pull request the agent opens for a spec MUST be named `<spec_type>: <short_description>`. When the spec's type or title cannot be read from its catalog entry, the pull request MUST still be opened, under the name used before this feature.
+- **FR-014**: The pull request the agent opens for a spec MUST be named `<spec_type>: <short_description>`. When the spec's type or title cannot be read from its catalog entry, the work MUST stop and the problem MUST be reported, because it has to be resolved first. The pull request MUST NOT be opened under the name used before this feature.
 - **FR-015**: `<spec_type>` MUST be the value of the annotation `serverlessops.io/spec-type` in the spec's `catalog-info.yaml`, as it is written there. It MUST NOT be changed into a conventional commit type.
 - **FR-016**: `<short_description>` MUST be `metadata.title` from the same file with its number removed: the leading number and the " - " that follows it are taken away, and the rest is used as written. This MUST give the same result as agent-sidd gives when it reads the title. A title with no leading number is used whole.
 - **FR-017**: The pull request's description MUST NOT change.
@@ -141,7 +141,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - **SC-002**: Zero commits published after this feature have a first line that starts with "Implement", "Follow up", "Correct", or "Apply review comment" in the old wording.
 - **SC-003**: 100% of those commits end with `Spec: <spec directory>` and `Refs #<issue number>`, and 100% of the commits that are for tasks have `Tasks: <task ids>` as the line before them.
 - **SC-004**: For one commit of each of the four forms, everything after the first line and the optional longer message is identical, character for character, to what the commit carried before this feature.
-- **SC-005**: In the first full implementation the agent publishes after this feature, a reviewer who reads each commit's changes agrees with its type for at least 90% of the commits, and at most one commit in ten uses the fixed first line of FR-009.
+- **SC-005**: In the first full implementation the agent publishes after this feature, a reviewer who reads each commit's changes agrees with its type for at least 90% of the commits.
 - **SC-006**: For each of the eight specs already in this repository, the pull request name worked out from its catalog entry is `<spec_type>: <title without number>`. For 008 it is `feature: Make sdd-implement a skill`, and for 004 it begins with `bug: `.
 - **SC-007**: The pull request name is the same as the name agent-sidd gives from the same title, for all eight of those specs.
 - **SC-008**: Every existing automated check of publishing passes with its expected result unchanged, except checks of the wording of the first line and of the pull request's name. Each check that is changed is listed with its reason.
@@ -152,11 +152,11 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - "Conventional commits does not apply to the PR title" means the pull request's name is not required to be a conventional commit. It uses the spec's type, such as `feature` or `bug`, and not a commit type such as `feat` or `fix`. "PR name" and "PR title" are the same thing.
 - "The lines after the first line are all kept" includes the `Check:` and `Review-Comment:` lines of the two forms that have no tasks, as well as the `Tasks:`, `Spec:`, and `Refs #` lines named in the acceptance criteria.
 - The 72-character limit on the first line is the common convention. The description did not give one.
-- A first line that is missing or invalid does not stop the work. A commit with a less telling message costs less than a stopped implementation, so a fixed line is used (FR-009). The same reasoning keeps the pull request opening under its old name when the catalog entry cannot be read (FR-014).
+- A first line that is missing or invalid is asked for again, and the work stops if it fails again (FR-009). A catalog entry whose type or title cannot be read stops the work and is reported, because it has to be resolved first (FR-014). Both were decided by the user after the first draft.
 - The issue number is no longer in the pull request's name, because the requested format has no place for it. The pull request still refers to the issue in its description.
 - The spec's catalog entry is read from `main`, where the spec's other records are read.
 - Every spec the agent implements has a catalog entry with the type annotation and a numbered title, as the description states. FR-014 covers a spec where that is not so.
-- agent-sidd removes the leading number and the " - " after it, and nothing else. FR-016 follows that. If agent-sidd does more, FR-016 follows agent-sidd.
+- agent-sidd removes the leading number and the " - " after it, and nothing else, as read in its `src/common/common/workspace/catalog.py`. FR-016 follows that.
 - Only the commits and the pull request of a spec's implementation are in scope. The commit and pull request the agent makes when it publishes a session's document, such as a high-level design, are unchanged.
 - Whether a type fits a commit's content is a judgement. It is checked by a reviewer reading a sample (SC-005), and not by an automated check.
 - Until now every word of a commit message was fixed wording or an identifier from GitHub. After this feature the first line and the longer message are the agent's own words. FR-007 and FR-013 keep other people's text out of them.
