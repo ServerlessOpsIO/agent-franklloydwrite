@@ -15,6 +15,7 @@
 - Q: How should it be decided that a commit which corrects a failing check, or applies a review comment, relates to a task and so carries a `Tasks:` line? → A: The agent that makes the change names the task ids. They are accepted only if every one is a task id of the spec's `tasks.md` that was already published in an earlier commit. An invalid id is treated like an invalid first line.
 - Q: When the agent fails twice to give a valid first line, what exactly stops for each kind of commit? → A: Each form uses its existing failure path. A task or follow-up commit stops the implementation as blocked, to be resumed by asking again. A check correction counts as the one automatic correction having failed, so the check is reported unresolved and the pull request is not ready. A review-comment change fails that one request with nothing changed, and the pull request is still followed.
 - Q: What should be checked automatically about the agent's own words in the first line and the longer message, beyond the format rules, before a commit is published? → A: Nothing more. FR-007 is an instruction to the agent and is judged by a reviewer's sample only.
+- Q: In the pull request description's table of commits, what should the "For" column show for a correction or review-comment commit that now also relates to tasks? → A: The check or the review comment, exactly as before this feature. The tasks appear only in the commit message.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -132,7 +133,7 @@ As someone reading a commit, I want the agent to be able to add a longer explana
 - **FR-014**: The pull request the agent opens for a spec MUST be named `<spec_type>: <short_description> (#<issue number>)`. The issue number stays on the end of the name, as it was before this feature. When the spec's type or title cannot be read from its catalog entry, the work MUST stop and the problem MUST be reported, because it has to be resolved first. The pull request MUST NOT be opened under the name used before this feature.
 - **FR-015**: `<spec_type>` MUST be the value of the annotation `serverlessops.io/spec-type` in the spec's `catalog-info.yaml`, as it is written there. It MUST NOT be changed into a conventional commit type.
 - **FR-016**: `<short_description>` MUST be `metadata.title` from the same file with its number removed: the leading number and the " - " that follows it are taken away, and the rest is used as written. This MUST give the same result as agent-sidd gives when it reads the title. A title with no leading number is used whole.
-- **FR-017**: The pull request's description MUST NOT change.
+- **FR-017**: The pull request's description MUST NOT change. In its table of commits, the row for a correction or a review-comment commit MUST show the check or the review comment, as before this feature, also when the commit relates to tasks. Those tasks appear only on the commit's `Tasks:` line.
 
 **What stays as it is**
 
